@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bat-agent"
-version = "0.8.0"
-description = "Local coding and skills harness with OpenAI-compatible models"
+version = "0.8.1"
+description = "Local agent workbench with role-scoped tools, reusable Skills and OpenAI-compatible models"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115,<1",

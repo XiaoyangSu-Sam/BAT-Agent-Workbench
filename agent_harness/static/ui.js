@@ -1,6 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id), token=document.querySelector('meta[name="harness-token"]').content;
 let config,sessionId=null,runId=null,after=0,generation=0,approvalId,events=[],busy=false,selectedSkills=new Set();
+let skillsScope = "", skillsRequest = 0;
 let sessionRecords=[];
 let draftApprovalMode = null;
 let savingApprovalMode = false;
@@ -31,13 +32,15 @@ function addMessage(role,content,reasoning,elapsedMs){
 }
 function scrollChat(){$("messages").scrollTop=$("messages").scrollHeight;}
 function setBusy(value){
- if (busy !== value) hub.runChanged(value);
+ const changed = busy !== value;
+ if (changed) hub.runChanged(value);
  busy=value;if(!value&&modelTimer){modelTimer.node.textContent="Model request ended · timing unavailable";stopModelTimer();}for(const id of ["send","model","settingsButton","newFile","openFolder","folderActivity","emptyOpenFolder","refreshSkills","diagnose"])$(id).disabled=value;
  $("rolePicker").disabled = Boolean(sessionId) || value;
  if ($("model").dataset.bound) $("model").disabled = true;
  $("policy").disabled = value || savingApprovalMode;
  if (savingApprovalMode) $("send").disabled = true;
  $("cancel").classList.toggle("hidden",!value);$("thinking").classList.toggle("hidden",!value);if(window.editorReady)editor.readOnly(value);$("diagnose").disabled=value||!$("model").value;$("connectFromWorkspace").disabled=value;updateEditorStatus();
+ if (changed) slashCommands.update();
 }
 function showConfig(){
  const searchProvider = {searxng: "SearXNG", brave: "Brave Search"}[config.web_search_provider];
@@ -54,16 +57,58 @@ function showConfig(){
  renderApprovalMode();
  showProvider();
 }
-async function loadSkills(){
- const data=await api("/skills");$("skillCount").textContent=data.skills.length;$("skills").replaceChildren();
- const ids=new Set(data.skills.map(s=>s.id));selectedSkills=new Set([...selectedSkills].filter(id=>ids.has(id)));updateContext();
- for(const s of data.skills){const card=el("article",undefined,"skill-card");card.append(el("h4",s.name),el("div","● Registered · "+s.id,"registered"),el("p",s.description));
+function chatScopeQuery() {
+ return sessionId ? "session_id=" + encodeURIComponent(sessionId)
+  : "role_id=" + encodeURIComponent($("rolePicker").value || "general");
+}
+function textOnlyModel(id = $("model").value) { return config?.models.some(m => m.id === id && m.tool_mode === "disabled"); }
+function chatScopeKey() { return JSON.stringify([config?.workspace, chatScopeQuery(), textOnlyModel()]); }
+async function loadSkills(keepDraftSelection = false){
+ const scope = chatScopeKey(), mine = ++skillsRequest;
+ if (skillsScope !== scope) {
+  skillsScope = scope;
+  if (!keepDraftSelection) selectedSkills.clear();
+  updateContext();
+  $("skills").replaceChildren();
+  $("skillCount").textContent = "…";
+  $("skillPanelStatus").textContent = "";
+ }
+ slashCommands.refresh();
+ let data;
+ try { data = await api("/skills?" + chatScopeQuery()); }
+ catch (err) {
+  if (mine !== skillsRequest || scope !== chatScopeKey()) return;
+  $("skillCount").textContent = "—";
+  throw err;
+ }
+ if (mine !== skillsRequest || scope !== chatScopeKey()) return;
+ $("skillCount").textContent=data.skills.length;$("skills").replaceChildren();
+ const ids=new Set(data.skills.filter(s=>s.can_invoke!==false).map(s=>s.id));selectedSkills=new Set([...selectedSkills].filter(id=>ids.has(id)));updateContext();
+ for(const s of data.skills){const card=el("article",undefined,"skill-card");card.append(el("h4",s.name),el("div",(s.source==="bundled"?"● Bundled · ":"● Registered · ")+s.id,"registered"),el("p",s.description));
  const actions=el("div");const view=el("button","View instructions","secondary");view.onclick=()=>showSkill(s.id);const use=el("button",selectedSkills.has(s.id)?"Added to chat":"Add to chat","secondary"+(selectedSkills.has(s.id)?" selected":""));
- use.onclick=()=>{selectedSkills.has(s.id)?selectedSkills.delete(s.id):selectedSkills.add(s.id);loadSkills().catch(e=>error(e.message));$("prompt").focus();};actions.append(view,use);card.append(actions);$("skills").append(card);}
- if(!data.skills.length)$("skills").append(el("p","No registered Skills yet. Choose Import Skills to add one.","skills-intro"));
+ const textOnly = textOnlyModel();
+ use.disabled = s.can_invoke === false || (textOnly && ["create-agent", "create-skill"].includes(s.id.toLowerCase()));
+ if (!textOnly) use.setAttribute("aria-pressed", String(selectedSkills.has(s.id)));
+ if (use.disabled) use.title = "This agent can read the instructions. The required tools are unavailable in this chat.";
+ if (textOnly) {
+  use.onclick = () => slashCommands.addToDraft(s.id).catch(e => { $("skillPanelStatus").textContent = e.message; });
+ } else {
+  use.onclick=()=>{selectedSkills.has(s.id)?selectedSkills.delete(s.id):selectedSkills.add(s.id);loadSkills().catch(e=>error(e.message));$("prompt").focus();};
+ }
+ actions.append(view,use);card.append(actions);$("skills").append(card);}
+ if(!data.skills.length)$("skills").append(el("p","No Skills are available for this agent.","skills-intro"));
  for(const w of data.warnings)$("skills").append(el("p",(w.id||"")+": "+w.error,"inline-error"));
 }
-async function showSkill(id){try{const data=await api("/skills/"+encodeURIComponent(id));$("skillTitle").textContent=id;$("skillInstructions").textContent=data.instructions;$("skillDialog").showModal();}catch(e){error(e.message);}}
+async function showSkill(id) {
+ const scope = chatScopeKey();
+ try {
+  const data = await api("/skills/" + encodeURIComponent(id) + "?" + chatScopeQuery());
+  if (scope !== chatScopeKey()) return;
+  $("skillTitle").textContent = id;
+  $("skillInstructions").textContent = data.instructions;
+  $("skillDialog").showModal();
+ } catch (err) { if (scope === chatScopeKey()) error(err.message); }
+}
 function renderSessions(){
  const host=$("sessions"),query=$("sessionFilter").value.trim().toLowerCase();host.replaceChildren();
  const matches=sessionRecords.filter(s=>s.title.toLowerCase().includes(query));
@@ -119,7 +164,7 @@ async function loadSession(id, draftRoleId="general"){if(submitting)return;$("wo
  draftApprovalMode=null;
  selectedSkills.clear();updateContext();
  if(!id)$("rolePicker").value=draftRoleId;
- renderSessions();if(!id){await listSessions();return;}const s=await api("/sessions/"+id);
+ renderSessions();loadSkills().catch(e=>error(e.message));if(!id){await listSessions();return;}const s=await api("/sessions/"+id);
  if(mine!==generation)return;
  for(const m of s.messages)if(["user","assistant"].includes(m.role))addMessage(m.role,m.content,m._reasoning,m._model_elapsed_ms);
  await listSessions();

@@ -1,4 +1,5 @@
 """Run-scoped Agent Builder previews and access checks for model-dispatched files."""
+from pathlib import Path
 from secrets import token_urlsafe
 
 from .agent_formats import MAX_SOURCE
@@ -6,7 +7,8 @@ from .agent_profiles import AGENT_DIRS, SKILL_DIRS
 from .errors import HarnessError
 
 
-def file_access(workspace, installed, scoped, profile):
+def file_access(workspace, installed, scoped, profile, installation):
+    prompt_roots = (Path(__file__).with_name("prompts").resolve(), installation / "config" / "prompts")
     agent_roots = [workspace / name for name in AGENT_DIRS]
     skill_roots = [installed.root, *(workspace / name for name in SKILL_DIRS)]
     restricted = profile is not None and profile["skills"] is not None
@@ -14,6 +16,10 @@ def file_access(workspace, installed, scoped, profile):
     selected = [entry["root"] for entry in scoped.skills.values()] if restricted else []
 
     def allowed(target, write):
+        if write and any(target.is_relative_to(root) or target in root.parents for root in prompt_roots):
+            return False
+        if getattr(installed, "bundled", None) and target.is_relative_to(installed.bundled):
+            return not write and (not restricted or any(target.is_relative_to(root) for root in selected))
         if write and any(target.is_relative_to(root) or target in root.parents for root in agent_roots):
             return False
         if any(target.is_relative_to(root) for root in skill_roots):

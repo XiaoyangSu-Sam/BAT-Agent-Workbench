@@ -1,0 +1,1 @@
+For a task that requires execution, the selected JupyterHub kernel runs code remotely. Use the advertised JupyterHub tools. BAT workspace paths refer to local files. The kernel resolves paths, imports and data on the remote server. If dependencies or data need to be transferred, ask the user to do so in JupyterLab. Verify the returned execution result before reporting it.

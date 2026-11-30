@@ -1,4 +1,4 @@
-# User guide — BAT Agent 0.5
+# BAT Agent user guide
 
 ## Explore before connecting
 
@@ -22,9 +22,9 @@ Type a question or task, then Send or Ctrl+Enter. Examples:
 - Read the current file, fix the bug and run the relevant checks.
 - Create a reusable Skill with a Python script that processes this input.
 
-Current file adds the file path as context; the agent reads it when needed. Adding a Skill tells the agent to read its instructions. Neither action silently executes a script.
+Current file adds its path to the message. The model may request the saved content if its tools allow it. The Skills panel attaches a Skill name as a chat reference. A slash Skill command loads the selected instructions for this turn. Type `/` for the current role's commands, or start with `/plan` or `/review` for a read-only turn. Send `/create skill` or `/create agent` with the outcome you want to create a reusable workflow or a new specialist.
 
-Save unsaved editor changes before starting an agent task. While a task is running the editor is read-only. Only one task can use the workspace at a time. Stop cancels the task and attempts to terminate its subprocess tree; file changes already made remain.
+Save open edits before starting a task that can change files. For a `/plan`, `/review` or chat-only turn, you can keep a draft open. File tools see the last saved version. While a task is running the editor is read-only. Only one task can use the workspace at a time. Stop cancels the task and attempts to terminate its subprocess tree; file changes already made remain.
 
 Use the model dropdown for a saved, usable connection. Use New conversation to start with fresh context. History is local and survives page reload and server restart. An interrupted task is marked interrupted on restart, never automatically replayed.
 

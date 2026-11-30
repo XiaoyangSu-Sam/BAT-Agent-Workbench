@@ -21,7 +21,7 @@ class ToolRegistry:
         profiles = profiles or AgentProfiles(settings, skills)
         self.skills = profiles.scoped_skills(profile)
         self.files = FileTools(settings.workspace, settings.state_dir,
-                               file_access(settings.workspace, skills, self.skills, profile))
+                               file_access(settings.workspace, skills, self.skills, profile, settings.root))
         skills = self.skills
         self.hub_status = hubs.status(session_id) if hubs is not None else {"target": "local"}
         def add(name, desc, properties, required, fn, kind="read"):
@@ -32,7 +32,7 @@ class ToolRegistry:
         path = string(1000, 1)
         sha = {"type":"string", "pattern":"^(|[a-f0-9]{64})$"}
         add("list_files", "List files under a workspace directory.", {"path":path}, [], self.files.list_files)
-        add("read_file", "Read UTF-8 text and its SHA256 before editing.",
+        add("read_file", "Read a workspace file as UTF-8 text and return its SHA256.",
             {"path":path, "start_line":{"type":"integer","minimum":1},
              "end_line":{"type":"integer","minimum":1}}, ["path"], self.files.read_file)
         add("search_files", "Search literal text in workspace files.",

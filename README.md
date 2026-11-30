@@ -1,8 +1,8 @@
 # BAT Agent
 
-v0.8.0
+v0.8.1
 
-BAT Agent is a local coding workbench. Chat with a model about the files in your workspace, ask it to make an edit, or run a Python script and inspect the result. Conversation history is on the left. Files open in a right-hand editor that you can expand or close.
+BAT Agent is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
 
 **Working on this repository as a coding agent?** Read [AGENTS.md](AGENTS.md) before making changes.
 
@@ -33,8 +33,14 @@ Choose **Open workspace without a model** to browse files, edit code and inspect
 
 New chats start with **General**. Ask it to create a specialist, or open **Agents** to import, preview and save a definition. Choose a role for a new conversation. Open **Teams** to work with a Product Manager, Planner, Coding agent, Reviewer and Challenger in the same project. Each member has a separate chat. The board shows assignments, decisions, test evidence and the local release draft.
 
+Type `/` in a chat to see commands for its active role. Use `/create skill` or `/create agent` followed by the outcome you want. `/plan` and `/review` give one turn read-only tools. Select a suggestion with Tab or Enter and send the text when ready. Installed and bundled Skills appear alongside these commands.
+
 ## Guides
 
+- [Apply the local migration ZIP with Copilot](docs/updates/v0.8.1.md)
+- [Understand General, role prompts and the context audit](docs/context-audit.md)
+- [Browse the bundled Skills, upstream sources and licenses](docs/bundled-skills.md)
+- [Customize the English role and shared prompts](docs/role-prompts.md)
 - [Create, configure and export specialist agents](docs/agent-profiles.md)
 - [Delegate work and prepare a release candidate](docs/agent-teams.md)
 - [Transfer the three v0.8.0 milestones to an existing installation](docs/updates/v0.8.0.md)

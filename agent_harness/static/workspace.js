@@ -4,7 +4,7 @@ const documents=new Map(),expandedFolders=new Set();
 function normalize(text){return text.replace(/\r\n/g,"\n");}
 function extensionLabel(path){return ({py:"Python",js:"JavaScript",ts:"TypeScript",json:"JSON",yaml:"YAML",yml:"YAML",md:"Markdown",html:"HTML",css:"CSS",toml:"TOML"})[path?.split(".").pop()]||"Plain Text";}
 function fileIcon(path){return ({py:"py",js:"JS",ts:"TS",json:"{}",md:"M↓",yaml:"Y",yml:"Y",html:"<>",css:"#",toml:"⚙"})[path.split(".").pop()]||"≡";}
-function initEditor(){editor=BATEditor.create($("editorHost"),text=>{const doc=documents.get(activePath);if(doc){doc.content=text;doc.dirty=text!==doc.base;renderTabs();updateEditorStatus();}},
+function initEditor(){editor=BATEditor.create($("editorHost"),text=>{const doc=documents.get(activePath);if(doc){const wasDirty=doc.dirty;doc.content=text;doc.dirty=text!==doc.base;if(wasDirty!==doc.dirty)updateContext();renderTabs();updateEditorStatus();}},
  (line,col)=>{$("cursorStatus").textContent="Ln "+line+", Col "+col;},()=>saveActive().catch(e=>error(e.message)));window.editorReady=true;}
 function hasDirty(){return [...documents.values()].some(d=>d.dirty);}
 function updateEditorStatus(){const doc=documents.get(activePath);$("saveFile").disabled=!doc||!doc.dirty||busy;$("editorHint").textContent=doc?(doc.dirty?"Unsaved":busy?"Agent is working · Read only":"Saved"):"";$("fileConflict").classList.toggle("hidden",!doc?.conflict);$("languageStatus").textContent=extensionLabel(activePath);$("encodingStatus").textContent=doc?"UTF-8 · "+doc.line_ending:"UTF-8";}
@@ -25,7 +25,7 @@ async function saveActive(){
  const name=activePath,doc=documents.get(name);if(!doc||!doc.dirty||busy)return;error("");let content=doc.content;
  if(doc.line_ending==="CRLF")content=content.replace(/\n/g,"\r\n");if(doc.bom)content="\ufeff"+content;
  const savedText=doc.content;
- try{const result=await api("/workspace/file",{path:name,content,expected_sha256:doc.sha256});Object.assign(doc,{sha256:result.sha256,base:savedText,dirty:doc.content!==savedText,conflict:false});renderTabs();await refreshFiles();}
+ try{const result=await api("/workspace/file",{path:name,content,expected_sha256:doc.sha256});Object.assign(doc,{sha256:result.sha256,base:savedText,dirty:doc.content!==savedText,conflict:false});renderTabs();updateContext();await refreshFiles();}
  catch(e){if(e.code==="file_conflict"){doc.conflict=true;updateEditorStatus();}throw e;}
 }
 async function reloadActive(){const doc=documents.get(activePath);if(!doc)return;if(doc.dirty&&!confirm("Reloading will discard unsaved changes in this file. Continue?"))return;
@@ -47,7 +47,11 @@ function renderFileTree(){
  }}
  draw(tree,host,0);if(!paths.length)host.append(el("p",filter?"No matching files":"This folder is empty. Create a file to begin.","skills-intro"));
 }
-function updateContext(){const host=$("contextChips");host.replaceChildren();if(activePath&&$("attachFile").checked)host.append(el("span",fileIcon(activePath)+" "+activePath,"context-chip"));for(const id of selectedSkills){const chip=el("button","✧ "+id+" ×","context-chip");chip.type="button";chip.onclick=()=>{selectedSkills.delete(id);updateContext();loadSkills().catch(e=>error(e.message));};host.append(chip);}}
+function attachedFile(){
+ if(!activePath||!$("attachFile").checked)return "";
+ return activePath+(documents.get(activePath)?.dirty?" (last saved version on disk)":"");
+}
+function updateContext(){const host=$("contextChips"),file=attachedFile();host.replaceChildren();if(file)host.append(el("span",fileIcon(activePath)+" "+file,"context-chip"));for(const id of selectedSkills){const chip=el("button","✧ "+id+" ×","context-chip");chip.type="button";chip.onclick=()=>{selectedSkills.delete(id);updateContext();loadSkills().catch(e=>error(e.message));};host.append(chip);}}
 function openTextDialog(title,hint,value,action){dialogAction=action;$("textDialogTitle").textContent=title;$("textDialogHint").textContent=hint;$("textDialogInput").value=value;$("textDialogError").classList.add("hidden");$("textDialog").showModal();$("textDialogInput").focus();}
 function chooseFolder(){if(busy)return;openTextDialog("Open workspace","Enter the full path of an existing folder on this computer. The agent and editor will use this folder.",config.workspace,async value=>{
  if(hasDirty())throw new Error("Save or close all unsaved files first.");

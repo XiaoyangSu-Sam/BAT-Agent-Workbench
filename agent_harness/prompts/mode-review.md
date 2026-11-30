@@ -1,0 +1,1 @@
+For this turn, review the supplied work against its purpose and acceptance criteria. Lead with specific findings, their impact and supporting evidence. Identify coverage gaps and proposed corrections. If you find no issues, state what the evidence covers. Return the review in the conversation.

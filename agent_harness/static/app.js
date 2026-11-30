@@ -10,15 +10,17 @@ async function enterWorkbench(){
 }
 async function send(event){
  event?.preventDefault();if(busy||savingApprovalMode)return;const prompt=$("prompt").value.trim();if(!prompt)return;
- if(hasDirty()){error("Save your open files so the agent can work with your latest changes.");return;}
- if(!$("model").value){showConnection(false);return;}
- error("");submitting=true;setBusy(true);communication("sending","Submitting your message…");
- try{if(!sessionId){const created=await api("/sessions",{title:prompt.slice(0,60),approval_mode:draftApprovalMode,role_id:$("rolePicker").value||"general"});sessionId=created.id;draftApprovalMode=null;localStorage.setItem("bat.session",sessionId);}
- const context=[];if(activePath&&$("attachFile").checked)context.push("Current file: "+activePath+". Use read_file to inspect its content.");
- if(selectedSkills.size)context.push("Use these registered Skills: "+[...selectedSkills].join(", ")+". Read their instructions first.");
+ const roleId=$("rolePicker").value||"general", modelId=agentWorkbench.current()?.model_id||$("model").value;
+ if(!modelId){showConnection(false);return;}
+ const readOnly=textOnlyModel(modelId)||/^\/(?:plan|review)(?:\s|$)/i.test(prompt);
+ if(hasDirty()&&!readOnly){error("Save your open files so the agent can work with your latest changes.");return;}
+ const context=[], file=attachedFile(), currentSkills=skillsScope===chatScopeKey();
+ if(file)context.push("Current file: "+file);
+ if(currentSkills&&selectedSkills.size)context.push("Selected Skills: "+[...selectedSkills].join(", "));
  const full=prompt+(context.length?"\n\n[Workspace context]\n"+context.join("\n"):"");
- const selectedRole=agentWorkbench.current();
- const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:selectedRole?.model_id||$("model").value});
+ error("");submitting=true;setBusy(true);communication("sending","Submitting your message…");
+ try{if(!sessionId){const created=await api("/sessions",{title:prompt.slice(0,60),approval_mode:draftApprovalMode,role_id:roleId});sessionId=created.id;draftApprovalMode=null;localStorage.setItem("bat.session",sessionId);loadSkills(currentSkills).catch(e=>error(e.message));}
+ const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:modelId});
  addMessage("user",prompt);$("prompt").value="";resetRun();runId=data.run_id;const mine=++generation;await listSessions();await poll(mine);
  }catch(e){error(e.message);setBusy(false);communication("failed","Request failed · "+e.message);}
  finally{submitting=false;}
@@ -30,7 +32,7 @@ async function decide(approved,allowAll=false){
  if(mine===generation&&selectedApproval===approvalId)$("approval").classList.add("hidden");await listSessions();}
  catch(e){if(mine===generation)error(e.message);}finally{for(const id of ["approve","deny","allowAll"])$(id).disabled=false;}
 }
-function toggleSkills(value){const open=value??$("skillsPanel").classList.contains("hidden");$("skillsPanel").classList.toggle("hidden",!open);$("skillsToggle").classList.toggle("active",open);}
+function toggleSkills(value){const open=value??$("skillsPanel").classList.contains("hidden");$("skillsPanel").classList.toggle("hidden",!open);$("skillsToggle").classList.toggle("active",open);$("skillPanelStatus").textContent="";}
 function initAppEvents(){
  $("showReasoning").checked=localStorage.getItem("bat.reasoning")==="true";updateReasoning();
  $("showReasoning").onchange=()=>{localStorage.setItem("bat.reasoning",$("showReasoning").checked);updateReasoning();};
@@ -38,9 +40,11 @@ function initAppEvents(){
   const closed = $("contextDetails").classList.toggle("hidden");
   $("contextGauge").setAttribute("aria-expanded", String(!closed));
  };
- $("composer").onsubmit=send;$("prompt").onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter")send(e);};
+ slashCommands.init();
+ $("rolePicker").addEventListener("change",()=>loadSkills().catch(e=>error(e.message)));
+ $("composer").onsubmit=send;$("prompt").onkeydown=e=>{if(!e.isComposing&&e.keyCode!==229&&(e.ctrlKey||e.metaKey)&&e.key==="Enter")send(e);};
  $("newSession").onclick=()=>loadSession(null).catch(e=>error(e.message));
- $("model").onchange=()=>activateModel($("model").value);
+ $("model").onchange=()=>{activateModel($("model").value);loadSkills().catch(e=>error(e.message));};
  $("policy").onchange=changeApprovalMode;
  $("providerBadge").onclick=()=>checkSelectedModel(true);
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkSelectedModel();});

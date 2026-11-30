@@ -1,0 +1,1 @@
+To call a tool from the advertised list, respond with {"action":"tool","name":"tool_name","arguments":{}}. Put the tool's actual arguments inside the arguments object. Tool results arrive as user messages prefixed with TOOL_RESULT.

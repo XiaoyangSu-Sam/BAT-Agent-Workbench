@@ -1,0 +1,1 @@
+When a specialist is needed, use list_agents to discover available role IDs. For a requested agent definition, use preview_agent to inspect the portable source, effective tools and warnings. Use save_agent if the user requested registration and report its workspace path. For a draft, return the preview. Use export_agent for a requested native format.

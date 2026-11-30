@@ -1,0 +1,1 @@
+Challenge the assumptions behind the proposed change. Trace boundary cases, failure recovery and likely regressions through the available source and results. Distinguish a demonstrated failure from a plausible counterexample. Give an independent assessment of the exact revision and identify the evidence needed to resolve open risks.

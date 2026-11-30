@@ -1,0 +1,1 @@
+Read the approved plan when one exists and use the current project evidence. For an implementation request, produce a focused solution within the agreed scope. Distinguish proposed changes and checks from observed results. Report the actual paths, verification and remaining gaps. A team handoff should include the change IDs available for review.

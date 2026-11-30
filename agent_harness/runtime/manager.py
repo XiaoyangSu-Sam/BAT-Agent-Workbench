@@ -5,6 +5,7 @@ from .context import repair_incomplete
 from .model import ModelClient
 from .turn import run_turn
 from .tools import ToolRegistry
+from .. import chat_commands
 from ..agent_profiles import AgentProfiles
 from ..errors import HarnessError, clean
 from ..hub_routes import HubSessions
@@ -48,6 +49,11 @@ class RunManager:
     def sessions(self):
         return self.store.sessions(str(self.settings.workspace))
 
+    def chat_profile(self, session_id=None, role_id="general"):
+        if session_id:
+            return self.teams.run_profile(self._check_session(self.store.session_scope(session_id)))
+        return self.profiles.get(role_id)
+
     def _check_session(self, session):
         if session["role_workspace"] and Path(session["role_workspace"]) != self.settings.workspace:
             raise HarnessError("role_workspace", "Open the project that owns this agent and conversation.", "agents")
@@ -74,15 +80,23 @@ class RunManager:
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
-        if session["team_id"] and handoff is None:
+        direct = handoff is None
+        if session["team_id"] and direct:
             handoff = self.teams.assignment(session["team_id"], session_id, prompt)
         profile = self.teams.run_profile(session)
+        command, requested_skill = None, None
+        if direct and prompt.lstrip().startswith("/"):
+            command, requested_skill = chat_commands.select(prompt, self.profiles.scoped_skills(profile), profile)
+            if command and command["kind"] == "mode":
+                profile = chat_commands.mode_profile(profile, command, self.settings.root)
         parent = handoff and handoff["parent_run_id"]
         if not model_id and not profile.get("model_id") and parent:
             with self.store.connect() as db:
                 model_id = db.execute("SELECT model_id FROM runs WHERE id=?", (parent,)).fetchone()["model_id"]
-        model_id = model_id or profile.get("model_id") or self.settings.default_model
+        model_id = profile.get("model_id") or model_id or self.settings.default_model
         config = self.settings.model(model_id)
+        if command and command["kind"] == "create" and config.tool_mode == "disabled":
+            raise HarnessError("command_tools_disabled", "Select a tool-enabled connection to create an agent or Skill in this chat.", "command")
         secrets = []
         if config.provider != "fake":
             config.url()
@@ -99,10 +113,12 @@ class RunManager:
         key = self.store.begin_run(session_id, model_id, messages, handoff)
         self.budgets[key] = budget
         self.tasks[key] = asyncio.create_task(self._run(
-            key, session, messages, config, secrets, execution, session["approval_mode"] == "all", profile, budget))
+            key, session, messages, config, secrets, execution, session["approval_mode"] == "all", profile, budget,
+            command, requested_skill))
         return key
 
-    async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget):
+    async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
+                   command, requested_skill):
         session_id = session["id"]
         async def emit(kind, data):
             self.store.event(key, kind, clean(data, secrets))
@@ -138,6 +154,9 @@ class RunManager:
                        "profile_id": session["profile_id"], "profile_sha256": profile.get("sha256") or None,
                        "team_id":session["team_id"],"shared_step_limit":budget.limit,
                        "tool_mode":config.tool_mode,"workspace":str(self.settings.workspace)})
+            if command:
+                await emit("command_selected", {"command": command["command"], "kind": command["kind"],
+                           "skill_id": command.get("skill_id"), "skill_sha256": (requested_skill or {}).get("sha256")})
             coordinates = profile["id"] in ("general", "product-manager")
             team_tools = TeamTools(self, session, key) if session["team_id"] or coordinates else None
             tools = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
@@ -145,7 +164,8 @@ class RunManager:
             await run_turn(key, session_id, messages, config, tools, self.skills,
                            execution, self.store, emit, approve, self.model_factory,
                            execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
-                           profile=profile, claim_step=budget.claim)
+                           profile=profile, claim_step=budget.claim, requested_skill=requested_skill,
+                           prompt_root=self.settings.root)
             result = messages[-1].get("content") if messages[-1]["role"] == "assistant" else None
             await self.teams.finish(key, "completed", clean(result, secrets))
             self.store.status(key, "completed")

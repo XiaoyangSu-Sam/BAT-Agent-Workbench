@@ -1,0 +1,132 @@
+"""Exercise user-entered commands through the same sessions and tool dispatcher as chat."""
+import json
+import time
+
+import pytest
+
+from agent_harness.config import ModelConfig
+from agent_harness.tests.test_workbench import client_for
+
+
+def demo(client, mode="native"):
+    settings = client.app.state.settings
+    settings.models = {"demo": ModelConfig(provider="fake", tool_mode=mode)}
+    settings.default_model = "demo"
+    settings.execution.approval_mode = "trusted"
+
+
+def complete(client, session, prompt):
+    response = client.post(f"/api/sessions/{session}/runs", json={"prompt": prompt})
+    assert response.is_success, response.text
+    key = response.json()["run_id"]
+    for _ in range(200):
+        run = client.get("/api/runs/" + key).json()
+        if run["status"] not in {"running", "awaiting_approval"}:
+            assert run["status"] == "completed", run
+            return run
+        time.sleep(.025)
+    raise AssertionError("The scripted run did not finish.")
+
+
+@pytest.mark.parametrize("mode", ["native", "json"])
+def test_typing_creation_commands_registers_working_files_in_the_same_chat(settings, mode):
+    requests = []
+
+    class Author:
+        def __init__(self, config):
+            self.step = 0
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            system = messages[0]["content"]
+            task = next(v["content"] for v in reversed(messages) if v["role"] == "user" and not v["content"].startswith("TOOL_RESULT"))
+            requests.append((task, system))
+            args = {}
+            name = None
+            if task.startswith("/creat skill") and self.step == 0:
+                assert "write_skill_file" in system and "create-skill" in system
+                name = "write_skill_file"
+                args = {"skill_id": "count-changes", "path": "SKILL.md",
+                        "content": "---\nname: count-changes\ndescription: Count edits.\n---\nCollect the amber change count."}
+            elif task.startswith("/create agent"):
+                assert "preview_agent" in system and "create-agent" in system
+                if self.step == 0:
+                    name, args = "preview_agent", {"content": "---\nname: count-reader\ndescription: Count project changes.\ntools: [Read]\n---\nInspect the count."}
+                elif self.step == 1:
+                    previous = messages[-1]["content"].removeprefix("TOOL_RESULT ")
+                    name, args = "save_agent", {"ticket": json.loads(previous)["result"]["ticket"]}
+            self.step += 1
+            if mode == "json":
+                action = {"action": "tool", "name": name, "arguments": args} if name else {"action": "final", "content": "Done."}
+                return {"role": "assistant", "content": json.dumps(action)}
+            if name:
+                return {"role": "assistant", "content": None, "tool_calls": [{"id": str(self.step), "type": "function",
+                        "function": {"name": name, "arguments": json.dumps(args)}}]}
+            return {"role": "assistant", "content": "Done."}
+
+    with client_for(settings.root, Author) as client:
+        demo(client, mode)
+        session = client.post("/api/sessions", json={}).json()["id"]
+        complete(client, session, "/creat skill Count changes in a diff")
+        assert (settings.root / "skills/count-changes/SKILL.md").is_file()
+        assert "/count-changes" in [c["command"] for c in client.get("/api/commands", params={"session_id": session}).json()["commands"]]
+        complete(client, session, "/create agent Build a read-only count reader.")
+        assert (settings.workspace / ".claude/agents/count-reader.md").is_file()
+        invoked = complete(client, session, "/count-changes Please count this.")
+        assert any(e["type"] == "command_selected" and e["data"]["skill_id"] == "count-changes" for e in invoked["events"])
+        assert "Collect the amber change count." in requests[-1][1]
+        complete(client, session, "Ordinary follow-up.")
+        assert "Collect the amber change count." not in requests[-1][1]
+        stored = client.get("/api/sessions/" + session).json()
+        assert [m["content"] for m in stored["messages"] if m["role"] == "user"] == [
+            "/creat skill Count changes in a diff", "/create agent Build a read-only count reader.",
+            "/count-changes Please count this.", "Ordinary follow-up."]
+
+
+def test_role_visibility_aliases_and_file_paths(settings):
+    seen = []
+    class Capture:
+        def __init__(self, _): pass
+        async def complete(self, messages, schemas, emit, tools=True):
+            seen.append(messages[0]["content"])
+            return {"role": "assistant", "content": "Seen."}
+    with client_for(settings.root, Capture) as client:
+        demo(client)
+        def names(**query):
+            response = client.get("/api/commands", params=query)
+            assert response.is_success
+            return {v["command"] for v in response.json()["commands"]}
+        assert {"/create skill", "/create agent", "/plan", "/review", "/local-coding"} <= names(role_id="general")
+        assert "/create agent" in names(role_id="agent-builder")
+        reader = client.post("/api/sessions", json={"role_id":"reviewer"}).json()["id"]
+        assert "/create skill" not in names(session_id=reader)
+        for text in ("/create skill x", "/skill create-agent x", "/creat agent x", "/create-skill x"):
+            assert not client.post("/api/sessions/"+reader+"/runs", json={"prompt":text}).is_success
+        assert client.get("/api/sessions/"+reader).json()["messages"] == []
+        complete(client, reader, "/tmp/example.txt is the file I mean.")
+        assert all("Turn skill: create-skill" not in text for text in seen)
+        assert not client.post("/api/sessions/"+reader+"/runs", json={"prompt":"/skill absent"}).is_success
+
+
+def test_read_only_modes_restrict_actual_tools_for_one_turn(settings):
+    calls = []
+    class Observe:
+        def __init__(self, _): self.first = True
+        async def complete(self, messages, schemas, emit, tools=True):
+            allowed = {s["function"]["name"] for s in schemas}
+            calls.append((messages[0]["content"], allowed))
+            if self.first and "write_file" not in allowed:
+                self.first = False
+                return {"role":"assistant","content":None,"tool_calls":[{"id":"denied", "type":"function",
+                        "function":{"name":"write_file","arguments":json.dumps({"path":"forbidden.txt","content":"unexpected"})}}]}
+            return {"role":"assistant","content":"Finished."}
+    with client_for(settings.root, Observe) as client:
+        demo(client)
+        session = client.post("/api/sessions", json={}).json()["id"]
+        for name in ("/plan", "/review"):
+            result = complete(client, session, name + " Inspect this project.")
+            assert "read_file" in calls[-1][1]
+            assert not (calls[-1][1] & {"edit_file", "run_command", "save_agent", "delegate_task", "write_file", "install_skills"})
+            assert any(e["type"] == "tool_result" and not e["data"]["ok"] for e in result["events"])
+        assert not (settings.workspace / "forbidden.txt").exists()
+        complete(client, session, "Continue the regular task.")
+        assert "write_file" in calls[-1][1]

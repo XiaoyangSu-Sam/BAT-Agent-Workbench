@@ -90,7 +90,7 @@ class ModelClient:
         c = self.config
         if c.provider == "fake":
             from .fake import reply
-            return reply(messages, tools)
+            return reply(messages, schemas if tools else [], c.tool_mode)
         secret = c.secret()
         body = {"model": c.model, "messages": [{k:v for k,v in m.items() if not k.startswith("_")} for m in messages], "temperature": c.temperature,
                 "max_tokens": c.max_tokens, "stream": False}

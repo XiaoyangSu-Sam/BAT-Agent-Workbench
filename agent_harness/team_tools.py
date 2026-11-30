@@ -29,10 +29,8 @@ class TeamTools:
                     self.team_id = self.teams.private_team(self.origin, create=name in {"delegate_task", "submit_plan"})
                     if not self.team_id:
                         if name == "team_board":
-                            hint = ("Delegate to Coding or submit a plan to start a project team." if self.role == "product-manager"
-                                    else "Delegate to a role from list_agents to start a project team.")
                             return {"members": [], "tasks": [], "messages": [], "plan": None,
-                                    "message": hint}
+                                    "message": "This conversation has no project team yet."}
                         raise HarnessError("team_required", "Delegate a task or propose a team plan first.", "team")
                     self.session_id = self.teams.role_session(self.team_id, self.role)
                 result = fn(**args)
@@ -45,8 +43,7 @@ class TeamTools:
             {"session_id": key}, ["session_id"], lambda session_id: self.teams.read_chat(self.team_id, session_id))
         add("send_team_message", "Post a message to this team or address one of its members by role ID.",
             {"content": string(8000), "to_role": key}, ["content"], self.send, "coordination")
-        add("inspect_changes", "Inspect a completed Coding task against its approved plan and current project revision. "
-            "Use read_file or read_diff on changed files for detailed analysis.",
+        add("inspect_changes", "Read revision-bound changes and verification evidence for a completed Coding task.",
             {"task_id": key}, ["task_id"], self.inspect)
         if self.role in ("general", "product-manager"):
             add("delegate_task", "Start a real run in a teammate's chat and wait for its linked result. General can "

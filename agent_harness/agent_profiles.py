@@ -4,6 +4,7 @@ from threading import RLock
 
 from .agent_formats import CLAUDE_TOOLS, MAX_SOURCE, agent_id, export_profile, invalid, markdown, parse_profile
 from .errors import HarnessError
+from .prompts import prompt_text
 from .runtime.files import FileTools
 from .runtime.paths import digest, inside, text_file, walk
 from .runtime.skills import SkillRegistry
@@ -21,42 +22,19 @@ BUILDER = {"list_agents", "preview_agent", "save_agent", "export_agent"}
 
 # Keep the full legacy tool surface available to the General role on its own.
 BUILTINS = {
-    "general": ("General", "Coordinate delivery or work directly in a standalone chat.",
-                "Own the user's goal and acceptance criteria. Discover role IDs with list_agents and delegate concrete tasks "
-                "through delegate_task when available. For requests to create a specialist, use Agent Builder when it is a teammate "
-                "or use preview_agent and save_agent to register the requested definition yourself. "
-                "Review the plan against the original request. Approve an in-scope plan and ask the user before "
-                "material scope changes. Collect independent evidence and report the release decision.",
+    "general": ("General", "Help with questions, writing, analysis and tasks that call for tools or teammates.",
                 CODE | BOARD | LEAD | BUILDER | {"approve_plan", "write_skill_file", "list_available_skills", "install_skills"}),
     "agent-builder": ("Agent Builder", "Create reusable agents from a description or an existing native profile.",
-                      "Turn the user's role description into a specific agent with a purpose, working instructions, "
-                      "handoff format and only the tools it needs. Use preview_agent to draft a Claude Code file "
-                      "with name, description and a portable tools list. Check the preview and its warnings. "
-                      "Use save_agent when the user asked to create or update the role. Report its workspace path. "
-                      "Previewing alone is enough when the user requested a draft. Use export_agent to produce another native format.",
                       READ | BOARD | BUILDER),
     "product-manager": ("Product Manager", "Translate user intent into acceptance criteria, a plan and handoffs.",
-                        "Clarify meaningful product decisions, define observable acceptance criteria and submit_plan. "
-                        "Once the plan is approved, hand its bounded implementation to Coding. Track blockers and report "
-                        "scope changes to General. Prepare the release only after the required evidence and reviews.",
                         READ | BOARD | LEAD),
     "planner": ("Planner", "Inspect the work and propose an implementable plan.",
-                "Gather evidence and separate requirements from assumptions. Submit a plan with scope, dependencies, "
-                "deliverables and acceptance checks. Return unresolved decisions to General or the Product Manager.",
                 READ | BOARD | {"submit_plan"}),
     "coding": ("Coding", "Implement the approved task and verify its behavior.",
-               "Read the approved plan and current files. Make focused changes within its scope. Execute appropriate "
-               "checks, report observed results and send exact changed paths, change IDs and remaining gaps to the team.",
                CODE | BOARD),
     "reviewer": ("Reviewer", "Independently review changes against the approved plan.",
-                 "Inspect the approved plan, implementation diff and test evidence with inspect_changes. Read relevant "
-                 "files, identify concrete defects and missing coverage, and submit_review for this exact revision. "
-                 "Use changes_requested when acceptance criteria or evidence are missing.",
                  READ | BOARD | {"submit_review"}),
     "challenger": ("Challenger", "Challenge assumptions, edge cases and evidence before release.",
-                   "Independently inspect the actual change with inspect_changes. Exercise counterexamples by tracing "
-                   "the source and test results. Challenge the evidence for boundary cases, failure recovery and regressions. "
-                   "Submit an evidence-backed review of this revision and request changes where needed.",
                    READ | BOARD | {"submit_review"}),
 }
 
@@ -108,8 +86,9 @@ class AgentProfiles:
         return ScopedSkills(self.settings.workspace, self.skills, profile["skill_names"])
 
     def _builtin(self, role_id):
-        name, description, body, allowed = BUILTINS[role_id]
-        return {"id": role_id, "name": name, "description": description, "instructions": body,
+        name, description, allowed = BUILTINS[role_id]
+        return {"id": role_id, "name": name, "description": description,
+                "instructions": prompt_text(role_id, self.settings.root),
                 "tools": sorted(allowed), "skills": None, "skill_names": [], "model_id": None,
                 "max_turns": None, "builtin": True, "source_path": None, "sha256": "", "warnings": []}
 
@@ -185,8 +164,13 @@ class AgentProfiles:
             except (HarnessError, OSError) as exc:
                 message = exc.message if isinstance(exc, HarnessError) else "Directory could not be read."
                 custom, warnings = {}, [f".claude/agents: {message}"]
-            return {"agents": [*(self._builtin(k) for k in BUILTINS), *(v[0] for v in custom.values())],
-                    "warnings": warnings}
+            builtins = []
+            for role_id in BUILTINS:
+                try:
+                    builtins.append(self._builtin(role_id))
+                except HarnessError as exc:
+                    warnings.append(f"{role_id}: {exc.message}")
+            return {"agents": builtins + [entry[0] for entry in custom.values()], "warnings": warnings}
 
     def _lookup(self, role_id):
         agent_id(role_id)

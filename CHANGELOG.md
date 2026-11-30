@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 — general chat, slash commands and local migration
+
+- General answers everyday requests directly. Editable Markdown supplies each role's instructions. A context event records which role, tools and Skills the model actually received.
+- Type `/` in a chat to create agents and Skills, invoke a visible Skill, or plan and review with read-only tools for one turn. Four engineering Skills ship with pinned sources and licenses.
+- The offline Python example runs when explicitly requested in a capable chat. Server-side model bindings and scoped Skill previews follow the active specialist.
+- One local ZIP contains the previous milestones, current source, merge and rollback helpers, and the Copilot handoff. [Local migration guide](docs/updates/v0.8.1.md)
+
 ## 0.8.0 — specialist agents and project teams
 
 - Define a specialist with instructions, allowed tools, Skills and a local model connection. Use Claude Code Markdown as the workspace format and exchange definitions with Codex and VS Code Copilot.

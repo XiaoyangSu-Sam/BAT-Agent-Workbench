@@ -1,10 +1,12 @@
 # Agent profiles
 
-Choose a role when opening a chat. General can work directly, find a specialist with `list_agents`, or register a specialist from a description. Each chat retains its role. Open a new chat to select another role.
+Choose a role when opening a chat. General answers questions, translates and summarizes material, and can use tools or specialists for tasks that need them. Each chat retains its role. Open a new chat to select another role. The shared behavior and seven built-in role instructions can be edited as Markdown. [Customize role and system prompts](role-prompts.md)
+
+To create an engineer with a repeatable debugging workflow, send `/create agent Create a Python software engineer named python-engineer. Give it workspace read, edit, write and approved execution tools. Bind systematic-debugging for bug investigations and inherit the current model.` The builder previews its Claude-format file and reports the saved path. Select that profile for a new chat or bind it to a team's Coding seat. An installed private Skill can be named in the same request.
 
 | Built-in role | Work |
 | --- | --- |
-| General | Owns delivery, creates specialists, delegates work and checks acceptance criteria. |
+| General | Handles conversation, writing and analysis directly. Uses tools, creates specialists or coordinates delivery when the request calls for them. |
 | Agent Builder | Drafts, previews, saves and exports agent definitions. |
 | Product Manager | Defines scope and acceptance criteria, proposes the plan and hands implementation to Coding. |
 | Planner | Reads the project and proposes implementation steps and checks. |

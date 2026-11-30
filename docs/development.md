@@ -29,6 +29,10 @@ Compaction keeps an individual conversation useful as it grows. Cross-conversati
 - Describe tested behavior accurately. Distinguish local mock tests, actual subprocess execution and live service verification. Do not call planned features implemented or claim a service was tested without evidence.
 - Use placeholders for configuration. Keep private addresses, credentials, conversations, workspace contents and machine-specific paths out of published documentation.
 
+## Build the local migration ZIP
+
+After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder reads pinned public source revisions from the maintainer checkout, verifies their manifests, and produces a reproducible ZIP and SHA256. The receiver follows the [local-package guide](updates/v0.8.1.md). It includes the changed-file lists and uses local files for verification, merge, apply and rollback.
+
 ## Release workflow
 
 1. Inspect the current branch and local changes. Preserve unrelated work. Identify the prior release baseline.
@@ -45,5 +49,7 @@ Keep deployment-specific prompts and working notes outside the release repositor
 From the repository root, start `scripts/workbench_fixture.py` with the project interpreter. In a second terminal at the same root, run `node scripts/workbench-smoke.cjs <path-to-installed-playwright-module>`. Use the existing Chromium installation for that Playwright version. The fixture uses loopback ports 18767 and 18768 and disposable data. Stop it with Ctrl+C after the check.
 
 Run `node scripts/agent-workbench-smoke.cjs <path-to-installed-playwright-module>` against a fresh fixture for role creation, native exports, team messaging and role-specific session history.
+
+The slash-command browser check starts BAT and a scripted HTTP model on disposable loopback ports. Run `node scripts/slash-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` to exercise keyboard and mouse selection, role scope, one-turn modes and creation from chat.
 
 For a BAT-driven change, follow the [local iteration guide and Computer Use proposal](harness-development.md).

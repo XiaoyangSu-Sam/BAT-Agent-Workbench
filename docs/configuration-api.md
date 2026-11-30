@@ -43,7 +43,7 @@ Capacity is display metadata. The app cannot enforce the model’s actual tokeni
 | python_executable | empty | Same Python as the server |
 | timeout | 120 | Process timeout, seconds |
 | max_steps | 24 | Maximum model/tool iterations |
-| max_context_chars | 120000 | Serialized request + schemas character guard |
+| max_context_chars | 120000 | Serialized messages and effective tool schemas, each counted once |
 | max_output_chars | 16000 | Bounded process output |
 | approval_mode | execution | execution, all or trusted |
 
@@ -95,7 +95,9 @@ Workspace edits, folder changes, connection changes/tests and Skill refresh are 
 
 ## Event and persistence contract
 
-Events include run_started, context_usage, step, model_wait_started, model_wait_finished, model_request, communication, model_retry, model_response, token_usage, reasoning, assistant, tool_requested, approval_required, approval_policy_changed, approval_resolved, tool_started, tool_result, completed, error and cancelled. approval_required includes the tool kind. approval_policy_changed records granting the conversation execution override.
+Events include run_started, context_prepared, context_usage, step, model_wait_started, model_wait_finished, model_request, communication, model_retry, model_response, token_usage, reasoning, assistant, tool_requested, approval_required, approval_policy_changed, approval_resolved, tool_started, tool_result, completed, error and cancelled. approval_required includes the tool kind. approval_policy_changed records granting the conversation execution override.
+
+The first model step records `context_prepared` with `system_prompt_sha256`, `role_id`, `tool_mode`, `tool_names`, `tool_count`, `history_message_count`, `preloaded_skill_ids` and `requested_skill_id`. This event contains request metadata. The character limit is checked before model dispatch. [Inspect a run's role and system prompt](role-prompts.md#inspect-a-run)
 
 Session lists include approval_mode (null means inherit the project default), allow_all_execution (0/1), and updated (latest run creation time or session creation time). Modes are all for Ask for approval, execution for Approval for me, and trusted for Full access. An explicit all selection requires approval for each protected operation. The upgrade adds a nullable approval_mode column and preserves prior conversation grants. Lists are ordered newest first and retain the 200-session limit.
 

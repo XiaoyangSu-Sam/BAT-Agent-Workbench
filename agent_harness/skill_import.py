@@ -334,7 +334,8 @@ def install_skills(registry, source: Path, selected: list[str], subdir=""):
             new_ids = {skill["id"].casefold() for skill in choices} - existing
             if new_ids:
                 registry.refresh()
-                if len(registry.skills) + len(new_ids) > registry.max_skills:
+                local_count = sum(s.get("source") != "bundled" for s in registry.skills.values())
+                if local_count + len(new_ids) > registry.max_skills:
                     raise _invalid(f"The Skill catalog supports up to {registry.max_skills} entries.")
             budget = _Budget()
             # Keep staging off the visible catalog and on the destination filesystem.

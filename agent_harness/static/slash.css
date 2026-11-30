@@ -1,0 +1,44 @@
+#slashPalette {
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.slash-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  padding: 2px 4px 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.slash-heading strong { color: var(--text); font-size: 12px; }
+#slashList {
+  margin: 0 0 4px;
+  padding: 0;
+  list-style: none;
+  max-height: min(24dvh, 14rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#slashList li {
+  display: grid;
+  grid-template-columns: minmax(9rem, 32%) 1fr;
+  gap: 3px 12px;
+  padding: 8px;
+  border-inline-start: 3px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+#slashList li:hover { background: #34313c; }
+#slashList [aria-selected="true"] { background: #3d354b; border-color: var(--accent); }
+#slashList code { color: #e0d4fa; font: 12px/1.5 Consolas, monospace; }
+#slashList li span, #slashHelp { color: #c1baca; font-size: 12px; line-height: 1.5; }
+#slashList li span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#slashHelp { margin: 3px 4px 8px; overflow-wrap: anywhere; }
+#skillPanelStatus { padding: 0 12px; color: var(--text); }
+#skillPanelStatus:empty { display: none; }
+@media (max-width: 760px) {
+  #slashList li { grid-template-columns: 1fr; }
+}

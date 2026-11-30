@@ -1,26 +1,32 @@
 from pathlib import Path
 import yaml
-from .paths import inside, text_file, walk
+from .paths import inside, linked, text_file, walk
 from ..errors import HarnessError
+
+BUNDLED_SKILLS = Path(__file__).resolve().parents[1] / "bundled_skills"
 
 class SkillRegistry:
     max_skills = 200
 
-    def __init__(self, root):
+    def __init__(self, root, *, bundled=None):
         self.root = Path(root).resolve()
+        self.bundled = Path(bundled).resolve() if bundled is not None else None
         self.skills, self.warnings = {}, []
         self.refresh()
 
-    def refresh(self):
+    @classmethod
+    def installed(cls, root):
+        return cls(root, bundled=BUNDLED_SKILLS)
+
+    def _scan(self, root, source):
         skills, warnings = {}, []
-        if not self.root.exists():
-            self.skills, self.warnings = skills, warnings
-            return
-        for folder in sorted(self.root.iterdir()):
-            if not folder.is_dir() or folder.is_symlink():
+        if not root.exists():
+            return skills, warnings
+        for folder in sorted(root.iterdir()):
+            if not folder.is_dir() or linked(folder):
                 continue
             try:
-                p = inside(self.root, folder.name + "/SKILL.md", True)
+                p = inside(root, folder.name + "/SKILL.md", True)
                 _, content = text_file(p)
                 meta = {}
                 if content.startswith("---"):
@@ -34,13 +40,23 @@ class SkillRegistry:
                 name = meta.get("name") or next((s.lstrip("# ").strip() for s in lines if s.startswith("#")), folder.name)
                 description = meta.get("description") or next((s for s in lines if s.strip() and not s.startswith("#")), "")
                 skills[folder.name] = {"id": folder.name, "name": str(name),
-                                           "description": str(description)[:1000], "root": folder}
+                                           "description": str(description)[:1000], "root": folder, "source": source}
             except Exception:
                 warnings.append({"id": folder.name, "error": "Missing or invalid SKILL.md"})
             if len(skills) >= self.max_skills:
                 warnings.append({"error": "Skill catalog capped at 200 entries"})
                 break
-        self.skills, self.warnings = skills, warnings
+        return skills, warnings
+
+    def refresh(self):
+        local, warnings = self._scan(self.root, "installed")
+        if self.bundled is None:
+            self.skills, self.warnings = local, warnings
+            return
+        supplied, bundle_warnings = self._scan(self.bundled, "bundled")
+        local_ids = {name.casefold() for name in local}
+        extras = {name: entry for name, entry in supplied.items() if name.casefold() not in local_ids}
+        self.skills, self.warnings = {**local, **extras}, warnings + bundle_warnings
 
     def list_skills(self):
         return {"skills": [{k: v for k,v in s.items() if k != "root"} for s in self.skills.values()],
@@ -68,7 +84,7 @@ class SkillRegistry:
         import hashlib
         return {"skill_id": skill_id, "sha256":hashlib.sha256(raw).hexdigest(), "instructions": content[:30000],
                 "truncated": len(content)>30000, "resources": resources[:200],
-                "usage": "Use read_skill_resource or run_python_script with this skill_id. Execution cwd is the workspace."}
+                "usage": "Resource paths are relative to this Skill. Available actions follow the current tool list."}
 
     def read_skill_resource(self, skill_id, path):
         s = self.get(skill_id)
@@ -90,6 +106,9 @@ class SkillRegistry:
         from .files import FileTools
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", skill_id):
             raise HarnessError("invalid_skill_id", "Use letters, numbers, hyphens or underscores for the skill id.", "tool")
+        if any(entry.get("source") == "bundled" and name.casefold() == skill_id.casefold()
+               for name, entry in self.skills.items()):
+            raise HarnessError("bundled_skill", "Choose a new id for a local adaptation of a bundled Skill.", "tool")
         relative = Path(path)
         if path != "SKILL.md" and (len(relative.parts) < 2 or relative.parts[0] not in ("scripts", "notebooks", "references")):
             raise HarnessError("skill_path_denied", "Write SKILL.md or a file under scripts/, notebooks/ or references/.", "tool")

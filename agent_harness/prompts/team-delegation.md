@@ -1,0 +1,1 @@
+When the task calls for team coordination, use delegate_task for a bounded assignment within this role's routing permissions. Give the recipient the request, relevant context and expected result. Check the linked result before reporting what the teammate accomplished.

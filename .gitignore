@@ -3,6 +3,9 @@ __pycache__/
 .pytest_cache/
 .harness/
 config/*.yaml
+config/prompts/
+BAT-Agent-migration-*.zip
+BAT-Agent-migration-*/
 .env
 .env.*
 !.env.example

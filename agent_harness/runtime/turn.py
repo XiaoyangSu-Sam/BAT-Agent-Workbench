@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import time
 from .context import system_prompt, wire_messages, json_action
@@ -6,25 +7,33 @@ from .model import ModelClient
 from ..errors import HarnessError
 
 async def run_turn(run_id, session_id, messages, config, tools, skills, execution,
-                   store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None, claim_step=None):
+                   store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None,
+                   claim_step=None, prompt_root=None, requested_skill=None):
     seen = set()
     client = model_factory(config)
-    schemas = tools.schemas()
+    schemas = [] if config.tool_mode == "disabled" else tools.schemas()
+    tool_names = [schema["function"]["name"] for schema in schemas]
     profile = profile or getattr(tools, "profile", None)
     limit = min(execution.max_steps, (profile or {}).get("max_turns") or execution.max_steps)
-    instruction = system_prompt(getattr(tools, "skills", skills), config.tool_mode, profile)
+    skills = getattr(tools, "skills", skills)
+    instruction = system_prompt(skills, config.tool_mode, profile, tool_names=tool_names,
+                                hub_status=tools.hub_status, prompt_root=prompt_root, requested_skill=requested_skill)
+    if config.tool_mode == "json" and schemas:
+        instruction += "\nTools:\n" + json.dumps(schemas)
     for step in range(limit):
         wire = [{"role":"system","content":instruction},
                 *wire_messages(messages, config.tool_mode, continue_tool_reasoning=config.continues_tool_reasoning())]
-        if tools.hub_status["target"] == "jupyterhub":
-            state = "connected" if tools.hub_status["connected"] else "disconnected; ask the user to reconnect for execution"
-            wire[0]["content"] += (
-                f"\nThis chat's execution target is JupyterHub ({state}). BAT reads and edits files locally. "
-                "Execute code only through the advertised JupyterHub tools. Dependencies and data must already exist "
-                "on the remote server. Ask the user to transfer files manually in JupyterLab when needed.")
-        if config.tool_mode == "json":
-            wire[0]["content"] += "\nTools:\n" + json.dumps(schemas)
-        chars = len(json.dumps(wire)) + len(json.dumps(schemas))
+        if step == 0:
+            await emit("context_prepared", {
+                "system_prompt_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
+                "role_id": (profile or {}).get("id"), "tool_mode": config.tool_mode,
+                "tool_names": tool_names, "tool_count": len(tool_names), "history_message_count": len(wire) - 1,
+                "preloaded_skill_ids": [item["id"] for item in getattr(skills, "preloaded", ())],
+                "requested_skill_id": requested_skill["id"] if requested_skill else None,
+            })
+        chars = len(json.dumps(wire))
+        if config.tool_mode == "native" and schemas:
+            chars += len(json.dumps(schemas))
         await emit("context_usage", {"model":config.model, "model_context_window":config.context_window,
                    "characters":chars, "character_limit":execution.max_context_chars})
         if chars > execution.max_context_chars:
@@ -36,7 +45,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         outcome = "failed"
         await emit("model_wait_started", {"step":step+1, "started_at":time.time()})
         try:
-            reply = await client.complete(wire, schemas, emit, tools=config.tool_mode!="disabled")
+            reply = await client.complete(wire, schemas, emit, tools=bool(schemas))
             outcome = "received"
         except asyncio.CancelledError:
             outcome = "cancelled"

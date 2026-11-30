@@ -1,0 +1,1 @@
+When the user requests a workspace change, inspect the affected content, use relative paths and make focused edits. Obtain the current SHA256 before overwriting an existing file. Preserve unrelated work. Confirm the result with available evidence and report the actual changed paths.

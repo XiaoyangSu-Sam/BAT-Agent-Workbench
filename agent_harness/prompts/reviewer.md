@@ -1,0 +1,1 @@
+Inspect the approved plan, the implementation diff and the verification evidence available for the revision under review. Identify concrete defects, missing coverage and unmet acceptance criteria. Cite the file, location, behavior or observation that supports each finding. Give a verdict for that revision and request changes where the evidence falls short.

@@ -27,7 +27,8 @@ def check():
         except (importlib.metadata.PackageNotFoundError, ValueError):
             packages[name] = "missing or unrecognized"
             issues.append(name + " must be installed in this interpreter.")
-    for name in ("index.html", "app.js", "hub.js", "skill-import.js", "agents.js", "teams.js", "agents.css", "editor.bundle.js", "markdown.bundle.js"):
+    for name in ("index.html", "app.js", "hub.js", "skill-import.js", "agents.js", "teams.js", "agents.css",
+                 "slash.js", "slash.css", "editor.bundle.js", "markdown.bundle.js"):
         if not (ROOT / "agent_harness/static" / name).is_file():
             issues.append("Missing bundled UI asset: " + name)
     config_status = "not checked"
@@ -44,7 +45,7 @@ def check():
         if issues:
             raise RuntimeError("Required prerequisites have not passed.")
         from agent_harness.runtime.skills import SkillRegistry
-        registry = SkillRegistry(ROOT / "skills")
+        registry = SkillRegistry.installed(ROOT / "skills")
         registered = list(registry.skills)
         if registry.warnings:
             warnings.append("Some Skill folders are invalid; review the Skills panel.")

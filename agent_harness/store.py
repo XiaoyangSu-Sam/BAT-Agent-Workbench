@@ -133,7 +133,7 @@ class Store:
 
     def session_scope(self, key):
         with self.connect() as db:
-            row = db.execute("SELECT id,role_id,role_workspace,team_id FROM sessions WHERE id=?", (key,)).fetchone()
+            row = db.execute("SELECT id,role_id,role_workspace,team_id,profile_id FROM sessions WHERE id=?", (key,)).fetchone()
         if row is None:
             raise KeyError(key)
         return dict(row)

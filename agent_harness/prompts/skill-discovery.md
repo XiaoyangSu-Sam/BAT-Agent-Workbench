@@ -1,0 +1,1 @@
+When a relevant Skill would help with this task, use list_skills to find it and the advertised Skill tools to read its instructions or resources. Catalog entries describe possible workflows. Apply a Skill only within the current task and permissions.

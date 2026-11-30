@@ -125,6 +125,9 @@ def test_session_target_approval_and_run_round_trip(settings, monkeypatch, hubs)
         names = observed[0][0]
         assert {"read_file", "edit_file", "run_jupyter_script", "run_jupyter_notebook_cell"} <= names
         assert not names.intersection({"run_command", "run_python_script", "run_notebook"})
+        system = observed[0][1][0]["content"]
+        assert "selected JupyterHub kernel runs code remotely" in system
+        assert "Processes run on the user's machine" not in system
         assert "sample-private-password" not in str(observed) + str(report) + client.get(session).text
         assert client.get(session).json()["allow_all_execution"]
         assert client.post(session + "/hub/disconnect", json={}).json()["target"] == "local"
@@ -155,6 +158,7 @@ def test_restart_workspace_change_and_failed_reconnect_never_restore_local_execu
             "target": "jupyterhub", "connected": False, "kernel": "", "folder": ""}
         report = wait_status(client, start(client, session), "completed", "failed")
         assert not observed[-1][0].intersection({"run_command", "run_python_script", "run_notebook", "run_jupyter_cell"})
+        assert "reconnect this chat to JupyterHub" in observed[-1][1][0]["content"]
         assert any(e["data"].get("error", {}).get("code") == "unknown_tool" for e in report["events"])
     with client_for(settings.root, factory) as client:
         session = new(client)

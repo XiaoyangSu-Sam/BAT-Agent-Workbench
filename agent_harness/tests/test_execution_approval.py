@@ -126,7 +126,7 @@ def test_explicit_approval_modes_override_project_policy_and_keep_chat_scope(set
     inherited = store.create_session()
 
     async def scenario():
-        key = manager.start(strict["id"], "Write and run a script")
+        key = manager.start(strict["id"], "demo")
         write_approval = await wait_approval(manager, key)
         assert not (settings.workspace / "demo_hello.py").exists()
         manager.decide(key, write_approval, True)
@@ -143,12 +143,12 @@ def test_explicit_approval_modes_override_project_policy_and_keep_chat_scope(set
         manager.decide(key, execute_approval, False)
         await manager.tasks[key]
 
-        key = manager.start(full["id"], "Write and run a script")
+        key = manager.start(full["id"], "demo")
         await asyncio.wait_for(manager.tasks[key], 10)
         assert store.run(key)["status"] == "completed"
         assert not any(e["type"] == "approval_required" for e in store.run(key)["events"])
 
-        key = manager.start(inherited["id"], "Write and run a script")
+        key = manager.start(inherited["id"], "demo")
         approval = await wait_approval(manager, key)
         events = [e for e in store.run(key)["events"] if e["type"] == "approval_required"]
         assert [e["data"]["kind"] for e in events] == ["execute"]

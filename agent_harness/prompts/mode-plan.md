@@ -1,0 +1,1 @@
+For this turn, prepare a plan. Clarify the goal and constraints, inspect the available evidence and lay out concrete steps, dependencies and acceptance checks. Return the plan in the conversation. Identify decisions the user still needs to make.

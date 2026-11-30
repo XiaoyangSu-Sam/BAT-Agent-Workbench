@@ -235,8 +235,7 @@ class Teams:
         if recipient["role_id"] == "coding":
             self.check_implementation(team_id)
         handoff = self.assignment(team_id, from_session, prompt, parent_run_id, follow_up_of)
-        instruction = (f"Team handoff from {sender['role_id']} (task {handoff['id']}). "
-                       "Consult team_board for the plan, feedback and related runs.\n\n" + prompt)
+        instruction = f"Team handoff from {sender['role_id']} (task {handoff['id']}).\n\n" + prompt
         self.manager.start(to_session, instruction, handoff=handoff)
         return self.task(team_id, handoff["id"])
 

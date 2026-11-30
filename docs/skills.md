@@ -12,7 +12,9 @@ skills/
     references/
 ~~~
 
-SKILL.md must have that exact filename. The folder name is the Skill id.
+SKILL.md must have that exact filename. The folder name is the Skill id. Type `/` in chat to list the current role's commands. `/create skill <purpose>` creates a local Skill through BAT's normal tools; `/create agent <purpose>` creates a workspace profile. `/context-map <task>` and `/skill context-map <task>` load the same instructions for this turn. For IDs containing spaces use the quoted spelling shown in the picker.
+
+BAT also discovers the [bundled engineering Skills](bundled-skills.md) from its installed package. An existing local Skill with the same folder id takes precedence. Use a new id when creating a separate adaptation. Workspace profiles can preload specific workspace or installed Skills. Selected Skill instructions guide model behavior within the role's current capabilities.
 
 ~~~markdown
 ---

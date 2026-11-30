@@ -74,6 +74,8 @@ with socket.socket() as sock:
     await page.goto("http://127.0.0.1:" + port);
     await page.click("#previewWorkspace");
     await page.click("#skillsToggle");
+    await page.locator(".skill-card").filter({hasText: "context-map"}).waitFor();
+    const initialCount = Number(await page.locator("#skillCount").textContent());
     await page.click("#openSkillImport");
     const message = page.locator("#skillImportMessage");
     const dialog = page.locator("#skillImportDialog");
@@ -137,7 +139,7 @@ with socket.socket() as sock:
     await install.click();
     await result("charlie", "installed").waitFor();
     await page.click("#skillImportClose");
-    await page.locator("#skillCount").filter({hasText: /^3$/}).waitFor();
+    await page.waitForFunction(count => Number(document.querySelector("#skillCount").textContent) === count + 3, initialCount);
     await page.locator(".skill-card").filter({hasText: "charlie"}).getByText("View instructions").click();
     await page.locator("#skillInstructions").filter({hasText: "# charlie"}).waitFor();
     await page.click("#closeSkill");

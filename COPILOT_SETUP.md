@@ -1,22 +1,29 @@
-# Set up BAT Agent with a coding assistant
+# Use Copilot with BAT Agent
 
-Open the BAT Agent checkout in your editor. Give the assistant the following prompt.
+## Update an existing checkout
+
+Place the migration ZIP in the destination BAT root. Give Copilot the following local instruction.
 
 ```text
-Read AGENTS.md and docs/setup.md. Check the project's Python interpreter
-with scripts/check_environment.py. If dependencies are missing, identify
-them and follow the installation steps for this environment.
+Open this BAT checkout as the destination. Use the migration package at
+.\BAT-Agent-migration-v0.8.1.zip as your source. Extract it into a fresh
+sibling directory, read START-HERE.md there, and verify its local index
+using the project's existing approved Python. Work entirely from the
+supplied package and the destination files.
 
-Start BAT Agent, check /health and open the workspace without a model.
-Use a disposable file to verify that the editor can open and save it.
-Report the version and the checks you ran. Keep credentials, local
-configuration, conversations and workspace data out of commits and logs.
+Identify the installed baseline and apply the relevant stages in order.
+Stop BAT before applying. Preview each stage, create a separate backup,
+and merge customized source in a staging directory. Preserve local
+instructions in context.py, configuration and secrets, private Skills,
+workspace files, the Python environment, and saved conversations.
+Move genuine local prompt policy to config/prompts/ as appropriate.
+Exercise General, a specialist, slash creation, one-turn read-only modes,
+and an existing chat. Report the applied stages, conflicts, tests and any
+checks that require a configured model or an operator.
 ```
 
-Enter the endpoint, model ID and any API key directly in the workbench. **Test connection** checks a text reply. **Test model and tools** checks whether a saved model can call a tool and use its result. To update from v0.7.4, use the [v0.7.5 changed-file list and update prompt](docs/updates/v0.7.5.md).
+The package includes the complete [local migration procedure](docs/updates/v0.8.1.md), change indexes, merge tools and rollback instructions.
 
-To add JupyterHub execution to a customized v0.7.5 checkout, use the [v0.7.6 incremental update prompt](docs/updates/v0.7.6.md).
+## First setup
 
-To add portable Skill import to a v0.7.6 checkout, use the [v0.7.7 Copilot prompt and checks](docs/updates/v0.7.7.md).
-
-To transfer the coding comparison, specialist definitions and team runtime from v0.7.7, use the [v0.8.0 milestone prompts and changed-file index](docs/updates/v0.8.0.md). Each milestone has a numbered text bundle and a verified base revision.
+Read `AGENTS.md` and `docs/setup.md`. Check the project's existing Python with `scripts/check_environment.py`, start BAT, check `/health` and open the workspace. Use a disposable file to verify editor reads and writes. Enter credentials directly in the workbench. Run the saved connection's text and tool checks, and record which checks reached a real endpoint.

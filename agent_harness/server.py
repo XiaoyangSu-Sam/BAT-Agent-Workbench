@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from fastapi.exceptions import RequestValidationError
 from .config import ApprovalMode, Settings
 from . import __version__
+from . import chat_commands
 from .errors import HarnessError
 from .store import Store
 from .runtime.skills import SkillRegistry
@@ -56,7 +57,7 @@ class WorkspaceInput(BaseModel):
 def create_app(root=None, model_factory=None):
     settings = Settings(root or os.getenv("AGENT_HARNESS_ROOT", "."))
     store = Store(settings.state_dir / "runs.sqlite3")
-    skills = SkillRegistry(settings.root / "skills")
+    skills = SkillRegistry.installed(settings.root / "skills")
     kwargs = {"model_factory":model_factory} if model_factory else {}
     manager = RunManager(settings, store, skills, **kwargs)
     token = secrets.token_urlsafe(32)
@@ -121,7 +122,7 @@ def create_app(root=None, model_factory=None):
 
     @app.get("/static/{name}")
     async def asset(name: str):
-        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","agents.js","teams.js","agents.css","markdown.bundle.js"):
+        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","agents.js","teams.js","agents.css","slash.js","slash.css","markdown.bundle.js"):
             return JSONResponse({}, status_code=404)
         return FileResponse(static / name)
 
@@ -224,13 +225,24 @@ def create_app(root=None, model_factory=None):
         require_idle()
         return await diagnose_vision(settings.model(model_id), **kwargs)
 
+    def visible_skills(session_id, role_id):
+        return manager.profiles.scoped_skills(manager.chat_profile(session_id, role_id))
+
     @app.get("/api/skills")
-    async def skill_list():
-        return skills.list_skills()
+    async def skill_list(session_id: str | None = None, role_id: str = "general"):
+        profile = manager.chat_profile(session_id, role_id)
+        listing = manager.profiles.scoped_skills(profile).list_skills()
+        return {**listing, "skills": [{**entry, "can_invoke": chat_commands.skill_available(entry["id"], profile["tools"])}
+                                      for entry in listing["skills"]]}
+
+    @app.get("/api/commands")
+    async def command_list(session_id: str | None = None, role_id: str = "general"):
+        profile = manager.chat_profile(session_id, role_id)
+        return chat_commands.catalog(manager.profiles.scoped_skills(profile), profile)
 
     @app.get("/api/skills/{skill_id}")
-    async def skill_detail(skill_id: str):
-        return skills.read_skill(skill_id)
+    async def skill_detail(skill_id: str, session_id: str | None = None, role_id: str = "general"):
+        return visible_skills(session_id, role_id).read_skill(skill_id)
 
     @app.post("/api/skills/refresh")
     async def refresh():

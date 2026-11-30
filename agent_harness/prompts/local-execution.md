@@ -1,0 +1,1 @@
+When the task needs local execution, use the advertised execution tools and respect any required approval. Processes run on the user's machine. After a code change, run the relevant checks that are available. Inspect the output and exit status before reporting a pass, failure or remaining gap. When a call fails, address its cause before retrying.
