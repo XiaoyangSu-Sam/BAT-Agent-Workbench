@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0a1 — specialist agents
+
+- Create a dedicated chat from an English role definition with an allowed tool set, Skills and a local model connection. Import or export definitions for Claude Code, Codex and VS Code Copilot.
+
 ## 0.7.7 — portable Skill import
 
 - Import complete Skill folders from a configured Git repository, a ZIP or an extracted directory in the Skills panel or through chat.

@@ -1,6 +1,6 @@
 # BAT Agent
 
-v0.7.7
+v0.8.0a1
 
 BAT Agent is a local coding workbench. Chat with a model about the files in your workspace, ask it to make an edit, or run a Python script and inspect the result. Conversation history is on the left. Files open in a right-hand editor that you can expand or close.
 
@@ -31,6 +31,7 @@ Choose **Open workspace without a model** to browse files, edit code and inspect
 
 ## Guides
 
+- [Create and export specialist agents](docs/agent-profiles.md)
 - [Measure BAT and VS Code Copilot with the offline coding benchmark](docs/offline-evaluation.md)
 - [Apply a numbered text update using the existing Python](docs/text-updates.md)
 - [Using chat, files and approvals](docs/user-guide.md)

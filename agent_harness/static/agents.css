@@ -1,0 +1,22 @@
+#rolePicker { max-width: 10.5rem; padding: .4rem .55rem; border: 1px solid var(--border, #46444f); border-radius: .4rem; background: #25252c; color: inherit; }
+#rolePicker:disabled { opacity: .8; }
+.workspace-actions, .agent-actions, .team-chats { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; }
+.workspace-actions .sidebar-action { flex: 1; }
+.agents-dialog { max-height: 85vh; overflow: auto; width: min(42rem, 92vw); }
+.agents-dialog h2 { margin: 0; font-size: 1.2rem; }
+.agents-dialog h3, .agents-dialog summary { font-size: .9rem; }
+.agents-dialog summary { cursor: pointer; }
+.agents-dialog details { margin: 1rem 0; }
+.agent-field { display: grid; gap: .3rem; margin: .6rem 0; font-size: .8rem; font-weight: 500; min-width: 0; }
+.agent-field select, .agent-field textarea, .agent-field input { width: 100%; box-sizing: border-box; color: inherit; background: #1b1c21; border: 1px solid #484650; border-radius: .4rem; padding: .48rem; }
+.agent-field textarea { resize: vertical; min-height: 3.5rem; }
+#profileSource { font-family: ui-monospace, Consolas, monospace; }
+.agents-dialog .agent-actions { margin: .5rem 0; }
+.agent-actions .agent-field { margin: 0; flex: 1; }
+.agent-preview, .agent-status, .team-record pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
+.agent-preview:empty, .agent-status:empty { display: none; }
+.team-members { display: flex; gap: .6rem; flex-wrap: wrap; border: 1px solid #494753; margin: .7rem 0; }
+.team-members label { display: inline-flex; gap: .3rem; align-items: center; }
+.agents-dialog .team-record { margin: .4rem 0; padding: .3rem 0; border-bottom: 1px solid #42414c; }
+.team-record summary { overflow-wrap: anywhere; }
+@media (max-width: 760px) { #rolePicker { max-width: 7rem; } .hub-heading-actions { flex-wrap: wrap; } }

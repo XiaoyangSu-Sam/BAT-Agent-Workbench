@@ -1,5 +1,6 @@
 import hashlib
 import os
+import stat
 from pathlib import Path
 from ..errors import HarnessError
 
@@ -7,6 +8,15 @@ SKIP = {".git", ".venv", "node_modules", "__pycache__", ".harness", ".pytest_cac
 def sensitive(path):
     return any(p in SKIP or p.lower().startswith(".env") or
                p.lower().endswith((".pem", ".key", ".pfx")) for p in Path(path).parts)
+
+def linked(path):
+    if os.name != "nt":
+        return path.is_symlink()
+    # Python 3.11 has no Path.is_junction(). Reparse points can still redirect a path.
+    try:
+        return bool(path.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    except FileNotFoundError:
+        return False
 
 def inside(root, name, must_exist=False):
     root = Path(root).resolve()
@@ -19,7 +29,7 @@ def inside(root, name, must_exist=False):
     for part in [candidate, *candidate.parents]:
         if part == root or not part.is_relative_to(root):
             break
-        if part.is_symlink() or (hasattr(part, "is_junction") and part.is_junction()):
+        if linked(part):
             raise HarnessError("path_denied", "Links and junctions are not accepted by file tools.", "tool")
     if must_exist and not resolved.exists():
         raise HarnessError("file_not_found", "Requested file does not exist.", "tool")
@@ -45,11 +55,10 @@ def digest(data):
 def walk(root):
     count = 0
     for base, dirs, names in os.walk(root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not sensitive(d) and not Path(base, d).is_symlink()
-                         and not (hasattr(Path(base,d), "is_junction") and Path(base,d).is_junction()))
+        dirs[:] = sorted(d for d in dirs if not sensitive(d) and not linked(Path(base, d)))
         for name in sorted(names):
             path = Path(base, name)
-            if sensitive(name) or path.is_symlink():
+            if sensitive(name) or linked(path):
                 continue
             count += 1
             if count > 2000:

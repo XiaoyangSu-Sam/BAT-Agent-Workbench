@@ -32,8 +32,9 @@ function addMessage(role,content,reasoning,elapsedMs){
 function scrollChat(){$("messages").scrollTop=$("messages").scrollHeight;}
 function setBusy(value){
  if (busy !== value) hub.runChanged(value);
- busy=value;if(!value&&modelTimer){modelTimer.node.textContent="Model request ended · timing unavailable";stopModelTimer();}for(const id of ["send","model","newSession","sessions","settingsButton","newFile","openFolder","folderActivity","emptyOpenFolder","refreshSkills","diagnose"])$(id).disabled=value;
- for(const button of document.querySelectorAll(".session-item"))button.disabled=value;
+ busy=value;if(!value&&modelTimer){modelTimer.node.textContent="Model request ended · timing unavailable";stopModelTimer();}for(const id of ["send","model","settingsButton","newFile","openFolder","folderActivity","emptyOpenFolder","refreshSkills","diagnose"])$(id).disabled=value;
+ $("rolePicker").disabled = Boolean(sessionId) || value;
+ if ($("model").dataset.bound) $("model").disabled = true;
  $("policy").disabled = value || savingApprovalMode;
  if (savingApprovalMode) $("send").disabled = true;
  $("cancel").classList.toggle("hidden",!value);$("thinking").classList.toggle("hidden",!value);if(window.editorReady)editor.readOnly(value);$("diagnose").disabled=value||!$("model").value;$("connectFromWorkspace").disabled=value;updateEditorStatus();
@@ -66,11 +67,12 @@ async function showSkill(id){try{const data=await api("/skills/"+encodeURICompon
 function renderSessions(){
  const host=$("sessions"),query=$("sessionFilter").value.trim().toLowerCase();host.replaceChildren();
  const matches=sessionRecords.filter(s=>s.title.toLowerCase().includes(query));
- for(const s of matches){const button=el("button",undefined,"session-item"+(s.id===sessionId?" active":""));button.dataset.sessionId=s.id;button.title=s.title;button.disabled=busy;
+ for(const s of matches){const button=el("button",undefined,"session-item"+(s.id===sessionId?" active":""));button.dataset.sessionId=s.id;button.title=s.title;
  button.setAttribute("aria-current",s.id===sessionId?"true":"false");button.append(el("span",s.title,"session-title"),el("span",new Date((s.updated||s.created)*1000).toLocaleDateString(undefined,{month:"short",day:"numeric"}),"session-date"));
  button.onclick=()=>loadSession(s.id).catch(e=>error(e.message));host.append(button);}
  if(!matches.length)host.append(el("p",query?"No matching conversations.":"Your conversations will appear here.","session-empty"));
  const current=sessionRecords.find(s=>s.id===sessionId);$("conversationTitle").textContent=current?.title||"New conversation";
+ agentWorkbench.showRole(current);
  renderApprovalMode();
 }
 function renderApprovalMode() {
@@ -112,9 +114,11 @@ async function changeApprovalMode() {
 async function listSessions(){sessionRecords=await api("/sessions");renderSessions();return sessionRecords;}
 function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();requestedTools.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runStatus").textContent="Ready";contextUsage={};renderContext();communication("idle","Ready · No request in progress");}
 function clearMessages(){for(const node of [...$("messages").children])if(node.id!=="welcome")node.remove();$("welcome").classList.remove("hidden");}
-async function loadSession(id){if(busy&&id!==sessionId){error("Stop the current task before switching conversations.");return;}$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;localStorage.setItem("bat.session",id||"");clearMessages();resetRun();setBusy(false);error("");
+async function loadSession(id, draftRoleId="general"){if(submitting)return;$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;localStorage.setItem("bat.session",id||"");clearMessages();resetRun();setBusy(false);error("");
  hub.sessionChanged();
  draftApprovalMode=null;
+ selectedSkills.clear();updateContext();
+ if(!id)$("rolePicker").value=draftRoleId;
  renderSessions();if(!id){await listSessions();return;}const s=await api("/sessions/"+id);
  if(mine!==generation)return;
  for(const m of s.messages)if(["user","assistant"].includes(m.role))addMessage(m.role,m.content,m._reasoning,m._model_elapsed_ms);
@@ -173,6 +177,7 @@ function renderEvent(event,initial,modelId){
  : (result.stdout||"")+(result.stderr?"\n[stderr]\n"+result.stderr:"")+"\nExit code: "+result.exit_code+(result.timed_out?" · Timed out":"");
  if($("output").textContent==="Process output will appear here.")$("output").textContent="";
  $("output").textContent+="> "+d.name+"\n"+report+"\n\n";$("output").scrollTop=$("output").scrollHeight;}
+ if(d.ok&&["save_agent","save_agent_profile"].includes(d.name))agentWorkbench.refresh().catch(e=>error(e.message));
  if(result.scope==="skill"||(d.ok&&d.name==="install_skills")){loadSkills().catch(e=>error(e.message));}
  if(result.diff!==undefined){const displayPath=result.scope==="skill"?"skills/"+result.skill_id+"/"+result.path:result.path;changedPaths.add(displayPath);$("changeCount").textContent=changedPaths.size;const change=el("details",undefined,"change");change.open=true;const summary=el("summary",displayPath);summary.onclick=()=>{if(result.scope==="skill")showSkill(result.skill_id);else openFile(result.path).catch(e=>error(e.message));};change.append(summary,el("pre",result.diff||"No text changes"));$("changes").append(change);if(result.scope!=="skill")syncChangedFile(result.path).catch(e=>error(e.message));}
  }

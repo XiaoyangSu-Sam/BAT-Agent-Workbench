@@ -4,6 +4,7 @@ from .context import repair_incomplete
 from .model import ModelClient
 from .turn import run_turn
 from .tools import ToolRegistry
+from ..agent_profiles import AgentProfiles
 from ..errors import HarnessError, clean
 from ..hub_routes import HubSessions
 from ..skill_import_routes import SkillImports
@@ -14,15 +15,37 @@ class RunManager:
         self.model_factory = model_factory
         self.hubs = HubSessions(settings, store)
         self.imports = SkillImports(settings, skills)
+        self.profiles = AgentProfiles(settings, skills)
         self.tasks, self.approvals = {}, {}
 
     def busy(self):
         return self.hubs.changing or self.imports.ui_busy or any(not t.done() for t in self.tasks.values())
 
+    def create_session(self, title="New task", approval_mode=None, role_id="general"):
+        profile = self.profiles.get(role_id)
+        workspace = None if profile["builtin"] else str(self.settings.workspace)
+        return self.store.create_session(title, approval_mode, role_id, workspace)
+
+    def sessions(self):
+        return self.store.sessions(str(self.settings.workspace))
+
+    def session(self, session_id):
+        session = self.store.session(session_id)
+        if session["role_workspace"] and session["role_workspace"] != str(self.settings.workspace):
+            raise HarnessError("role_workspace", "Open the workspace that owns this role conversation.", "agents")
+        return session
+
+    def run(self, run_id, after=0):
+        run = self.store.run(run_id, after)
+        self.session(run["session_id"])
+        return run
+
     def start(self, session_id, prompt, model_id=None):
         if self.busy():
             raise HarnessError("workspace_busy", "One run is already using this workspace. Stop it or wait.", "runtime")
-        model_id = model_id or self.settings.default_model
+        session = self.session(session_id)
+        profile = self.profiles.get(session["role_id"])
+        model_id = model_id or profile.get("model_id") or self.settings.default_model
         config = self.settings.model(model_id)
         secrets = []
         if config.provider != "fake":
@@ -31,7 +54,6 @@ class RunManager:
             # Snapshot credential and configuration for the whole run.
             config.api_key = secret
             secrets = [secret]
-        session = self.store.session(session_id)
         messages = repair_incomplete(session["messages"])
         messages.append({"role":"user","content":prompt})
         self.store.save_messages(session_id, messages)
@@ -40,10 +62,10 @@ class RunManager:
         if session["approval_mode"] is not None:
             execution.approval_mode = session["approval_mode"]
         self.tasks[key] = asyncio.create_task(
-            self._run(key, session_id, messages, config, secrets, execution, session["approval_mode"] == "all"))
+            self._run(key, session_id, messages, config, secrets, execution, session["approval_mode"] == "all", profile))
         return key
 
-    async def _run(self, key, session_id, messages, config, secrets, execution, always_ask):
+    async def _run(self, key, session_id, messages, config, secrets, execution, always_ask, profile):
         async def emit(kind, data):
             self.store.event(key, kind, clean(data, secrets))
         async def approve(call_id, name, args):
@@ -70,9 +92,10 @@ class RunManager:
                 self.approvals.pop(key, None)
         try:
             self.settings.workspace.mkdir(parents=True, exist_ok=True)
-            await emit("run_started", {"provider":config.provider,"model":config.model,
+            await emit("run_started", {"provider":config.provider,"model":config.model,"role_id":profile["id"],
                        "tool_mode":config.tool_mode,"workspace":str(self.settings.workspace)})
-            tools = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports)
+            tools = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
+                                 profiles=self.profiles, profile=profile)
             await run_turn(key, session_id, messages, config, tools, self.skills,
                            execution, self.store, emit, approve, self.model_factory,
                            execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id))
