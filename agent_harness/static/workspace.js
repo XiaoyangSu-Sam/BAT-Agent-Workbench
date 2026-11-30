@@ -52,7 +52,7 @@ function openTextDialog(title,hint,value,action){dialogAction=action;$("textDial
 function chooseFolder(){if(busy)return;openTextDialog("Open workspace","Enter the full path of an existing folder on this computer. The agent and editor will use this folder.",config.workspace,async value=>{
  if(hasDirty())throw new Error("Save or close all unsaved files first.");
  config=await api("/workspace/open",{path:value});const cleanupWarning=config.hub_cleanup_warning;
- documents.clear();activate(null);showConfig();await loadSession(null);await refreshFiles();
+ documents.clear();activate(null);showConfig();await agentWorkbench.refresh();await loadSession(null);await refreshFiles();
  if(cleanupWarning)error(cleanupWarning);
  });}
 function createFile(){if(busy)return;openTextDialog("New file","Enter a path relative to the workspace, such as src/main.py.","",async value=>{

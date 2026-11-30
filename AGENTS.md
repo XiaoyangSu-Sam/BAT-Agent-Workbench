@@ -9,6 +9,9 @@ Use this guide when changing the BAT Agent repository. Start with the user's req
 | Chat Completions, tool calls, model settings | `agent_harness/runtime/model.py`, `agent_harness/runtime/context.py`, `agent_harness/config.py`. For NVIDIA, read the [Nemotron contract](docs/nemotron-compatibility.md). |
 | Tool definitions, approvals or process execution | `agent_harness/runtime/tools.py`, `turn.py`, `manager.py` and `processes.py` in the same directory. The runtime owns approval decisions. |
 | API, conversation storage or UI | `agent_harness/server.py`, `agent_harness/store.py`, `agent_harness/static/`. Editor and Markdown bundle sources live in `web/`. |
+| Agent definitions, model bindings and role capabilities | `agent_harness/agent_profiles.py`, `agent_formats.py`, `agent_tools.py` and [agent profiles](docs/agent-profiles.md). |
+| Delegation, approvals, review and release evidence | `agent_harness/teams.py`, `team_tools.py`, `team_revision.py` and [agent teams](docs/agent-teams.md). |
+| Coding evaluation | `scripts/evaluation/offline_eval.py` and [offline evaluation](docs/offline-evaluation.md). |
 | Source updates and releases | [Existing environment](docs/existing-environment.md), [development and release workflow](docs/development.md), [Copilot setup](COPILOT_SETUP.md). |
 
 ## Make and verify a change

@@ -18,3 +18,5 @@ Enter the endpoint, model ID and any API key directly in the workbench. **Test c
 To add JupyterHub execution to a customized v0.7.5 checkout, use the [v0.7.6 incremental update prompt](docs/updates/v0.7.6.md).
 
 To add portable Skill import to a v0.7.6 checkout, use the [v0.7.7 Copilot prompt and checks](docs/updates/v0.7.7.md).
+
+To transfer the coding comparison, specialist definitions and team runtime from v0.7.7, use the [v0.8.0 milestone prompts and changed-file index](docs/updates/v0.8.0.md). Each milestone has a numbered text bundle and a verified base revision.

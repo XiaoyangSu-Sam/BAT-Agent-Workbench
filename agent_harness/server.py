@@ -14,6 +14,8 @@ from .errors import HarnessError
 from .store import Store
 from .runtime.skills import SkillRegistry
 from .runtime.manager import RunManager
+from .agent_routes import register_agent_routes
+from .team_routes import register_team_routes
 from .hub_routes import register_hub_routes
 from .skill_import_routes import register_skill_import_routes
 from .model_settings import ModelInput, save_model, connection_config
@@ -36,6 +38,7 @@ class ExecutionApprovalInput(BaseModel):
     allow_all: bool
 
 class SessionInput(BaseModel):
+    role_id: str = Field(default="general", min_length=1, max_length=128)
     title: str = "New task"
     approval_mode: ApprovalMode | None = None
 
@@ -67,6 +70,8 @@ def create_app(root=None, model_factory=None):
     app = FastAPI(title="BAT Agent", version=__version__, lifespan=lifespan)
     app.state.manager, app.state.store, app.state.settings = manager, store, settings
     app.state.token = token
+    register_agent_routes(app, manager)
+    register_team_routes(app, manager)
     register_hub_routes(app, manager)
     register_skill_import_routes(app, manager)
 
@@ -116,7 +121,7 @@ def create_app(root=None, model_factory=None):
 
     @app.get("/static/{name}")
     async def asset(name: str):
-        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","markdown.bundle.js"):
+        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","agents.js","teams.js","agents.css","markdown.bundle.js"):
             return JSONResponse({}, status_code=404)
         return FileResponse(static / name)
 
@@ -236,19 +241,21 @@ def create_app(root=None, model_factory=None):
 
     @app.get("/api/sessions")
     async def sessions():
-        return store.sessions()
+        return manager.sessions()
 
     @app.post("/api/sessions")
     async def new_session(value: SessionInput):
-        return store.create_session(value.title, value.approval_mode)
+        return manager.create_session(value.title, value.approval_mode, value.role_id)
 
     @app.get("/api/sessions/{session_id}")
     async def session(session_id: str):
-        return {**store.session(session_id), "runs":store.runs(session_id)}
+        return {**manager.session(session_id), "runs":store.runs(session_id)}
 
     @app.post("/api/sessions/{session_id}/approval-mode")
     async def set_approval_mode(session_id: str, value: ApprovalModeInput):
-        require_idle()
+        manager.session(session_id)
+        if manager.session_busy(session_id):
+            raise HarnessError("workspace_busy", "Wait for this conversation to finish before changing its approval policy.")
         store.set_approval_mode(session_id, value.approval_mode)
         return {"approval_mode": value.approval_mode, "allow_all_execution": False}
 
@@ -257,6 +264,7 @@ def create_app(root=None, model_factory=None):
         # Enabling requires an actual pending execution approval. This endpoint revokes it.
         if value.allow_all:
             raise HarnessError("invalid_approval_scope", "Use Allow all on a pending execution request.", "approval")
+        manager.session(session_id)
         store.set_execution_approval(session_id, False)
         return {"session_id":session_id, "allow_all_execution":False}
 
@@ -266,17 +274,18 @@ def create_app(root=None, model_factory=None):
 
     @app.get("/api/runs/{run_id}")
     async def run_status(run_id: str, after: int=0):
-        return store.run(run_id, max(0, after))
+        return manager.run(run_id, max(0, after))
 
     @app.post("/api/runs/{run_id}/approval")
     async def approval(run_id: str, value: Decision):
+        manager.run(run_id)
         manager.decide(run_id, value.approval_id, value.approved, value.allow_all_execution)
         return {"accepted":True}
 
     @app.post("/api/runs/{run_id}/cancel")
     async def cancel(run_id: str):
-        store.run(run_id)
+        manager.run(run_id)
         await manager.cancel(run_id)
-        return {"status":store.run(run_id)["status"]}
+        return {"status":manager.run(run_id)["status"]}
 
     return app

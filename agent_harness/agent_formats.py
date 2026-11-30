@@ -1,0 +1,281 @@
+"""Translate the portable subset of native agent files into BAT capabilities."""
+import json
+import re
+import tomllib
+from pathlib import PureWindowsPath
+
+import yaml
+
+from .errors import HarnessError
+
+
+CLAUDE_TOOLS = {
+    "Read": ("read_file",), "Glob": ("list_files",), "Grep": ("search_files",),
+    "Edit": ("edit_file",), "Write": ("write_file",),
+    "Bash": ("run_command", "run_python_script", "run_notebook"),
+    "Skill": ("list_skills", "read_skill", "read_skill_resource"), "WebSearch": ("web_search",),
+}
+COPILOT_TOOLS = {
+    "read": ("Read",), "search": ("Glob", "Grep"), "edit": ("Edit", "Write"),
+    "execute": ("Bash",), "web": ("WebSearch",),
+}
+COPILOT_ALIASES = {
+    "notebookread": "read", "glob": "search", "grep": "search", "multiedit": "edit",
+    "write": "edit", "notebookedit": "edit", "shell": "execute", "bash": "execute",
+    "powershell": "execute", "websearch": "web", "webfetch": "web",
+}
+READ_DEFAULT = ["Read", "Glob", "Grep"]
+CODEX_FEATURES = {"shell_tool", "apps", "plugins", "memories", "request_permissions_tool"}
+CODEX_MODEL_OPTIONS = {"model_reasoning_effort", "model_reasoning_summary", "model_verbosity"}
+MAX_SOURCE = 80000
+MAX_BODY = 30000
+CODEX_NOTE = "Codex inherits its parent sandbox and tools. Set the parent sandbox and permissions for this role before use."
+CODEX_MARKER = "# BAT portable tools = "
+
+
+def invalid(message):
+    return HarnessError("invalid_agent", message, "agents")
+
+
+def agent_id(value):
+    if (not isinstance(value, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", value)
+            or PureWindowsPath(value).is_reserved()):
+        raise invalid("Use a portable agent id of up to 64 lowercase letters, numbers and hyphens.")
+    return value
+
+
+def as_names(value, field, maximum=64):
+    if isinstance(value, str):
+        value = [part.strip() for part in value.split(",")]
+    if (not isinstance(value, list) or len(value) > maximum
+            or any(not isinstance(name, str) or not name.strip() or len(name) > 160 for name in value)):
+        raise invalid(f"{field} must be a list of up to {maximum} nonempty names.")
+    return list(dict.fromkeys(name.strip() for name in value))
+
+
+class FrontmatterLoader(yaml.SafeLoader):
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent) or len(self.states) > 30:
+            raise invalid("Agent frontmatter requires direct values and at most 30 nesting levels.")
+        return super().compose_node(parent, index)
+
+    def construct_mapping(self, node, deep=False):
+        result = {}
+        for key, value in node.value:
+            name = self.construct_object(key, deep=deep)
+            if not isinstance(name, str) or name in result:
+                raise invalid("Agent frontmatter requires unique string keys.")
+            result[name] = self.construct_object(value, deep=deep)
+        return result
+
+
+def read_source(content, format):
+    if not isinstance(content, str) or len(content) > MAX_SOURCE or "\x00" in content:
+        raise invalid(f"Use a UTF-8 agent file of up to {MAX_SOURCE} characters.")
+    try:
+        content.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise invalid("Use valid UTF-8 agent text.") from exc
+    content = content.removeprefix("\ufeff").replace("\r\n", "\n")
+    try:
+        if format == "codex":
+            meta = tomllib.loads(content)
+            body = meta.pop("developer_instructions", None)
+        elif format in {"claude", "copilot"}:
+            lines = content.splitlines(keepends=True)
+            if not lines or lines[0].rstrip("\n") != "---":
+                raise invalid("Place YAML frontmatter between --- lines at the start of the file.")
+            end = next((i for i in range(1, len(lines)) if lines[i].rstrip("\n") == "---"), None)
+            if end is None:
+                raise invalid("Close the YAML frontmatter with a --- line.")
+            meta = yaml.load("".join(lines[1:end]), Loader=FrontmatterLoader)
+            body = "".join(lines[end + 1:])
+        else:
+            raise invalid("Choose claude, codex or copilot as the agent format.")
+    except (tomllib.TOMLDecodeError, yaml.YAMLError, RecursionError) as exc:
+        raise invalid("Agent metadata could not be parsed. Check the selected format and syntax.") from exc
+    if not isinstance(meta, dict):
+        raise invalid("Agent metadata must be a mapping.")
+    if not isinstance(body, str) or not body.strip() or len(body.strip()) > MAX_BODY:
+        raise invalid(f"Provide agent instructions of 1 to {MAX_BODY} characters.")
+    return meta, body.strip()
+
+
+def markdown(meta, body):
+    return "---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True) + "---\n\n" + body + "\n"
+
+
+def parse_profile(content, format, filename=""):
+    meta, body = read_source(content, format)
+    warnings = []
+    base = {"name", "description", "model"}
+    supported = {
+        "claude": base | {"tools", "disallowedTools", "skills", "maxTurns", "permissionMode", "color", "effort", "x-bat-model-connection"},
+        "copilot": base | {"tools", "target", "metadata"},
+        "codex": base | {"features", "sandbox_mode"} | CODEX_MODEL_OPTIONS,
+    }
+    unsupported = sorted(set(meta) - supported[format])
+    if unsupported:
+        raise invalid("BAT cannot enforce these profile fields: " + ", ".join(unsupported) + ". Adapt the source before importing.")
+    desc = meta.get("description")
+    if not isinstance(desc, str) or not desc.strip() or len(desc.strip()) > 2000:
+        raise invalid("Provide a description of 1 to 2000 characters.")
+    name = meta.get("name")
+    if format == "copilot" and filename:
+        if (not isinstance(filename, str) or "/" in filename or "\\" in filename
+                or not filename.lower().endswith(".md")):
+            raise invalid("Use a Markdown filename without a directory for the Copilot profile.")
+        name = re.sub(r"(?:\.agent)?\.md$", "", filename, flags=re.I)
+    if format != "claude" and isinstance(name, str):
+        name = re.sub(r"[ _]+", "-", name.strip().lower())
+    role_id = agent_id(name)
+    fields = {"name": role_id, "description": desc.strip()}
+    mode = meta.get("permissionMode", "default")
+    if mode not in ("default", "manual", "plan"):
+        raise invalid("BAT supports default, manual and plan permission modes. Other source permission modes cannot be enforced.")
+    if "permissionMode" in meta:
+        fields["permissionMode"] = mode
+        if mode != "plan":
+            warnings.append("BAT uses the approval mode selected for this conversation.")
+    if "maxTurns" in meta:
+        steps = meta["maxTurns"]
+        if type(steps) is not int or not 1 <= steps <= 200:
+            raise invalid("Use a maxTurns value between 1 and 200.")
+        fields["maxTurns"] = steps
+    if "color" in meta:
+        if meta["color"] not in ("red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"):
+            raise invalid("Choose a supported Claude Code color.")
+        fields["color"] = meta["color"]
+        warnings.append("Color is preserved for Claude Code. BAT uses its own role display.")
+    if "effort" in meta:
+        if meta["effort"] not in ("low", "medium", "high", "xhigh", "max"):
+            raise invalid("Choose a supported Claude Code effort level.")
+        fields["effort"] = meta["effort"]
+        warnings.append("Claude Code effort is preserved in the canonical file. BAT uses the connection's model defaults.")
+    if "skills" in meta:
+        fields["skills"] = as_names(meta["skills"], "skills", maximum=16)
+    portable = []
+    if format == "codex":
+        sandbox = meta.get("sandbox_mode")
+        if "sandbox_mode" in meta and sandbox not in ("read-only", "workspace-write"):
+            raise invalid("BAT supports read-only and workspace-write as narrowed Codex imports.")
+        for option in sorted(CODEX_MODEL_OPTIONS & meta.keys()):
+            if not isinstance(meta[option], str) or not meta[option]:
+                raise invalid(f"{option} must be a native model preference string.")
+            warnings.append(f"BAT uses its configured model defaults and omits the source preference {option}.")
+        features = meta.get("features", {})
+        if not isinstance(features, dict) or set(features) - CODEX_FEATURES or any(v is not False for v in features.values()):
+            raise invalid("Only supported Codex feature reductions set to false can be imported.")
+        portable = READ_DEFAULT.copy()
+        if sandbox == "workspace-write":
+            portable += ["Edit", "Write"]
+        # Our own TOML exports carry the original allow-list as a comment. Native Codex
+        # ignores it. Only the first line is metadata, never text inside the prompt.
+        first = content.removeprefix("\ufeff").splitlines()[0]
+        if first.startswith(CODEX_MARKER):
+            try:
+                portable = as_names(json.loads(first[len(CODEX_MARKER):]), "portable tools")
+            except ValueError as exc:
+                raise invalid("Invalid portable tools declaration in Codex export.") from exc
+        if features.get("shell_tool") is False:
+            portable = [v for v in portable if v != "Bash"]
+        if sandbox == "read-only":
+            mode = "plan"
+            fields["permissionMode"] = "plan"
+        elif sandbox == "workspace-write":
+            portable = [v for v in portable if v in (*READ_DEFAULT, "Edit", "Write")]
+            warnings.append("BAT limits workspace-write to its scoped file tools. Local process execution is unavailable for this import.")
+        warnings.append("Codex permissions belong to the parent session. BAT uses the explicit tool list in this preview.")
+    elif "tools" not in meta:
+        portable = READ_DEFAULT.copy()
+        warnings.append("The source inherits its host tools. BAT defaults this import to Read, Glob and Grep.")
+    else:
+        for tool in as_names(meta["tools"], "tools"):
+            if format == "copilot":
+                alias = COPILOT_ALIASES.get(tool.lower(), tool.lower())
+                if alias in COPILOT_TOOLS:
+                    portable.extend(COPILOT_TOOLS[alias])
+                else:
+                    warnings.append(f"Unavailable Copilot tool omitted: {tool}.")
+            else:
+                portable.append(tool)
+    if format == "copilot":
+        if "target" in meta or "metadata" in meta:
+            warnings.append("Copilot target and display metadata apply only in the source host.")
+        if not meta.get("name") and not filename:
+            raise invalid("Provide the source filename or a profile name.")
+    denied = set()
+    for name in as_names(meta.get("disallowedTools", []), "disallowedTools"):
+        # Claude applies a deny specifier to the whole tool for subagents.
+        match = re.fullmatch(r"([A-Za-z0-9_-]+)(?:\(.+\))?", name)
+        if not match:
+            raise invalid(f"BAT cannot enforce this disallowedTools pattern: {name}.")
+        denied.add(match[1])
+    allowed = []
+    for name in dict.fromkeys(portable):
+        if name not in CLAUDE_TOOLS:
+            warnings.append(f"Unavailable Claude tool omitted: {name}.")
+        elif name not in denied:
+            if mode == "plan" and name not in (*READ_DEFAULT, "Skill"):
+                warnings.append(f"Plan mode excludes {name}.")
+            else:
+                allowed.append(name)
+    fields["tools"] = allowed
+    native_model = meta.get("model", "inherit")
+    if not isinstance(native_model, str) or not native_model.strip() or len(native_model) > 200:
+        raise invalid("Choose a native model name or inherit.")
+    if format == "claude":
+        if "model" in meta:
+            fields["model"] = native_model
+    elif native_model != "inherit":
+        warnings.append("The canonical Claude file inherits its host model. BAT uses the configured connection binding.")
+    return fields, body, native_model, meta.get("x-bat-model-connection"), warnings
+
+
+def export_profile(fields, body, runtime_tools, format, *, model_bound=False):
+    name = fields["name"]
+    warnings = []
+    allowed = fields["tools"]
+    extra = set(runtime_tools) - {bat for tool in allowed for bat in CLAUDE_TOOLS[tool]}
+    if extra:
+        warnings.append("BAT-only tools are available only in BAT: " + ", ".join(sorted(extra)) + ".")
+    if format == "claude":
+        fields = {k: v for k, v in fields.items() if k != "x-bat-model-connection"}
+        if model_bound:
+            warnings.append("The local BAT connection binding is excluded from the portable file.")
+        if fields.get("skills") and "Skill" in allowed:
+            warnings.append("Claude preloads the named Skills and can discover other host Skills through Skill. BAT scopes Skill tools to the named list.")
+        result = markdown(fields, body)
+        filename = name + ".md"
+    elif format == "codex":
+        warnings.append(CODEX_NOTE)
+        warnings.append("Codex inherits parent Skills. Configure the destination parent to match this role's intended access.")
+        if fields.get("skills"):
+            warnings.append("Configure these Skills in the Codex parent session: " + ", ".join(fields["skills"]) + ".")
+        # Only portable read/edit/execute capabilities can be reconstructed on import.
+        # Skill scopes require a separate host configuration.
+        ceiling = [tool for tool in allowed if tool != "Skill"]
+        lines = [CODEX_MARKER + json.dumps(ceiling), "# " + CODEX_NOTE,
+                 "name = " + json.dumps(name), "description = " + json.dumps(fields["description"], ensure_ascii=False),
+                 "developer_instructions = " + json.dumps(body, ensure_ascii=False), "", "[features]"]
+        reductions = sorted(CODEX_FEATURES - ({"shell_tool"} if "Bash" in ceiling else set()))
+        lines.extend(feature + " = false" for feature in reductions)
+        result = "\n".join(lines) + "\n"
+        filename = name + ".toml"
+    elif format == "copilot":
+        # A coarse alias can only represent a complete group without granting more tools.
+        aliases = [k for k, group in COPILOT_TOOLS.items() if k != "web" and set(group) <= set(allowed)]
+        dropped = set(allowed) - {v for k in aliases for v in COPILOT_TOOLS[k]}
+        if dropped:
+            warnings.append("Omitted tools without an equally narrow Copilot alias: " + ", ".join(sorted(dropped)) + ".")
+        if fields.get("skills"):
+            warnings.append("Configure these Skills separately in Copilot: " + ", ".join(fields["skills"]) + ".")
+        result = markdown({"name": name, "description": fields["description"], "tools": aliases}, body)
+        filename = name + ".agent.md"
+    else:
+        raise invalid("Choose claude, codex or copilot as the export format.")
+    if format != "claude" and (model_bound or fields.get("model", "inherit") != "inherit"):
+        warnings.append("Select an available model in the destination host. This export inherits its host model.")
+    if format != "claude" and "maxTurns" in fields:
+        warnings.append("Configure the turn limit in the destination host.")
+    return {"content": result, "filename": filename, "warnings": warnings}

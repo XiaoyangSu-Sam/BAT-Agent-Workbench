@@ -2,6 +2,7 @@ import json
 import sqlite3
 import time
 import uuid
+from .errors import HarnessError
 
 ACTIVE = ("running", "awaiting_approval", "cancelling")
 
@@ -20,6 +21,32 @@ class Store:
                 CREATE TABLE IF NOT EXISTS events (
                     seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
                     time REAL NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS events_by_run ON events(run_id,seq);
+                CREATE INDEX IF NOT EXISTS runs_by_session ON runs(session_id,created);
+                CREATE TABLE IF NOT EXISTS teams (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, workspace TEXT NOT NULL, created REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS delegation_teams (
+                    origin_session TEXT NOT NULL, workspace TEXT NOT NULL, team_id TEXT UNIQUE NOT NULL,
+                    PRIMARY KEY(origin_session,workspace));
+                CREATE TABLE IF NOT EXISTS team_tasks (
+                    id TEXT PRIMARY KEY, team_id TEXT NOT NULL, from_session TEXT NOT NULL, to_session TEXT NOT NULL,
+                    run_id TEXT UNIQUE NOT NULL, parent_run_id TEXT, follow_up_of TEXT, prompt TEXT NOT NULL,
+                    plan_id TEXT, revision TEXT, changes TEXT, result TEXT);
+                CREATE INDEX IF NOT EXISTS tasks_by_team ON team_tasks(team_id);
+                CREATE TABLE IF NOT EXISTS team_messages (
+                    id INTEGER PRIMARY KEY, team_id TEXT NOT NULL, from_session TEXT NOT NULL,
+                    to_session TEXT, content TEXT NOT NULL, created REAL NOT NULL, task_id TEXT, run_id TEXT);
+                CREATE TABLE IF NOT EXISTS team_plans (
+                    id TEXT PRIMARY KEY, team_id TEXT NOT NULL, content TEXT NOT NULL, scope TEXT NOT NULL,
+                    acceptance TEXT NOT NULL, author TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL,
+                    approved_by TEXT, baseline TEXT);
+                CREATE TABLE IF NOT EXISTS team_reviews (
+                    id TEXT PRIMARY KEY, team_id TEXT NOT NULL, task_id TEXT NOT NULL, plan_id TEXT NOT NULL,
+                    run_id TEXT UNIQUE NOT NULL, role_id TEXT NOT NULL, revision TEXT NOT NULL, verdict TEXT NOT NULL,
+                    evidence TEXT NOT NULL, created REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS team_candidates (
+                    id TEXT PRIMARY KEY, team_id TEXT NOT NULL, plan_id TEXT NOT NULL, task_id TEXT NOT NULL,
+                    revision TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL);
             """)
             columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
             if "allow_all_execution" not in columns:
@@ -28,6 +55,15 @@ class Store:
                 db.execute("ALTER TABLE sessions ADD COLUMN approval_mode TEXT")
             if "execution_target" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN execution_target TEXT NOT NULL DEFAULT 'local'")
+            if "role_id" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN role_id TEXT NOT NULL DEFAULT 'general'")
+            if "team_id" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN team_id TEXT")
+            if "role_workspace" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN role_workspace TEXT")
+            if "profile_id" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN profile_id TEXT")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_member_role ON sessions(team_id,role_id)")
             db.execute("UPDATE sessions SET allow_all_execution=0 WHERE execution_target='jupyterhub'")
             db.execute("UPDATE runs SET status='interrupted' WHERE status IN ('running','awaiting_approval','cancelling')")
 
@@ -36,18 +72,22 @@ class Store:
         db.row_factory = sqlite3.Row
         return db
 
-    def create_session(self, title="New task", approval_mode=None):
+    def create_session(self, title="New task", approval_mode=None, role_id="general", role_workspace=None):
         key = uuid.uuid4().hex
         with self.connect() as db:
-            db.execute("INSERT INTO sessions(id,title,created,messages,approval_mode) VALUES (?,?,?,?,?)",
-                       (key, title[:100], time.time(), "[]", approval_mode))
+            db.execute("INSERT INTO sessions(id,title,created,messages,approval_mode,role_id,role_workspace) VALUES (?,?,?,?,?,?,?)",
+                       (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace))
         return self.session(key)
 
-    def sessions(self):
+    def sessions(self, workspace=None):
         with self.connect() as db:
             return [dict(r) for r in db.execute("""SELECT s.id,s.title,s.created,s.allow_all_execution,s.approval_mode,
+                s.role_id,s.team_id,s.role_workspace,s.profile_id,
                 COALESCE((SELECT MAX(r.created) FROM runs r WHERE r.session_id=s.id),s.created) AS updated
-                FROM sessions s ORDER BY updated DESC LIMIT 200""")]
+                FROM sessions s LEFT JOIN teams t ON t.id=s.team_id
+                WHERE (:workspace IS NULL OR ((s.team_id IS NULL OR t.workspace=:workspace)
+                    AND (s.role_workspace IS NULL OR s.role_workspace=:workspace)))
+                ORDER BY updated DESC LIMIT 200""", {"workspace": workspace})]
 
     def set_approval_mode(self, key, mode):
         with self.connect() as db:
@@ -91,6 +131,13 @@ class Store:
         result["messages"] = json.loads(result["messages"])
         return result
 
+    def session_scope(self, key):
+        with self.connect() as db:
+            row = db.execute("SELECT id,role_id,role_workspace,team_id FROM sessions WHERE id=?", (key,)).fetchone()
+        if row is None:
+            raise KeyError(key)
+        return dict(row)
+
     def save_messages(self, key, messages):
         with self.connect() as db:
             db.execute("UPDATE sessions SET messages=? WHERE id=?", (json.dumps(messages), key))
@@ -101,6 +148,31 @@ class Store:
             db.execute("INSERT INTO runs VALUES (?,?,?,?,?,NULL)", (key, session_id, model_id, "running", time.time()))
         return key
 
+    def begin_run(self, session_id, model_id, messages, handoff=None):
+        key = uuid.uuid4().hex
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            active = db.execute("SELECT 1 FROM runs WHERE session_id=? AND status IN (?,?,?)",
+                                (session_id, *ACTIVE)).fetchone()
+            if active:
+                raise HarnessError("workspace_busy", "This conversation already has an active run.", "runtime")
+            db.execute("UPDATE sessions SET messages=? WHERE id=?", (json.dumps(messages), session_id))
+            db.execute("INSERT INTO runs VALUES (?,?,?,?,?,NULL)", (key, session_id, model_id, "running", time.time()))
+            if handoff:
+                db.execute("""INSERT INTO team_tasks
+                    (id,team_id,from_session,to_session,run_id,parent_run_id,follow_up_of,prompt,plan_id)
+                    VALUES (:id,:team_id,:from_session,:to_session,:run_id,:parent_run_id,:follow_up_of,:prompt,:plan_id)""",
+                           {**handoff, "to_session": session_id, "run_id": key})
+                db.execute("""INSERT INTO team_messages(team_id,from_session,to_session,content,created,task_id,run_id)
+                    VALUES (?,?,?,?,?,?,?)""", (handoff["team_id"], handoff["from_session"], session_id,
+                                                handoff["prompt"], time.time(), handoff["id"], key))
+        return key
+
+    def tool_results(self, key):
+        with self.connect() as db:
+            rows = db.execute("SELECT seq,data FROM events WHERE run_id=? AND type='tool_result' ORDER BY seq", (key,))
+            return [{"seq": row["seq"], **json.loads(row["data"])} for row in rows]
+
     def status(self, key, status, error=None):
         with self.connect() as db:
             db.execute("UPDATE runs SET status=?,error=? WHERE id=?", (status, json.dumps(error) if error else None, key))
@@ -108,6 +180,15 @@ class Store:
     def event(self, key, kind, data):
         with self.connect() as db:
             db.execute("INSERT INTO events(run_id,time,type,data) VALUES(?,?,?,?)",
+                       (key, time.time(), kind, json.dumps(data, ensure_ascii=False)))
+
+    def notify_ancestors(self, key, kind, data):
+        with self.connect() as db:
+            db.execute("""WITH RECURSIVE ancestors(id) AS (
+                SELECT parent_run_id FROM team_tasks WHERE run_id=? AND parent_run_id IS NOT NULL
+                UNION SELECT t.parent_run_id FROM team_tasks t JOIN ancestors a ON a.id=t.run_id
+                WHERE t.parent_run_id IS NOT NULL)
+                INSERT INTO events(run_id,time,type,data) SELECT id,?,?,? FROM ancestors""",
                        (key, time.time(), kind, json.dumps(data, ensure_ascii=False)))
 
     def run(self, key, after=0):

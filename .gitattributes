@@ -1,2 +1,4 @@
 * text=auto eol=lf
 agent_harness/static/*.bundle.js -whitespace linguist-generated=true
+# Preserve upstream Markdown hard breaks in the frozen exercise briefs.
+scripts/evaluation/cases/aider-polyglot-python/*/instructions.md whitespace=-blank-at-eol
