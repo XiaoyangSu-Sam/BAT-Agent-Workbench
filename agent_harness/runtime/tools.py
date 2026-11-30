@@ -10,6 +10,7 @@ from ..hub_tools import HubTools
 from ..skill_import_routes import run_worker
 
 S = {"type": "string"}
+MUTATIONS = {"write", "execute", "deployment", "preauthorized_deployment"}
 def string(maximum=10000, minimum=0):
     return dict(type="string", minLength=minimum, maxLength=maximum)
 
@@ -27,8 +28,7 @@ class ToolRegistry:
         def add(name, desc, properties, required, fn, kind="read"):
             if profile is not None and name not in profile["tools"]:
                 return
-            schema = dict(type="object", properties=properties, required=required, additionalProperties=False)
-            self.entries[name] = dict(description=desc, schema=schema, fn=fn, kind=kind)
+            self.add_runtime_tool(name, desc, properties, required, fn, kind)
         path = string(1000, 1)
         sha = {"type":"string", "pattern":"^(|[a-f0-9]{64})$"}
         add("list_files", "List files under a workspace directory.", {"path":path}, [], self.files.list_files)
@@ -96,6 +96,11 @@ class ToolRegistry:
         add("run_notebook", "Execute a notebook and save a separate output copy. Requires optional notebook dependencies.",
             {"path":path,"skill_id":string(200)}, ["path"], self.processes.run_notebook, "execute")
 
+    def add_runtime_tool(self, name, description, properties, required, fn, kind="read"):
+        schema = dict(type="object", properties=properties, required=required, additionalProperties=False)
+        self.entries[name] = dict(description=description, schema=schema, fn=fn, kind=kind)
+        return self.entries[name]
+
     def schemas(self):
         return [{"type":"function","function":{"name":name,"description":e["description"],
                   "parameters":e["schema"]}} for name,e in self.entries.items()]
@@ -107,7 +112,7 @@ class ToolRegistry:
         if errors:
             raise HarnessError("invalid_tool_arguments", "Arguments do not match the tool schema.", "tool",
                                fields=[".".join(map(str,e.path)) or "(root)" for e in errors[:5]])
-        if self.team_tools is not None and self.entries[name]["kind"] in {"write", "execute"}:
+        if self.team_tools is not None and self.entries[name]["kind"] in MUTATIONS:
             self.team_tools.check_operation()
         if args.get("skill_id") and name in ("read_skill", "read_skill_resource", "run_notebook", "run_python_script"):
             self.skills.get(args["skill_id"])
@@ -123,9 +128,9 @@ class ToolRegistry:
             result = entry["fn"](**args)
             return await result if inspect.isawaitable(result) else result
 
-        if self.operation_lock is not None and (entry["kind"] in {"write", "execute"} or name == "list_available_skills"):
+        if self.operation_lock is not None and (entry["kind"] in MUTATIONS or name == "list_available_skills"):
             async with self.operation_lock:
-                if self.team_tools is not None and entry["kind"] in {"write", "execute"}:
+                if self.team_tools is not None and entry["kind"] in MUTATIONS:
                     self.team_tools.check_operation()
                 if self.team_tools is not None and self.team_tools.verifies(name, args):
                     return await self.team_tools.verify(name, args, invoke)

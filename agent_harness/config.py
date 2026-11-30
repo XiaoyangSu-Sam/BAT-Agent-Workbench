@@ -74,6 +74,7 @@ class ExecutionConfig(BaseModel):
     python_executable: str = ""
     timeout: float = Field(default=120, gt=0, le=1800)
     max_steps: int = Field(default=24, ge=1, le=200)
+    goal_retry_delay: float = Field(default=2.0, gt=0, le=3600)
     max_context_chars: int = Field(default=120000, ge=4000, le=2000000)
     max_output_chars: int = Field(default=16000, ge=1000, le=100000)
     approval_mode: ApprovalMode = "execution"

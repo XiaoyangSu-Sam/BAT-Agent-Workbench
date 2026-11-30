@@ -19,7 +19,7 @@ async def stop_tree(proc):
     if os.name == "nt" and proc.returncode is None:
         try:
             killer = await asyncio.create_subprocess_exec("taskkill", "/PID", str(proc.pid), "/T", "/F",
-                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
                 creationflags=0x08000000)
             try:
                 await asyncio.wait_for(killer.wait(), 5)

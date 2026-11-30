@@ -86,6 +86,12 @@ class ModelClient:
     def __init__(self, config, transport=None):
         self.config, self.transport = config, transport
 
+    async def summarize(self, messages, max_tokens):
+        async def quiet(kind, data):
+            pass
+        config = self.config.model_copy(update={"max_tokens": max_tokens, "temperature": 0, "max_retries": 0})
+        return await ModelClient(config, self.transport).complete(messages, [], quiet, tools=False)
+
     async def complete(self, messages, schemas, emit, tools=True):
         c = self.config
         if c.provider == "fake":
@@ -120,7 +126,13 @@ class ModelClient:
                             status = response.status_code
                             if status >= 300:
                                 delay_header = response.headers.get("Retry-After")
-                                raise status_error(response)
+                                error_body = b""
+                                if status in (400, 413, 422):
+                                    async for chunk in response.aiter_bytes(chunk_size=4096):
+                                        error_body += chunk
+                                        if len(error_body) >= 16384:
+                                            break
+                                raise status_error(response, error_body)
                             content_type = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
                             if content_type == "text/event-stream":
                                 raise HarnessError("unexpected_stream",

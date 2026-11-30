@@ -52,4 +52,6 @@ Run `node scripts/agent-workbench-smoke.cjs <path-to-installed-playwright-module
 
 The slash-command browser check starts BAT and a scripted HTTP model on disposable loopback ports. Run `node scripts/slash-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` to exercise keyboard and mouse selection, role scope, one-turn modes and creation from chat.
 
+Run `node scripts/goal-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for the persistent goal and context-handoff check. The fixture runs a disposable release and independently reads its loopback endpoint. Add `--unattended` to exercise an operator-authorized target.
+
 For a BAT-driven change, follow the [local iteration guide and Computer Use proposal](harness-development.md).

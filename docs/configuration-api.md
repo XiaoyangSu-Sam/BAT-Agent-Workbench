@@ -6,7 +6,8 @@ Start from config/*.yaml.example. Real config/*.yaml, .harness/, .venv/ and work
 
 - model.yaml: one connection, id default.
 - environment.yaml: models mapping keyed by id and a default_model.
-- execution.yaml: workspace, interpreter and limits.
+- execution.yaml sets the workspace, interpreter and limits.
+- Optional `delivery.yaml` binds operator-owned verification, deployment and health commands to a specific workspace and target. [Delivery configuration](goal-delivery.md)
 
 A same-id entry in environment.yaml overrides model.yaml. LLM_ENDPOINT, LLM_MODEL and LLM_API_KEY override corresponding single-model fields. $NAME and ${NAME} resolve credential environment variables; missing variables are explicit errors. Empty api_key means no authentication. --demo explicitly selects the scripted provider.
 
@@ -33,7 +34,7 @@ If a working curl request uses a custom path, select **Exact request URL** on th
 | context_window | null | Optional confirmed model capacity, 1,024–10,000,000 tokens |
 | preserve_tool_reasoning | null | Auto for the canonical Nemotron 3.5 Super VL model ID. Set true or false to override native tool continuation per connection. |
 
-Capacity is display metadata. The app cannot enforce the model’s actual tokenizer limit. The local context character guard is separate. Retryable statuses are 408/429/500/502/503/504; backoff is bounded. Tool side effects are never automatically retried by the transport.
+A configured `context_window` also guides automatic compaction. BAT estimates the input budget and reserves room for `max_tokens`. The endpoint's tokenizer can produce a different count. An explicit context overflow triggers one tighter handoff and model request. Transport retries for transient failures retain their own limit. [Context compaction](context-compaction.md)
 
 ### Execution fields
 
@@ -42,7 +43,8 @@ Capacity is display metadata. The app cannot enforce the model’s actual tokeni
 | workspace_root | ./workspace | Workspace relative to app root, or absolute |
 | python_executable | empty | Same Python as the server |
 | timeout | 120 | Process timeout, seconds |
-| max_steps | 24 | Maximum model/tool iterations |
+| max_steps | 24 | Maximum model/tool iterations per ordinary run or per goal round |
+| goal_retry_delay | 2 | Seconds between active goal rounds, up to 3600 |
 | max_context_chars | 120000 | Serialized messages and effective tool schemas, each counted once |
 | max_output_chars | 16000 | Bounded process output |
 | approval_mode | execution | execution, all or trusted |
@@ -81,7 +83,8 @@ Errors use {error:{code,message,stage,retryable,...}}. Validation errors never e
 | GET/POST /api/sessions | List/create conversations; create accepts {title,approval_mode?} |
 | GET /api/sessions/{id} | Messages and runs |
 | POST /api/sessions/{id}/approval-mode | Set {approval_mode} for an idle conversation and clear its Allow all grant |
-| POST /api/sessions/{id}/runs | Start asynchronous {prompt,model_id}; returns run_id |
+| POST /api/sessions/{id}/runs | Start a run with `{prompt,model_id}`. A regular prompt returns `run_id`. A `/goal` command returns `goal` and `run_id`, which can be null for a status or control action. |
+| GET /api/sessions/{id}/goal | Return `{goal}` with the persisted objective, scope, status, phase, next step, reason, round count and run identity. `goal` is null when the conversation has no goal. |
 | GET /api/runs/{id}?after=N | Status and up to 200 ordered events after sequence N |
 | POST /api/runs/{id}/approval | {approval_id,approved,allow_all_execution:false}; true is valid only with approval of a pending execution tool |
 | POST /api/sessions/{id}/execution-approval | {allow_all:false}; revokes the conversation override; cannot grant it |
@@ -107,4 +110,8 @@ model_wait_started includes step and started_at (Unix seconds); model_wait_finis
 
 Session messages store reasoning and model timing as private local metadata. It is stripped from subsequent wire messages, as is usage metadata, to preserve Chat Completions compatibility. Reasoning is not used as executable tool input.
 
-SQLite WAL state and pre-edit snapshots live in .harness/. Persisted data may contain user text/source/tool output/reasoning. Events redact known model credentials. Restart marks unfinished tasks interrupted; missing native tool results are repaired with explicit unknown-outcome placeholders before continuation, not replayed.
+SQLite WAL state and pre-edit snapshots live in `.harness/`. Persisted data can contain user text, source, tool output and reasoning. Events redact known model credentials. On restart BAT marks unfinished runs interrupted. An active goal at a recoverable boundary can continue under its previous run ID. When a tool outcome or approval is uncertain, the goal pauses for reconciliation. Missing native tool results receive a recorded unknown-outcome placeholder.
+
+During a pending goal stage approval, the run response includes `pending_delivery_approval` with the approval ID, working directory and configured argument list. This live preview expires with the decision. The recorded approval event identifies the target, stage and revision.
+
+`goal_round` and `goal_updated` expose durable progress to polling clients. `context_compacted` reports when BAT shortened the model's working history. The full conversation remains available through the session route. [Goals and controls](goals.md) · [Context compaction](context-compaction.md)

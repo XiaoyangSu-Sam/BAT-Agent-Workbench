@@ -1,23 +1,35 @@
 import asyncio
 import uuid
 from pathlib import Path
+from typing import NamedTuple
 from .context import repair_incomplete
 from .model import ModelClient
 from .turn import run_turn
-from .tools import ToolRegistry
+from .tools import MUTATIONS, ToolRegistry
 from .. import chat_commands
 from ..agent_profiles import AgentProfiles
 from ..errors import HarnessError, clean
+from ..goals import GoalRun, Goals, STOP_ERRORS
 from ..hub_routes import HubSessions
-from ..skill_import_routes import SkillImports
+from ..skill_import_routes import SkillImports, run_worker
 from ..teams import Teams
 from ..team_tools import TeamTools
 from ..store import ACTIVE
 
 
+class PendingApproval(NamedTuple):
+    id: str
+    future: asyncio.Future
+    kind: str
+    session_id: str
+    can_allow_all: bool
+    delivery_preview: dict | None
+
+
 class StepBudget:
     def __init__(self, limit):
         self.limit, self.used = limit, 0
+        self.goal_run, self.goal_policies = None, {}
 
     def claim(self):
         if self.used >= self.limit:
@@ -36,6 +48,8 @@ class RunManager:
         self.workspace_lock = asyncio.Lock()
         self.tasks, self.approvals = {}, {}
         self.budgets = {}
+        self.goals = Goals(self)
+        self.closing = False
 
     def busy(self):
         return (self.hubs.changing or self.imports.ui_busy or self.workspace_lock.locked()
@@ -67,6 +81,9 @@ class RunManager:
     def run(self, run_id, after=0):
         run = self.store.run(run_id, after)
         self._check_session(self.store.session_scope(run["session_id"]))
+        pending = self.approvals.get(run_id)
+        if pending and not pending.future.done() and pending.delivery_preview:
+            run["pending_delivery_approval"] = pending.delivery_preview
         return run
 
     def session_busy(self, session_id):
@@ -76,16 +93,17 @@ class RunManager:
                              (session_id, *ACTIVE)).fetchone()
         return row is not None
 
-    def start(self, session_id, prompt, model_id=None, *, handoff=None):
+    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
         direct = handoff is None
-        if session["team_id"] and direct:
+        recovery = goal and goal["action"] == "recover"
+        if session["team_id"] and direct and not recovery:
             handoff = self.teams.assignment(session["team_id"], session_id, prompt)
         profile = self.teams.run_profile(session)
         command, requested_skill = None, None
-        if direct and prompt.lstrip().startswith("/"):
+        if direct and not goal and prompt.lstrip().startswith("/"):
             command, requested_skill = chat_commands.select(prompt, self.profiles.scoped_skills(profile), profile)
             if command and command["kind"] == "mode":
                 profile = chat_commands.mode_profile(profile, command, self.settings.root)
@@ -93,8 +111,14 @@ class RunManager:
         if not model_id and not profile.get("model_id") and parent:
             with self.store.connect() as db:
                 model_id = db.execute("SELECT model_id FROM runs WHERE id=?", (parent,)).fetchone()["model_id"]
+        if goal and goal["action"] != "start" and profile.get("model_id") not in (None, goal["model_id"]):
+            raise HarnessError("goal_model", "Restore the agent's original model connection before resuming.", "goal")
         model_id = profile.get("model_id") or model_id or self.settings.default_model
         config = self.settings.model(model_id)
+        if goal and (config.tool_mode == "disabled" or "run_command" not in profile["tools"]
+                     or session["execution_target"] != "local"):
+            raise HarnessError("goal_unavailable", "Use a tool-enabled model, a local execution target, and an "
+                               "agent with local command access to pursue a delivery goal.", "goal")
         if command and command["kind"] == "create" and config.tool_mode == "disabled":
             raise HarnessError("command_tools_disabled", "Select a tool-enabled connection to create an agent or Skill in this chat.", "command")
         secrets = []
@@ -105,36 +129,63 @@ class RunManager:
             config.api_key = secret
             secrets = [secret]
         messages = repair_incomplete(session["messages"])
-        messages.append({"role":"user","content":prompt})
+        if not recovery:
+            message = {"role": "user", "content": prompt}
+            if goal and goal["action"] == "resume":
+                message["_goal_control"] = "resume"
+            messages.append(message)
         execution = self.settings.execution.model_copy()
         if session["approval_mode"] is not None:
             execution.approval_mode = session["approval_mode"]
         budget = self.budgets[parent] if parent else StepBudget(execution.max_steps)
-        key = self.store.begin_run(session_id, model_id, messages, handoff)
+        if parent and budget.goal_run:
+            # A delegated goal run can apply its own stricter policy. Its parent never grants authority.
+            modes = ("trusted", "execution", "all")
+            execution.approval_mode = max((execution.approval_mode, budget.goal_policies[parent]), key=modes.index)
+        key = self.store.begin_run(session_id, model_id, messages, handoff,
+                                   bind_goal=(lambda db, rid, model: self.goals.bind(db, goal, rid, model)) if goal else None,
+                                   recover_run=goal["run_id"] if recovery else None)
+        if goal:
+            budget.goal_run = key
+        if budget.goal_run:
+            budget.goal_policies[key] = execution.approval_mode
         self.budgets[key] = budget
         self.tasks[key] = asyncio.create_task(self._run(
-            key, session, messages, config, secrets, execution, session["approval_mode"] == "all", profile, budget,
-            command, requested_skill))
+            key, session, messages, config, secrets, execution, execution.approval_mode == "all", profile, budget,
+            command, requested_skill, goal))
         return key
 
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
-                   command, requested_skill):
+                   command, requested_skill, goal):
         session_id = session["id"]
+        pursuit = None
         async def emit(kind, data):
-            self.store.event(key, kind, clean(data, secrets))
+            safe = clean(data, secrets)
+            self.store.event(key, kind, safe)
+            if pursuit is not None:
+                await pursuit.observe(kind, safe)
         async def approve(call_id, name, args):
             future = asyncio.get_running_loop().create_future()
             approval_id = uuid.uuid4().hex
-            kind = tools.entries[name]["kind"]
-            self.approvals[key] = (approval_id, future, kind, session_id)
-            self.store.status(key, "awaiting_approval")
+            entry = tools.entries[name]
+            kind = entry["kind"]
             target = {}
+            preview = None
+            if entry.get("approval_context"):
+                details = await run_worker(entry["approval_context"], args)
+                target = {"execution_target": details.get("execution_target"), "delivery_target": details.get("execution_target"),
+                          "delivery_revision": details.get("revision"),
+                          "delivery_stage": details.get("approval_operation") or name}
+                preview = clean({"approval_id": approval_id, "cwd": details["cwd"], "argv": details["argv"]}, secrets)
+            can_allow_all = kind == "execute" and not always_ask
+            self.approvals[key] = PendingApproval(approval_id, future, kind, session_id, can_allow_all, preview)
+            self.store.status(key, "awaiting_approval")
             if name.startswith("run_jupyter_"):
                 target = {"execution_target": "JupyterHub", "kernel": tools.hub_status["kernel"],
                           "folder": tools.hub_status["folder"]}
             await emit("approval_required", {"approval_id": approval_id, "call_id": call_id,
                                              "name": name, "arguments": args, "kind": kind,
-                                             "can_allow_all": kind == "execute" and not always_ask, **target})
+                                             "can_allow_all": can_allow_all, **target})
             if session["team_id"]:
                 self.store.notify_ancestors(key, "team_approval_required", {
                     "team_id": session["team_id"], "session_id": session_id, "run_id": key,
@@ -142,7 +193,9 @@ class RunManager:
             try:
                 accepted = await asyncio.wait_for(future, 600)
                 self.store.status(key, "running")
-                await emit("approval_resolved", {"approved":accepted})
+                await emit("approval_resolved", {"approved":accepted, "approval_id":approval_id, "call_id":call_id})
+                if accepted and entry.get("approve_once"):
+                    entry["approve_once"](args, approval_id, key, call_id)
                 return accepted
             except asyncio.TimeoutError as exc:
                 raise HarnessError("approval_timeout", "Approval expired after 10 minutes.", "approval") from exc
@@ -161,50 +214,77 @@ class RunManager:
             team_tools = TeamTools(self, session, key) if session["team_id"] or coordinates else None
             tools = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
                                  profiles=self.profiles, profile=profile, team_tools=team_tools, operation_lock=self.workspace_lock)
-            await run_turn(key, session_id, messages, config, tools, self.skills,
-                           execution, self.store, emit, approve, self.model_factory,
-                           execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
-                           profile=profile, claim_step=budget.claim, requested_skill=requested_skill,
-                           prompt_root=self.settings.root)
+            async def run_round(*, claim_step=budget.claim, **options):
+                await run_turn(key, session_id, messages, config, tools, self.skills,
+                               execution, self.store, emit, approve, self.model_factory,
+                               execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
+                               profile=profile, claim_step=claim_step, requested_skill=requested_skill,
+                               prompt_root=self.settings.root, **options)
+            if goal:
+                pursuit = GoalRun(self.goals, goal, key, tools, secrets)
+                await pursuit.run(messages, run_round, budget)
+            else:
+                await run_round()
             result = messages[-1].get("content") if messages[-1]["role"] == "assistant" else None
             await self.teams.finish(key, "completed", clean(result, secrets))
             self.store.status(key, "completed")
             await emit("completed", {})
         except asyncio.CancelledError:
+            if goal and self.closing:
+                self.goals.interrupted(key)
+                self.store.status(key, "interrupted")
+                await emit("interrupted", {"message": "Service stopped. The goal checkpoint was retained."})
+                return
+            if goal:
+                self.goals.stop(key, "Stopped by the user.")
             await self.teams.finish(key, "cancelled", None)
             self.store.status(key, "cancelled")
             await emit("cancelled", {"message":"Stopped. Existing file changes are retained."})
         except HarnessError as exc:
             error = clean(exc.as_dict(), secrets)
+            if goal:
+                self.goals.stop(key, error["message"], "paused" if exc.code in STOP_ERRORS else "blocked")
             await self.teams.finish(key, "failed", None, error)
             self.store.status(key, "failed", error)
             await emit("error", error)
         except Exception:
             error = {"code":"internal_error","stage":"runtime","message":"Unexpected runtime error.","retryable":False}
+            if goal:
+                self.goals.stop(key, error["message"], "blocked")
             await self.teams.finish(key, "failed", None, error)
             self.store.status(key, "failed", error)
             await emit("error", error)
         finally:
             self.approvals.pop(key, None)
+            budget.goal_policies.pop(key, None)
             self.budgets.pop(key, None)
 
     def decide(self, key, approval_id, accepted, allow_all_execution=False):
         item = self.approvals.get(key)
-        if not item or item[0] != approval_id or item[1].done():
+        if not item or item.id != approval_id or item.future.done():
             raise HarnessError("approval_expired", "This approval is no longer pending.", "approval")
-        if accepted and item[2] in {"write", "execute"}:
-            self.teams.check_session_operation(self.store.session_scope(item[3]))
+        if accepted and item.kind in MUTATIONS:
+            self.teams.check_session_operation(self.store.session_scope(item.session_id))
         if allow_all_execution:
-            if not accepted or item[2] != "execute" or self.store.session(item[3])["approval_mode"] == "all":
+            if not accepted or not item.can_allow_all or self.store.session(item.session_id)["approval_mode"] == "all":
                 raise HarnessError("invalid_approval_scope", "Allow all applies only to an approved execution request.", "approval")
-            self.store.set_execution_approval(item[3], True)
-            self.store.event(key, "approval_policy_changed", {"session_id":item[3], "allow_all_execution":True})
-        item[1].set_result(accepted)
+            self.store.set_execution_approval(item.session_id, True)
+            self.store.event(key, "approval_policy_changed", {"session_id":item.session_id, "allow_all_execution":True})
+        item.future.set_result(accepted)
 
     async def cancel(self, key):
         task = self.tasks.get(key)
         if task is None:
             return
+        budget = self.budgets.get(key)
+        root = budget.goal_run if budget else None
+        if root and not self.closing:
+            self.goals.stop(root, "Stopped by the user.")
+            if root != key and not self.tasks[root].cancelling() and not self.tasks[root].done():
+                if self.tasks[root] is asyncio.current_task():
+                    raise asyncio.CancelledError()
+                await self.cancel(root)
+                return
         if not task.done():
             if not task.cancelling():
                 self.store.status(key, "cancelling")
@@ -215,11 +295,18 @@ class RunManager:
                 pass
         if task.cancelled() and self.store.run(key)["status"] != "cancelled":
             self.budgets.pop(key, None)
+            if budget:
+                budget.goal_policies.pop(key, None)
+            if root == key and self.closing:
+                self.goals.interrupted(key)
+                self.store.status(key, "interrupted")
+                return
             await self.teams.finish(key, "cancelled", None)
             self.store.status(key, "cancelled")
             self.store.event(key, "cancelled", {"message":"Stopped before execution started."})
 
     async def close(self):
+        self.closing = True
         for key in list(self.tasks):
             await self.cancel(key)
         try:

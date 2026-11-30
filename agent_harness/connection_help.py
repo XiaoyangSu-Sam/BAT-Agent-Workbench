@@ -1,4 +1,6 @@
 """Safe, actionable observations from the actual HTTP request, never ICMP guesses."""
+import json
+import re
 import socket
 import ssl
 import httpx
@@ -32,8 +34,44 @@ def network_error(exc):
     return HarnessError("network_error", "A network connection could not be completed.", "network", True,
         suggestions=["Check the endpoint, VPN and proxy settings.", "Check the server's routing, firewall and IP allowlist requirements."])
 
-def status_error(response):
+def context_overflow(body):
+    try:
+        payload = json.loads(body)
+    except (ValueError, UnicodeError, RecursionError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    error = payload.get("error", payload.get("detail", payload))
+    if isinstance(error, dict):
+        codes = {str(error.get(k, "")).lower() for k in ("code", "type")}
+        text = error.get("message", "")
+    else:
+        codes, text = set(), error
+    text = text.lower() if isinstance(text, str) else ""
+    if not codes.intersection({"context_length_exceeded", "context_window_exceeded", "prompt_too_long",
+                               "context_length_error", "exceed_context_size_error"}):
+        if not re.search(r"maximum context length (?:is|of) [\d,]+ tokens|context (length|window) (is )?exceeded|"
+                         r"(?:prompt|input) (?:is )?too (?:long|large)|"
+                         r"exceeds (?:the |this model.s )?(?:maximum |available )?context (?:window|size|length)", text):
+            return None
+    size = re.search(r"maximum context length (?:is|of) ([\d,]+) tokens", text)
+    try:
+        window = int(size.group(1).replace(",", "")) if size else 0
+    except ValueError:
+        window = 0
+    if not window and isinstance(error, dict) and type(error.get("n_ctx")) is int:
+        window = error["n_ctx"]
+    return {"model_context_window": window} if 0 < window <= 10000000 else {}
+
+
+def status_error(response, body=b""):
     status = response.status_code
+    if status in (400, 413, 422) and body:
+        overflow = context_overflow(body)
+        if overflow is not None:
+            return HarnessError("model_context_overflow", "The endpoint rejected the input context length.", "context",
+                http_status=status, request_id=response.headers.get("x-request-id", "")[:120], **overflow,
+                suggestions=["Check the model's deployed context window and Max output tokens."])
     code, message, actions = {
         400: ("request_rejected", "The server rejected the request format or model settings.",
               ["Check the model name and whether this service supports Chat Completions."]),

@@ -17,7 +17,7 @@ ROOT_FILES = {
 }
 MERGE_FILES = (".gitignore", ".gitattributes")
 SEED_FILES = ("AGENTS.md", "workspace/README.md", "skills/local-coding/SKILL.md")
-RESET = ("config/model.yaml", "config/environment.yaml", "config/execution.yaml", ".harness")
+RESET = ("config/model.yaml", "config/environment.yaml", "config/execution.yaml", "config/delivery.yaml", ".harness")
 
 
 def no_links(path):
@@ -195,7 +195,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--reset-local", action="store_true", help="Archive local model/execution configuration and session state")
+    parser.add_argument("--reset-local", action="store_true", help="Archive local model, execution and delivery configuration and session state")
     args = parser.parse_args()
     try:
         result = deploy(Path(__file__).resolve().parents[1], args.target, args.apply, args.reset_local)

@@ -15,9 +15,10 @@ BASES = (
     ("M0", "v0.7.7", "7b0bab4c09b8fa2abab6f78f06a3f45cad16bcef"),
     ("M1", "7b0bab4c09b8fa2abab6f78f06a3f45cad16bcef", "ab67cddca41c1aa55e70fa3e28b36ec1a7ebcf74"),
     ("M2", "ab67cddca41c1aa55e70fa3e28b36ec1a7ebcf74", "v0.8.0"),
-    ("M3", "v0.8.0", None),
+    ("M3", "v0.8.0", "v0.8.1"),
+    ("M4", "v0.8.1", None),
 )
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 ARCHIVE_NAME = "BAT-Agent-migration-v" + VERSION + ".zip"
 INDEX = "LOCAL-PACKAGE.json"
 
@@ -75,7 +76,7 @@ def build(repo, revision, output):
     with tempfile.TemporaryDirectory(dir=output) as scratch:
         root = Path(scratch) / "package"
         root.mkdir()
-        payload = {"START-HERE.md": final["docs/updates/v0.8.1.md"],
+        payload = {"START-HERE.md": final[f"docs/updates/v{VERSION}.md"],
                    "COPILOT.txt": final["docs/updates/local-copilot.txt"],
                    "package_tools.py": final["scripts/package_migration.py"],
                    "portable_update.py": final["scripts/portable_update.py"]}

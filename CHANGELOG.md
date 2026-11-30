@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 — persistent delivery goals and automatic context handoff
+
+- `/goal` pursues an engineering outcome across model rounds. It tracks actual verification, deployment and post-deployment checks for the same revision. `/goal --local` ends at verification. Goals support status, pause, resume and clear.
+- Long chats and tool-driven runs can compact their working history and carry a checkpoint forward. Their original transcripts are retained for inspection.
+- A single cumulative offline migration ZIP includes the earlier specialist agents, team workflows, slash commands and Skills. [Local migration guide](docs/updates/v0.9.0.md)
+
 ## 0.8.1 — general chat, slash commands and local migration
 
 - General answers everyday requests directly. Editable Markdown supplies each role's instructions. A context event records which role, tools and Skills the model actually received.

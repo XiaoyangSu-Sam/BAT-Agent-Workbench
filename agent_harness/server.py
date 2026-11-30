@@ -65,6 +65,7 @@ def create_app(root=None, model_factory=None):
 
     @asynccontextmanager
     async def lifespan(app):
+        await manager.goals.recover()
         yield
         await manager.close()
 
@@ -122,7 +123,7 @@ def create_app(root=None, model_factory=None):
 
     @app.get("/static/{name}")
     async def asset(name: str):
-        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","agents.js","teams.js","agents.css","slash.js","slash.css","markdown.bundle.js"):
+        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","agents.js","teams.js","agents.css","slash.js","slash.css","goals.js","goals.css","markdown.bundle.js"):
             return JSONResponse({}, status_code=404)
         return FileResponse(static / name)
 
@@ -280,8 +281,14 @@ def create_app(root=None, model_factory=None):
         store.set_execution_approval(session_id, False)
         return {"session_id":session_id, "allow_all_execution":False}
 
+    @app.get("/api/sessions/{session_id}/goal")
+    async def conversation_goal(session_id: str):
+        return {"goal": manager.goals.get(session_id)}
+
     @app.post("/api/sessions/{session_id}/runs")
     async def run(session_id: str, value: Prompt):
+        if chat_commands.is_goal_command(value.prompt):
+            return await manager.goals.handle(session_id, value.prompt, value.model_id)
         return {"run_id":manager.start(session_id, value.prompt, value.model_id)}
 
     @app.get("/api/runs/{run_id}")

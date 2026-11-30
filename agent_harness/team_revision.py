@@ -48,9 +48,23 @@ def test_runner(name, args):
     executable = Path(argv[0].replace("\\", "/")).name.lower().removesuffix(".exe")
     if executable in ("pytest", "py.test"):
         return "pytest"
-    if re.fullmatch(r"py|python(?:\d+(?:\.\d+)*)?", executable) and len(argv) >= 3 and argv[1] == "-m":
-        if argv[2] in ("unittest", "pytest"):
-            return argv[2]
+    if re.fullmatch(r"py|pythonw?(?:\d+(?:\.\d+)*)?|pypy\d*", executable):
+        options = iter(argv[1:])
+        for option in options:
+            if not option.startswith("-") or option in ("-", "--"):
+                break
+            if option == "--check-hash-based-pycs":
+                next(options, None)
+                continue
+            # Python permits combined switches and inline values, such as -Imunittest or -Wignore.
+            argument = re.fullmatch(r"-[bBdEhiIOPqRsStuUvVx]*([cmWX])(.*)", option)
+            if argument:
+                flag, inline = argument.groups()
+                if flag == "c":
+                    break
+                value = inline or next(options, None)
+                if flag == "m":
+                    return value if value in ("unittest", "pytest") else None
     return None
 
 

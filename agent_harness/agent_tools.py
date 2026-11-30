@@ -16,6 +16,8 @@ def file_access(workspace, installed, scoped, profile, installation):
     selected = [entry["root"] for entry in scoped.skills.values()] if restricted else []
 
     def allowed(target, write):
+        if write and target == (installation / "config/delivery.yaml").resolve():
+            return False
         if write and any(target.is_relative_to(root) or target in root.parents for root in prompt_roots):
             return False
         if getattr(installed, "bundled", None) and target.is_relative_to(installed.bundled):

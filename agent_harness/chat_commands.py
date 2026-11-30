@@ -16,7 +16,7 @@ MODES = {
 READ_TOOLS = {"list_files", "read_file", "search_files", "read_diff", "list_skills", "read_skill",
               "read_skill_resource", "team_board", "read_team_chat", "inspect_changes"}
 SIMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
-RESERVED = {"create", "creat", "skill", *MODES, *CREATORS}
+RESERVED = {"create", "creat", "skill", "goal", *MODES, *CREATORS}
 
 
 def skill_available(skill_id, tool_names):
@@ -27,6 +27,13 @@ def skill_available(skill_id, tool_names):
 def catalog(skills, profile):
     commands = [{"command": "/" + name, "description": description, "kind": "mode", "aliases": []}
                 for name, description in MODES.items()]
+    if "run_command" in profile["tools"]:
+        commands.extend([
+            {"command": "/goal", "kind": "goal", "aliases": ["/goal --deploy"],
+             "description": "Pursue an outcome through verification, deployment and a health check."},
+            {"command": "/goal --local", "kind": "goal", "aliases": [],
+             "description": "Pursue an outcome through local verification."},
+        ])
     for entry in skills.list_skills()["skills"]:
         key = entry["id"]
         if not skill_available(key, profile["tools"]):
@@ -50,12 +57,16 @@ def begins(prompt, spelling):
     return prompt == spelling or (prompt.startswith(spelling) and prompt[len(spelling):len(spelling) + 1].isspace())
 
 
+def is_goal_command(prompt):
+    return begins(prompt.lstrip().casefold(), "/goal")
+
+
 def select(prompt, skills, profile):
     """Unknown standalone paths remain ordinary chat. Explicit /skill requests fail closed."""
     text = re.sub(r"^/(create|creat|skill)[ \t]+", r"/\1 ", prompt.lstrip().casefold(), count=1)
     for entry in catalog(skills, profile)["commands"]:
         if any(begins(text, value.casefold()) for value in (entry["command"], *entry["aliases"])):
-            if entry["kind"] == "mode":
+            if entry["kind"] in {"mode", "goal"}:
                 return entry, None
             selected = skills.read_skill(entry["skill_id"])
             if selected["truncated"]:

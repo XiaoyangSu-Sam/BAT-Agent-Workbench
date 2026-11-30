@@ -40,6 +40,7 @@ function setBusy(value){
  $("policy").disabled = value || savingApprovalMode;
  if (savingApprovalMode) $("send").disabled = true;
  $("cancel").classList.toggle("hidden",!value);$("thinking").classList.toggle("hidden",!value);if(window.editorReady)editor.readOnly(value);$("diagnose").disabled=value||!$("model").value;$("connectFromWorkspace").disabled=value;updateEditorStatus();
+ goalUI.updateSend();
  if (changed) slashCommands.update();
 }
 function showConfig(){
@@ -157,16 +158,16 @@ async function changeApprovalMode() {
  }
 }
 async function listSessions(){sessionRecords=await api("/sessions");renderSessions();return sessionRecords;}
-function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();requestedTools.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runStatus").textContent="Ready";contextUsage={};renderContext();communication("idle","Ready · No request in progress");}
+function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();requestedTools.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runStatus").textContent="Ready";contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
 function clearMessages(){for(const node of [...$("messages").children])if(node.id!=="welcome")node.remove();$("welcome").classList.remove("hidden");}
 async function loadSession(id, draftRoleId="general"){if(submitting)return;$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;localStorage.setItem("bat.session",id||"");clearMessages();resetRun();setBusy(false);error("");
- hub.sessionChanged();
+ hub.sessionChanged();goalUI.reset();if(id)goalUI.load(id);
  draftApprovalMode=null;
  selectedSkills.clear();updateContext();
  if(!id)$("rolePicker").value=draftRoleId;
  renderSessions();loadSkills().catch(e=>error(e.message));if(!id){await listSessions();return;}const s=await api("/sessions/"+id);
  if(mine!==generation)return;
- for(const m of s.messages)if(["user","assistant"].includes(m.role))addMessage(m.role,m.content,m._reasoning,m._model_elapsed_ms);
+ for(const m of s.messages)if(!m._goal_continuation&&["user","assistant"].includes(m.role))addMessage(m.role,m.content,m._reasoning,m._model_elapsed_ms);
  await listSessions();
  if(mine===generation&&s.runs.length){runId=s.runs[0].id;await poll(++generation,true);}}
 function searchSources(results) {
@@ -189,6 +190,7 @@ function searchSources(results) {
 function renderEvent(event,initial,modelId){
  events.push(event);$("activityCount").textContent=events.length+" events";after=Math.max(after,event.seq);const d=event.data;
  const detail=el("details",undefined,"event");detail.append(el("summary",(d.name||event.type)+" · "+new Date(event.time*1000).toLocaleTimeString()),el("pre",JSON.stringify(d,null,2)));$("events").append(detail);
+ if(event.type==="context_compacted"){lastCompaction=d;renderContext();}
  if(event.type==="team_delegated"||event.type==="team_approval_required")teamWorkbench.showHandoff(event.type,d);
  if(event.type==="model_wait_started")beginModelTimer(d,initial);
  if(event.type==="model_wait_finished")finishModelTimer(d,initial);
@@ -215,7 +217,7 @@ function renderEvent(event,initial,modelId){
  if(event.type==="model_retry")communication("retrying","Retrying connection…");
  if(event.type==="tool_requested"){requestedTools.set(d.call_id,d);const card=el("details",undefined,"tool-card");card.append(el("summary",(toolLabels[d.name]||d.name)+(d.arguments.path?" · "+d.arguments.path:"")),el("pre",JSON.stringify(d.arguments,null,2)));toolCards.set(d.call_id,card);$("messages").append(card);$("thinkingText").textContent=toolLabels[d.name]||d.name;scrollChat();}
  if(event.type==="tool_result"){
- const card=toolCards.get(d.call_id);if(card){const passed=d.ok&&!(d.name.startsWith("run_jupyter_")&&d.result?.ok===false);card.classList.add(passed?"done":"failed");card.querySelector("summary").textContent=(passed?"✓ ":"× ")+card.querySelector("summary").textContent;
+ const card=toolCards.get(d.call_id);if(card){const passed=d.ok&&d.result?.ok!==false;card.classList.add(passed?"done":"failed");card.querySelector("summary").textContent=(passed?"✓ ":"× ")+card.querySelector("summary").textContent;
  if(d.ok && d.name==="web_search" && Array.isArray(d.result?.results)) card.append(searchSources(d.result.results));
  else card.append(el("pre",JSON.stringify(d.ok?d.result:d.error,null,2)));}
  const result=d.result||{};if("stdout" in result||"stderr" in result){
@@ -227,7 +229,14 @@ function renderEvent(event,initial,modelId){
  if(result.scope==="skill"||(d.ok&&d.name==="install_skills")){loadSkills().catch(e=>error(e.message));}
  if(result.diff!==undefined){const displayPath=result.scope==="skill"?"skills/"+result.skill_id+"/"+result.path:result.path;changedPaths.add(displayPath);$("changeCount").textContent=changedPaths.size;const change=el("details",undefined,"change");change.open=true;const summary=el("summary",displayPath);summary.onclick=()=>{if(result.scope==="skill")showSkill(result.skill_id);else openFile(result.path).catch(e=>error(e.message));};change.append(summary,el("pre",result.diff||"No text changes"));$("changes").append(change);if(result.scope!=="skill")syncChangedFile(result.path).catch(e=>error(e.message));}
  }
- if(event.type==="approval_required"){$("allowAll").classList.toggle("hidden",!(d.can_allow_all ?? (d.kind==="execute")));communication("approval","Waiting for your approval");approvalId=d.approval_id;$("approvalText").textContent=hub.approvalTarget(d)+d.name+"\n"+JSON.stringify(d.arguments,null,2);$("approval").classList.remove("hidden");}
+ if(event.type==="approval_required"){
+  $("allowAll").classList.toggle("hidden",!(d.can_allow_all ?? (d.kind==="execute")));
+  communication("approval","Waiting for your approval");approvalId=d.approval_id;
+  $("approvalText").textContent=d.delivery_target
+   ? [d.delivery_stage+" · "+d.delivery_target,"Revision "+d.delivery_revision].join("\n")
+   : hub.approvalTarget(d)+d.name+"\n"+JSON.stringify(d.arguments,null,2);
+  $("approvalCommand").hidden=true;$("approval").classList.remove("hidden");
+ }
  if(event.type==="approval_policy_changed")listSessions().catch(e=>error(e.message));
  if(event.type==="approval_resolved")$("approval").classList.add("hidden");
 }
@@ -235,14 +244,22 @@ async function poll(mine,initial=false){
  if(mine!==generation||!runId)return;
  try{const data=await api("/runs/"+runId+"?after="+after);if(mine!==generation)return;
  for(const event of data.events){renderEvent(event,initial,data.model_id);if(!initial&&event.type==="assistant")addMessage("assistant",event.data.content);}
+ if(!initial && sessionId && data.events.some(event=>event.type==="goal_round"||event.type==="goal_updated"))goalUI.load(sessionId);
+ const proposal=data.pending_delivery_approval;
+ if(proposal && proposal.approval_id===approvalId){
+  $("approvalCommand").textContent="Working directory "+proposal.cwd+"\nArguments "+JSON.stringify(proposal.argv);
+  $("approvalCommand").hidden=false;
+ }else{
+  $("approvalCommand").hidden=true;$("approvalCommand").textContent="";
+ }
  const active=["running","awaiting_approval","cancelling"].includes(data.status);setBusy(active);$("runStatus").textContent=statuses[data.status]||data.status;
  if(!active){$("approval").classList.add("hidden");await refreshFiles();await syncOpenFiles();}
  if(data.error)error(data.error.message+(data.error.suggestions?" "+data.error.suggestions.join(" "):""));
- if(active||data.events.length===200)setTimeout(()=>poll(mine,initial&&data.events.length===200),active?700:20);
+ if(active||data.events.length===200)setTimeout(()=>poll(mine,initial&&data.events.length===200),data.events.length===200?20:700);
  }catch(e){if(mine===generation){error("Unable to read task status: "+e.message);setTimeout(()=>poll(mine,initial),2200);}}
 }
 
-let contextUsage={};
+let contextUsage={},lastCompaction=null;
 function communication(phase,message){
  $("communicationStatus").textContent=message;$("communicationStatus").title=message;
  $("communicationDot").className="phase-"+phase;$("thinkingText").textContent=message;
@@ -285,7 +302,7 @@ function renderContext(){
  }
  gauge.title = detail;
  gauge.setAttribute("aria-label", label + (percent === null ? " unknown" : " " + percent + " percent"));
- $("contextDetails").textContent = detail;
+ $("contextDetails").textContent = detail + (lastCompaction ? " Working context compacted. Earlier messages covered: " + lastCompaction.archived_messages + ". The full conversation is saved." : "");
 }
 
 let modelTimer=null;

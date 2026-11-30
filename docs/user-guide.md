@@ -4,6 +4,10 @@
 
 On the connection page choose **Open workspace without a model**. Files, editing, folder selection and registered Skills are available immediately. The page clearly shows that no model is connected. Connect to chat opens settings later without discarding an unsent prompt. Reload preserves this choice for the current browser session. This is not fake/demo mode and makes no model requests.
 
+## Persistent goals
+
+Send `/goal` followed by the intended outcome to pursue verification, deployment and post-deployment checks. `/goal --local` ends at verified local acceptance. The goal panel lets you pause and resume, and the context gauge records automatic compaction in long conversations. [Using goals](goals.md)
+
 ## Your workspace
 
 The left sidebar shows the current workspace and searchable conversation history. Chat uses the main area. The top-left menu toggles the sidebar. Change folder opens an existing workspace by its full path; this is a single active workspace, not a multi-project manager.

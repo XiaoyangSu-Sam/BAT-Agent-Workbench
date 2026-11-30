@@ -1,6 +1,6 @@
 # BAT Agent
 
-v0.8.1
+v0.9.0
 
 BAT Agent is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
 
@@ -35,9 +35,13 @@ New chats start with **General**. Ask it to create a specialist, or open **Agent
 
 Type `/` in a chat to see commands for its active role. Use `/create skill` or `/create agent` followed by the outcome you want. `/plan` and `/review` give one turn read-only tools. Select a suggestion with Tab or Enter and send the text when ready. Installed and bundled Skills appear alongside these commands.
 
+## Pursue a delivery goal
+
+Send `/goal` followed by the outcome and how to check it. BAT keeps working through development, verification, the project's deployment and a post-deployment health check. Use `/goal --local` to finish at local verification. Long chats can continue with a compact working context while the full transcript stays available. [Using goals](docs/goals.md) · [Configure delivery](docs/goal-delivery.md)
+
 ## Guides
 
-- [Apply the local migration ZIP with Copilot](docs/updates/v0.8.1.md)
+- [Apply the local migration ZIP with Copilot](docs/updates/v0.9.0.md)
 - [Understand General, role prompts and the context audit](docs/context-audit.md)
 - [Browse the bundled Skills, upstream sources and licenses](docs/bundled-skills.md)
 - [Customize the English role and shared prompts](docs/role-prompts.md)

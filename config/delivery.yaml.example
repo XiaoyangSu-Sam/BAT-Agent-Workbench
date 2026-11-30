@@ -1,0 +1,17 @@
+# Copy to config/delivery.yaml and select the checkout that owns these commands.
+# A relative project key is resolved against the BAT installation directory.
+projects:
+  ../example-service:
+    verify: ["{python}", "-m", "pytest", "--verbosity=-1"]
+    # Give every checkout that publishes to this same target the same name.
+    target: "Example service staging"
+    deploy: ["{python}", "operations/release.py", "publish", "--target", "staging", "--revision", "{revision}"]
+    health: ["{python}", "operations/release.py", "health", "--target", "staging"]
+    approval: confirm
+
+# For unattended operation, use a reviewed external driver and replace the
+# deploy, health and approval entries above. Supply its actual SHA256.
+#   deploy: ["{python}", "-I", "/approved-operations/release.py", "publish", "--target", "staging", "--revision", "{revision}"]
+#   health: ["{python}", "-I", "/approved-operations/release.py", "health", "--target", "staging"]
+#   approval: preauthorized
+#   driver_sha256: "<SHA256 of the external release.py>"

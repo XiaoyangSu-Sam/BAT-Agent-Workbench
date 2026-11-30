@@ -23,6 +23,17 @@ class Store:
                     time REAL NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS events_by_run ON events(run_id,seq);
                 CREATE INDEX IF NOT EXISTS runs_by_session ON runs(session_id,created);
+                CREATE TABLE IF NOT EXISTS goals (
+                    id TEXT PRIMARY KEY, session_id TEXT UNIQUE NOT NULL, workspace TEXT NOT NULL,
+                    model_id TEXT NOT NULL, objective TEXT NOT NULL, scope TEXT NOT NULL,
+                    status TEXT NOT NULL, phase TEXT NOT NULL, next_step TEXT NOT NULL, reason TEXT NOT NULL,
+                    rounds INTEGER NOT NULL DEFAULT 0, idle_rounds INTEGER NOT NULL DEFAULT 0,
+                    blocker_rounds INTEGER NOT NULL DEFAULT 0, checkpoint TEXT NOT NULL, run_id TEXT NOT NULL);
+                CREATE UNIQUE INDEX IF NOT EXISTS active_workspace_goal ON goals(workspace) WHERE status='active';
+                CREATE TABLE IF NOT EXISTS goal_runs (
+                    goal_id TEXT NOT NULL, run_id TEXT NOT NULL, PRIMARY KEY(goal_id,run_id));
+                CREATE TABLE IF NOT EXISTS goal_observations (
+                    goal_id TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(goal_id,digest));
                 CREATE TABLE IF NOT EXISTS teams (
                     id TEXT PRIMARY KEY, name TEXT NOT NULL, workspace TEXT NOT NULL, created REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS delegation_teams (
@@ -148,17 +159,26 @@ class Store:
             db.execute("INSERT INTO runs VALUES (?,?,?,?,?,NULL)", (key, session_id, model_id, "running", time.time()))
         return key
 
-    def begin_run(self, session_id, model_id, messages, handoff=None):
-        key = uuid.uuid4().hex
+    def begin_run(self, session_id, model_id, messages, handoff=None, *, bind_goal=None, recover_run=None):
+        key = recover_run or uuid.uuid4().hex
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             active = db.execute("SELECT 1 FROM runs WHERE session_id=? AND status IN (?,?,?)",
                                 (session_id, *ACTIVE)).fetchone()
-            if active:
+            if active or (not bind_goal and db.execute(
+                    "SELECT 1 FROM goals WHERE session_id=? AND status='active'", (session_id,)).fetchone()):
                 raise HarnessError("workspace_busy", "This conversation already has an active run.", "runtime")
+            if bind_goal:
+                bind_goal(db, key, model_id)
             db.execute("UPDATE sessions SET messages=? WHERE id=?", (json.dumps(messages), session_id))
-            db.execute("INSERT INTO runs VALUES (?,?,?,?,?,NULL)", (key, session_id, model_id, "running", time.time()))
-            if handoff:
+            if recover_run:
+                changed = db.execute("""UPDATE runs SET status='running',error=NULL
+                    WHERE id=? AND session_id=? AND model_id=? AND status='interrupted'""", (key, session_id, model_id))
+                if changed.rowcount != 1:
+                    raise HarnessError("goal_busy", "This checkpoint has already been recovered.", "goal")
+            else:
+                db.execute("INSERT INTO runs VALUES (?,?,?,?,?,NULL)", (key, session_id, model_id, "running", time.time()))
+            if handoff and not recover_run:
                 db.execute("""INSERT INTO team_tasks
                     (id,team_id,from_session,to_session,run_id,parent_run_id,follow_up_of,prompt,plan_id)
                     VALUES (:id,:team_id,:from_session,:to_session,:run_id,:parent_run_id,:follow_up_of,:prompt,:plan_id)""",

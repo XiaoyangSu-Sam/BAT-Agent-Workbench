@@ -23,6 +23,8 @@ Add a preference such as “End the plan with the decisions the project owner st
 | File changes, local execution and remote kernel availability | `workspace-edits.md`, `local-execution.md`, `hub-connected.md`, `hub-disconnected.md` |
 | Search, Skill discovery and Skill authoring | `web-search.md`, `skill-discovery.md`, `skill-authoring.md` |
 | Registering agents and assigning work | `agent-definitions.md`, `team-delegation.md` |
+| Pursuing a persistent engineering objective and auditing completion | `goal.md` |
+| Summarizing earlier records and interpreting the handoff | `context-handoff.md`, `compacted-history.md` |
 | A turn with no tools, and the JSON response format | `text-only.md`, `json-protocol.md`, `json-tools.md` |
 
 Keep the JSON action names, keys and envelope aligned with the protocol accepted by the server. For a specialist that belongs to a single workspace, save a Markdown role definition under `.claude/agents/` in that workspace. Its frontmatter selects its tool and Skill scope. Its body supplies its instructions. A specialist assigned to a team slot receives both the slot's instructions and its own. [Agent profile formats and examples](agent-profiles.md)
@@ -39,4 +41,4 @@ Keep the JSON action names, keys and envelope aligned with the protocol accepted
 
 Open the run's events and look for `context_prepared`. It records a SHA256 fingerprint of the final system message, the active role and protocol, actual tool names and count, role-preloaded Skill IDs and the Skill requested for this turn. The history count includes the current user message and all other outgoing conversation messages, excluding the system message. The event contains no message bodies, Skill instructions or credentials.
 
-`context_usage` estimates the serialized message length on each model step. Native tool schemas count once in their own field. JSON schemas already count inside the system message. Chat-only requests contribute zero schema characters. A request over the configured local character limit stops before contacting the model. Provider-reported tokens, when available, are recorded separately.
+`context_usage` estimates the serialized message length on each model step. Native tool schemas count once in their own field. JSON schemas already count inside the system message. Chat-only requests contribute zero schema characters. BAT compacts older exchanges as the input approaches the local character limit or the configured model window. If the current instructions, available tools and latest request cannot fit after compaction, BAT reports the limiting budget. The original chat remains available. The endpoint reports its actual token counts separately. [Automatic compaction](context-compaction.md)

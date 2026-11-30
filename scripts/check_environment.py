@@ -28,7 +28,7 @@ def check():
             packages[name] = "missing or unrecognized"
             issues.append(name + " must be installed in this interpreter.")
     for name in ("index.html", "app.js", "hub.js", "skill-import.js", "agents.js", "teams.js", "agents.css",
-                 "slash.js", "slash.css", "editor.bundle.js", "markdown.bundle.js"):
+                 "slash.js", "slash.css", "goals.js", "goals.css", "editor.bundle.js", "markdown.bundle.js"):
         if not (ROOT / "agent_harness/static" / name).is_file():
             issues.append("Missing bundled UI asset: " + name)
     config_status = "not checked"

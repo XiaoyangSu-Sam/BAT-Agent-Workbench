@@ -6,23 +6,25 @@ Place the migration ZIP in the destination BAT root. Give Copilot the following 
 
 ```text
 Open this BAT checkout as the destination. Use the migration package at
-.\BAT-Agent-migration-v0.8.1.zip as your source. Extract it into a fresh
+.\BAT-Agent-migration-v0.9.0.zip as your source. Extract it into a fresh
 sibling directory, read START-HERE.md there, and verify its local index
 using the project's existing approved Python. Work entirely from the
 supplied package and the destination files.
 
 Identify the installed baseline and apply the relevant stages in order.
 Stop BAT before applying. Preview each stage, create a separate backup,
-and merge customized source in a staging directory. Preserve local
-instructions in context.py, configuration and secrets, private Skills,
-workspace files, the Python environment, and saved conversations.
-Move genuine local prompt policy to config/prompts/ as appropriate.
+and merge customized source in a staging directory. Inspect any local
+changes to context.py and move installation-specific prompt policy into
+config/prompts/ as appropriate. Preserve configuration and secrets,
+private Skills, workspace files, Python and saved conversations.
 Exercise General, a specialist, slash creation, one-turn read-only modes,
-and an existing chat. Report the applied stages, conflicts, tests and any
-checks that require a configured model or an operator.
+and an existing chat. Include M4 for persistent goals and automatic context
+handoff. Test a local goal and the delivery workflow on a disposable target.
+Keep production deployment configuration under operator control. Report the
+applied stages, conflicts, test results and remaining destination checks.
 ```
 
-The package includes the complete [local migration procedure](docs/updates/v0.8.1.md), change indexes, merge tools and rollback instructions.
+The package includes the complete [local migration procedure](docs/updates/v0.9.0.md), change indexes, merge tools and rollback instructions.
 
 ## First setup
 

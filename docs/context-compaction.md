@@ -1,0 +1,27 @@
+# Continue a long conversation
+
+BAT shortens the history sent to the model as a conversation grows. Keep using the same chat. Earlier messages, tool requests, results and the conversation ID stay in its local SQLite transcript. This applies to ordinary conversations, specialists, delegated chats and each round of a persistent goal.
+
+## When a handoff happens
+
+Before each model step, BAT counts the serialized messages and the effective tool definitions. Native definitions are counted in the tools field and JSON-mode definitions in the system message. BAT normally starts compacting at 85% of the smaller applicable input allowance and aims to leave room for several more exchanges.
+
+| Setting | How BAT uses it |
+| --- | --- |
+| **Local character limit** | The installation's **max_context_chars** bounds the serialized working input. |
+| **Model context window** | When configured, BAT reserves the actual **Max output tokens** and estimates input at three serialized characters per token, plus 16 tokens for message formatting. The endpoint's tokenizer determines the actual usage. |
+| **Unreported model capacity** | BAT uses the local character limit. A specific context-length rejection from the endpoint can trigger one smaller retry of the model step. |
+
+Each handoff records a bounded account of earlier work and keeps recent exchanges. The latest user request stays intact. If you pause a goal to give BAT a restriction or correction, its next rounds retain your latest substantive message in full. The **/goal resume** command remains visible in the transcript and the runtime distinguishes it from those instructions. The runtime supplies the current role, tool list, selected Skills and goal state from their normal sources. A historical note cannot supply approval or establish that an action succeeded.
+
+When sufficient space is available, BAT asks the selected model for a short handoff using an ordinary tool-free Chat Completions request. This request sees bounded historical excerpts and the prior checkpoint. Its response budget is capped at 512 tokens. The offline provider, an unavailable or malformed summary response, and a provider-limit retry use excerpts of the original conversation. Operators can customize the summarizer and the guidance for interpreting a compacted history through the installation's prompt overrides. [Summarizer prompt](../agent_harness/prompts/context-handoff.md) · [Compacted history guidance](../agent_harness/prompts/compacted-history.md) · [Role and system prompts](role-prompts.md)
+
+## Tool results and restarts
+
+BAT retains the latest tool request together with its matching results before requesting the next model step. Large results can appear as JSON previews carrying the success or error status and fields such as path, revision, SHA256 or exit code when present. Oversized arguments and reasoning from retained tool exchanges can also be abbreviated. The Activity view and saved chat still refer to the original tool operation. Compaction never dispatches a historical call.
+
+A per-conversation checkpoint records the covered prefix, its digest and the handoff text. Appending messages reuses it. Replacing a covered record invalidates it. Each delegated specialist has a separate checkpoint keyed to its own session. The current turn's role guidance, approval state and execution target follow that chat's normal routing.
+
+In Activity, **context_compacted** shows the trigger, input characters before and after, the number of original records covered, the number carried in the request and the number of tool results previewed. The event includes the summary method and any token counts returned for the auxiliary request. When the current request needs the entire allowance, **handoff_included** is false and the checkpoint remains available for the next step. **context_usage** reports the working request size and token estimate. The provider's **token_usage** event reports the main request's actual counts when available.
+
+If the current instructions, tool definitions, full latest request and required tool exchange leave too little input space, the run reports a context limit in the same chat. A shorter follow-up, a role with fewer tools or preloaded Skills, a larger verified context window or a smaller Max output tokens setting can make room. [Goal controls](goals.md) · [Captured request and persistence tests](../agent_harness/tests/test_context_compaction.py)

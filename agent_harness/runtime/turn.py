@@ -2,50 +2,66 @@ import asyncio
 import hashlib
 import json
 import time
-from .context import system_prompt, wire_messages, json_action
+from .compaction import WorkingContext, limit_error
+from .context import system_prompt, json_action
 from .model import ModelClient
 from ..errors import HarnessError
+from ..skill_import_routes import run_worker
 
 async def run_turn(run_id, session_id, messages, config, tools, skills, execution,
                    store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None,
-                   claim_step=None, prompt_root=None, requested_skill=None):
-    seen = set()
+                   claim_step=None, prompt_root=None, requested_skill=None, goal_context=None, seen_calls=None):
+    seen = set() if seen_calls is None else seen_calls
     client = model_factory(config)
     schemas = [] if config.tool_mode == "disabled" else tools.schemas()
     tool_names = [schema["function"]["name"] for schema in schemas]
     profile = profile or getattr(tools, "profile", None)
     limit = min(execution.max_steps, (profile or {}).get("max_turns") or execution.max_steps)
     skills = getattr(tools, "skills", skills)
-    instruction = system_prompt(skills, config.tool_mode, profile, tool_names=tool_names,
-                                hub_status=tools.hub_status, prompt_root=prompt_root, requested_skill=requested_skill)
-    if config.tool_mode == "json" and schemas:
-        instruction += "\nTools:\n" + json.dumps(schemas)
+    base_instruction = system_prompt(skills, config.tool_mode, profile, tool_names=tool_names,
+                                     hub_status=tools.hub_status, prompt_root=prompt_root, requested_skill=requested_skill)
+    schema_prompt = "\nTools:\n" + json.dumps(schemas) if config.tool_mode == "json" and schemas else ""
+    context = WorkingContext(store, session_id, messages, config, execution, schemas, client, prompt_root)
+
+    async def prepare(**retry):
+        goal = goal_context() if callable(goal_context) else goal_context
+        instruction = base_instruction + ("\n\n" + goal if goal else "") + schema_prompt
+        return await context.prepare(messages, instruction, emit, **retry)
+
+    async def usage(view):
+        await emit("context_usage", {"model": config.model, "model_context_window": config.context_window,
+                   "characters": view.characters, "character_limit": execution.max_context_chars,
+                   "estimated_prompt_tokens": (view.characters + 2) // 3 + 16, "reserved_output_tokens": config.max_tokens})
+
     for step in range(limit):
-        wire = [{"role":"system","content":instruction},
-                *wire_messages(messages, config.tool_mode, continue_tool_reasoning=config.continues_tool_reasoning())]
+        if claim_step is not None:
+            claim_step()
+        view = await prepare()
         if step == 0:
             await emit("context_prepared", {
-                "system_prompt_sha256": hashlib.sha256(instruction.encode("utf-8")).hexdigest(),
+                "system_prompt_sha256": hashlib.sha256(view.wire[0]["content"].encode("utf-8")).hexdigest(),
                 "role_id": (profile or {}).get("id"), "tool_mode": config.tool_mode,
-                "tool_names": tool_names, "tool_count": len(tool_names), "history_message_count": len(wire) - 1,
+                "tool_names": tool_names, "tool_count": len(tool_names), "history_message_count": len(view.wire) - 1,
                 "preloaded_skill_ids": [item["id"] for item in getattr(skills, "preloaded", ())],
                 "requested_skill_id": requested_skill["id"] if requested_skill else None,
             })
-        chars = len(json.dumps(wire))
-        if config.tool_mode == "native" and schemas:
-            chars += len(json.dumps(schemas))
-        await emit("context_usage", {"model":config.model, "model_context_window":config.context_window,
-                   "characters":chars, "character_limit":execution.max_context_chars})
-        if chars > execution.max_context_chars:
-            raise HarnessError("context_limit", "Context limit reached. Start a fresh session with a focused task.", "context")
-        if claim_step is not None:
-            claim_step()
+        await usage(view)
         await emit("step", {"number":step+1, "limit":limit})
         started = time.monotonic()
         outcome = "failed"
         await emit("model_wait_started", {"step":step+1, "started_at":time.time()})
         try:
-            reply = await client.complete(wire, schemas, emit, tools=bool(schemas))
+            for context_attempt in range(2):
+                try:
+                    reply = await client.complete(view.wire, schemas, emit, tools=bool(schemas))
+                    break
+                except HarnessError as exc:
+                    if exc.code != "model_context_overflow":
+                        raise
+                    if context_attempt:
+                        raise limit_error() from exc
+                    view = await prepare(rejection=exc, rejected_chars=view.characters)
+                    await usage(view)
             outcome = "received"
         except asyncio.CancelledError:
             outcome = "cancelled"
@@ -90,12 +106,13 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 entry = tools.validate(name, args)
                 await emit("tool_requested", {"call_id":call["id"],"name":name,"arguments":args})
                 kind = entry["kind"]
-                needs = execution.approval_mode == "all" and kind != "read"
-                needs |= execution.approval_mode == "execution" and kind == "execute"
-                if kind == "execute" and execution_allowed is not None and execution_allowed():
-                    needs = False
+                needs = kind == "deployment" or (execution.approval_mode == "all" and kind != "read")
+                if execution.approval_mode == "execution" and kind in {"execute", "preauthorized_deployment"}:
+                    needs = not (execution_allowed and execution_allowed())
                 if needs and not await approve(call["id"], name, args):
                     raise HarnessError("approval_denied", "The user declined this operation. Do not retry it without new authorization.", "tool")
+                if kind == "preauthorized_deployment" and not needs:
+                    await run_worker(entry["authorize_preconfigured"], args, run_id, call["id"])
                 # Persist the start event before touching the filesystem/process.
                 await emit("tool_started", {"call_id":call["id"],"name":name})
                 result = await tools.call(name, args)
@@ -112,6 +129,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             if not output["ok"] and output["error"]["code"] == "approval_denied":
                 # A denial stops the run so the model cannot route around it using a different tool.
                 raise HarnessError("approval_denied", "Operation declined; run stopped.", "approval")
+            if not output["ok"] and output["error"]["code"] == "approval_timeout":
+                raise HarnessError("approval_timeout", "Approval expired; run stopped.", "approval")
             if not output["ok"] and output["error"]["code"] in {"hub_execution_unknown", "hub_output_not_saved"}:
                 raise HarnessError(output["error"]["code"], output["error"]["message"], "jupyterhub")
     raise HarnessError("step_limit", "Maximum model steps reached. Review results before continuing.", "runtime")

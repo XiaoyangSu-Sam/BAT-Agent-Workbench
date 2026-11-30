@@ -1,0 +1,10 @@
+#goalPanel { margin: 0 1rem .35rem; padding: .55rem .8rem; border: 1px solid var(--border, #43516a); border-radius: .55rem; flex: 0 0 auto; min-width: 0; }
+#goalPanel[hidden], #goalPanel button[hidden] { display: none; }
+.goal-heading, .goal-actions { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.goal-heading { font-size: .8rem; }
+.goal-actions { margin-left: auto; }
+#goalState, #goalProgress { color: var(--muted, #8490a4); }
+#goalObjective, #goalProgress { overflow-wrap: anywhere; max-height: 3.6em; overflow: auto; line-height: 1.4; }
+#goalObjective { font-size: .9rem; }
+#goalProgress { font-size: .78rem; }
+@media (max-width: 600px) { #goalPanel { margin-inline: .5rem; } }

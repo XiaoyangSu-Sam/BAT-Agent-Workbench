@@ -121,7 +121,7 @@ class TeamTools:
         task = self.teams.task(self.team_id, task["id"])
         self.manager.store.event(self.run_id, "team_result", {"task_id": task["id"], "run_id": child, "status": task["status"]})
         error = self.manager.store.run(child)["error"]
-        if error and error["code"] in {"approval_denied", "hub_execution_unknown", "hub_output_not_saved"}:
+        if error and error["code"] in {"approval_denied", "approval_timeout", "hub_execution_unknown", "hub_output_not_saved"}:
             raise HarnessError(error["code"], error["message"], error["stage"])
         return task
 

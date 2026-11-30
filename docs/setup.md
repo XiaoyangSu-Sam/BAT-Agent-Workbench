@@ -51,6 +51,6 @@ The helper compares source files with the release manifest. It stages verified f
 
 By default the helper preserves Git settings, the Python environment, active configuration, conversations, existing Skills and workspace files. It adds missing sample files, seeds a missing root `AGENTS.md` and merges Git ignore and attribute rules.
 
-If you want to start with a fresh configuration and conversation store, preview that change with `python scripts/deploy.py --target $Target --reset-local`. Add `--apply` to move active model, environment and execution YAML files plus `.harness/` into the backup. Existing `LLM_*` environment variables still apply at startup.
+If you want to start with a fresh configuration and conversation store, preview that change with `python scripts/deploy.py --target $Target --reset-local`. Add `--apply` to move active model, environment, execution and delivery YAML files plus `.harness/` into the backup. Existing `LLM_*` environment variables still apply at startup.
 
 Run the environment check in the updated installation, then start the server. The backup can contain private data. For a rollback, stop the server, consult the backup's `DEPLOYMENT.json`, remove the paths it lists as installed and restore the saved paths. A failed apply attempts to undo its changes and reports the backup location.

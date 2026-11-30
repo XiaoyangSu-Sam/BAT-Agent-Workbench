@@ -48,6 +48,7 @@ def release(tmp_path):
         "skills/local-coding/SKILL.md": "# customized",
         "workspace/README.md": "user workspace",
         "config/model.yaml": "local connection",
+        "config/delivery.yaml": "private target authorization",
         ".harness/runs.sqlite3": "old state",
         ".gitignore": "local-custom/\n",
         "unrelated.py": "# unrelated application",
@@ -80,7 +81,7 @@ def test_replacement_preserves_data_and_backs_up_old_code(release):
     assert (backup / "agent_harness/obsolete.py").read_bytes() == before[str(Path("agent_harness/obsolete.py"))]
     for name in [".git/config", ".github/policy.md", "AGENTS.md", ".venv/marker",
                  "skills/private/SKILL.md", "skills/local-coding/SKILL.md", "workspace/README.md",
-                 "config/model.yaml", ".harness/runs.sqlite3", "unrelated.py"]:
+                 "config/model.yaml", "config/delivery.yaml", ".harness/runs.sqlite3", "unrelated.py"]:
         assert (target / name).read_bytes() == before[str(Path(name))]
     assert "local-custom/" in (target / ".gitignore").read_text()
     assert ".harness/" in (target / ".gitignore").read_text()
@@ -92,7 +93,7 @@ def test_fresh_configuration_is_archived(release):
     source, target = release
     result = module.deploy(source, target, apply=True, reset_local=True)
     backup = Path(result["backup"])
-    for name in ("config/model.yaml", ".harness/runs.sqlite3"):
+    for name in ("config/model.yaml", "config/delivery.yaml", ".harness/runs.sqlite3"):
         assert not (target / name).exists()
         assert (backup / name).is_file()
     assert (target / "config/model.yaml.example").is_file()

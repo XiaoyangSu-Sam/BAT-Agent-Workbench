@@ -12,6 +12,7 @@ Use this guide when changing the BAT Agent repository. Start with the user's req
 | Agent definitions, model bindings and role capabilities | `agent_harness/agent_profiles.py`, `agent_formats.py`, `agent_tools.py` and [agent profiles](docs/agent-profiles.md). |
 | Conversational context, role instructions or slash commands | `agent_harness/prompts/`, `runtime/context.py` inside `agent_harness/`, `agent_harness/chat_commands.py`, and [the context audit](docs/context-audit.md). |
 | Delegation, approvals, review and release evidence | `agent_harness/teams.py`, `team_tools.py`, `team_revision.py` and [agent teams](docs/agent-teams.md). |
+| Persistent delivery goals and context handoff | [Goals](docs/goals.md), [release configuration and receipts](docs/goal-delivery.md), and [context compaction](docs/context-compaction.md). |
 | Coding evaluation | `scripts/evaluation/offline_eval.py` and [offline evaluation](docs/offline-evaluation.md). |
 | Source updates and releases | [Existing environment](docs/existing-environment.md), [development and release workflow](docs/development.md), [Copilot setup](COPILOT_SETUP.md). |
 
