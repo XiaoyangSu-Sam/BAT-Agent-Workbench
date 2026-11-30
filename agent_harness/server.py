@@ -15,6 +15,7 @@ from .store import Store
 from .runtime.skills import SkillRegistry
 from .runtime.manager import RunManager
 from .agent_routes import register_agent_routes
+from .team_routes import register_team_routes
 from .hub_routes import register_hub_routes
 from .skill_import_routes import register_skill_import_routes
 from .model_settings import ModelInput, save_model, connection_config
@@ -70,6 +71,7 @@ def create_app(root=None, model_factory=None):
     app.state.manager, app.state.store, app.state.settings = manager, store, settings
     app.state.token = token
     register_agent_routes(app, manager)
+    register_team_routes(app, manager)
     register_hub_routes(app, manager)
     register_skill_import_routes(app, manager)
 
@@ -119,7 +121,7 @@ def create_app(root=None, model_factory=None):
 
     @app.get("/static/{name}")
     async def asset(name: str):
-        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","agents.js","agents.css","markdown.bundle.js"):
+        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","agents.js","teams.js","agents.css","markdown.bundle.js"):
             return JSONResponse({}, status_code=404)
         return FileResponse(static / name)
 
@@ -252,7 +254,8 @@ def create_app(root=None, model_factory=None):
     @app.post("/api/sessions/{session_id}/approval-mode")
     async def set_approval_mode(session_id: str, value: ApprovalModeInput):
         manager.session(session_id)
-        require_idle()
+        if manager.session_busy(session_id):
+            raise HarnessError("workspace_busy", "Wait for this conversation to finish before changing its approval policy.")
         store.set_approval_mode(session_id, value.approval_mode)
         return {"approval_mode": value.approval_mode, "allow_all_execution": False}
 

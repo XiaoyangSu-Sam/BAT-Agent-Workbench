@@ -61,6 +61,6 @@ function initAppEvents(){
  $("closeDiagnostic").onclick=()=>$("diagnosticDialog").close();
  $("export").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({run_id:runId,events},null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download="bat-run-"+(runId||"empty")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 }
-(async()=>{try{initEditor();agentWorkbench.init();initWorkspaceEvents();initConnectionEvents();initAppEvents();initLayoutEvents();config=await api("/config");$("boot").classList.add("hidden");showConfig();
+(async()=>{try{initEditor();agentWorkbench.init();teamWorkbench.init();initWorkspaceEvents();initConnectionEvents();initAppEvents();initLayoutEvents();config=await api("/config");$("boot").classList.add("hidden");showConfig();
  if(config.setup_required&&sessionStorage.getItem("bat.preview")!=="true")showConnection(true);else await enterWorkbench();
  }catch(e){$("boot").classList.remove("hidden");$("boot").textContent="Unable to open workspace: "+e.message;}})();

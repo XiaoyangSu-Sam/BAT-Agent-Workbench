@@ -47,7 +47,7 @@ const agentWorkbench = (() => {
   const formats = [["claude", "Claude Code"], ["codex", "Codex"], ["copilot", "VS Code Copilot"]];
   function showRole(session) {
     const picker = $("rolePicker");
-    const id = session?.role_id || picker.value || "general";
+    const id = session?.profile_id || session?.role_id || picker.value || "general";
     if (![...picker.options].some(option => option.value === id)) {
       const unavailable = el("option", id + " (unavailable)");
       unavailable.value = id;
@@ -78,7 +78,7 @@ const agentWorkbench = (() => {
     catalogWarnings = data.warnings || [];
     const picker = $("rolePicker");
     const current = sessionRecords.find(s => s.id === sessionId);
-    const selected = current?.role_id || picker.value || "general";
+    const selected = current?.profile_id || current?.role_id || picker.value || "general";
     picker.replaceChildren(...selectOptions(catalog.map(a => [a.id, a.name]), selected).options);
     picker.value = catalog.some(a => a.id === selected) ? selected : "general";
     showRole(current);

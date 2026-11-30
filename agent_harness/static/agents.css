@@ -17,6 +17,9 @@
 .agent-preview:empty, .agent-status:empty { display: none; }
 .team-members { display: flex; gap: .6rem; flex-wrap: wrap; border: 1px solid #494753; margin: .7rem 0; }
 .team-members label { display: inline-flex; gap: .3rem; align-items: center; }
+.team-members .team-profile { display: grid; min-width: 9rem; margin: 0; }
+.team-members:has(.team-profile) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.team-members:has(.team-profile) > label:not(:has(+ .team-profile)):not(.team-profile) { grid-column: 1 / -1; }
 .agents-dialog .team-record { margin: .4rem 0; padding: .3rem 0; border-bottom: 1px solid #42414c; }
 .team-record summary { overflow-wrap: anywhere; }
 @media (max-width: 760px) { #rolePicker { max-width: 7rem; } .hub-heading-actions { flex-wrap: wrap; } }

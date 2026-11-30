@@ -1,8 +1,10 @@
 # Changelog
 
-## 0.8.0a1 — specialist agents
+## 0.8.0 — specialist agents and project teams
 
-- Create a dedicated chat from an English role definition with an allowed tool set, Skills and a local model connection. Import or export definitions for Claude Code, Codex and VS Code Copilot.
+- Define a specialist with instructions, allowed tools, Skills and a local model connection. Use Claude Code Markdown as the workspace format and exchange definitions with Codex and VS Code Copilot.
+- Delegate between project conversations, coordinate concurrent tools, approve material plan changes, and prepare a local release candidate backed by test runs and independent reviews.
+- Compare four real coding workflows with a frozen offline benchmark. Transfer each milestone as reviewable UTF-8 text using the existing Python. [Milestone handoff](docs/updates/v0.8.0.md)
 
 ## 0.7.7 — portable Skill import
 
