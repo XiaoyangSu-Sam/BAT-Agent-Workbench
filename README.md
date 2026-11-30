@@ -31,6 +31,8 @@ Choose **Open workspace without a model** to browse files, edit code and inspect
 
 ## Guides
 
+- [Measure BAT and VS Code Copilot with the offline coding benchmark](docs/offline-evaluation.md)
+- [Apply a numbered text update using the existing Python](docs/text-updates.md)
 - [Using chat, files and approvals](docs/user-guide.md)
 - [Enable web search and get source links in chat](docs/web-search.md)
 - [Import Skills from a Git repository, ZIP or folder](docs/skills.md#import-skill-folders)
