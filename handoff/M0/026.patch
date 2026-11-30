@@ -1,0 +1,6 @@
+--- /dev/null
++++ b/scripts/evaluation/cases/aider-polyglot-python/phone-number/starter/phone_number.py
+@@ -0,0 +1,3 @@
++class PhoneNumber:
++    def __init__(self, number):
++        pass

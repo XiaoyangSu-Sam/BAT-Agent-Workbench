@@ -1,0 +1,26 @@
+--- a/agent_harness/hub_routes.py
++++ b/agent_harness/hub_routes.py
+@@ -160,19 +160,23 @@
+ 
+     @app.get(prefix)
+     async def hub_status(session_id: str):
++        manager.session(session_id)
+         return hubs.status(session_id)
+ 
+     @app.post(prefix + "/discover")
+     async def hub_discover(session_id: str, value: HubLogin):
++        manager.session(session_id)
+         with hubs.change(manager):
+             return await hubs.discover(session_id, value)
+ 
+     @app.post(prefix + "/connect")
+     async def hub_connect(session_id: str, value: HubSelection):
++        manager.session(session_id)
+         with hubs.change(manager):
+             return await hubs.connect(session_id, value)
+ 
+     @app.post(prefix + "/disconnect")
+     async def hub_disconnect(session_id: str):
++        manager.session(session_id)
+         with hubs.change(manager):
+             return await hubs.disconnect(session_id)

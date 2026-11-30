@@ -1,0 +1,21 @@
+--- a/docs/agent-profiles.md
++++ b/docs/agent-profiles.md
+@@ -33,6 +33,18 @@
+ Read the changelog and the release criteria. Group changes by user impact.
+ Return a Markdown draft, cite its source files and flag entries that need confirmation.
+ ```
++
++### Configure a software engineer for a team
++
++Import the Skill folders you have permission to transfer through **Skills → Import Skills**. A collection such as Superpowers can contain several individual Skills. Use the exact names discovered in the destination registry. [Offline Skill folder import](skills.md#import-skill-folders)
++
++Paste this into a General or Agent Builder chat after import.
++
++```text
++Create a workspace agent named python-engineer. It maintains Python services using this project's existing dependencies and test commands. Inspect the registered Skills for Ponytail, the Superpowers test-driven-development workflow and Understand Codebase. Bind the exact installed Skill names. If any are missing, tell me which folders to supply before saving. Give the agent Read, Glob, Grep, Edit, Write, Bash and Skill. Inherit the model connection. Its handoff should identify changed files, tests actually run and any unresolved acceptance criterion.
++```
++
++When creating a team, choose **python-engineer** in **Coding profile**. Product Manager can then address the team's Coding member by its usual role. The same workspace profile can also start an independent chat.
+ 
+ ## Tools and Skills
+ 

@@ -1,0 +1,78 @@
+--- a/agent_harness/runtime/tools.py
++++ b/agent_harness/runtime/tools.py
+@@ -3,6 +3,8 @@
+ from .files import FileTools
+ from .processes import ProcessTools
+ from .web_search import MAX_QUERY_CHARS, configured_search_provider, web_search
++from ..agent_profiles import AgentProfiles
++from ..agent_tools import file_access, register_builder_tools
+ from ..errors import HarnessError
+ from ..hub_tools import HubTools
+ from ..skill_import_routes import run_worker
+@@ -12,11 +14,19 @@
+     return dict(type="string", minLength=minimum, maxLength=maximum)
+ 
+ class ToolRegistry:
+-    def __init__(self, settings, skills, *, hubs=None, session_id=None, imports=None):
++    def __init__(self, settings, skills, *, hubs=None, session_id=None, imports=None,
++                 profile=None, profiles=None, team_tools=None, operation_lock=None):
+         self.entries = {}
+-        self.files = FileTools(settings.workspace, settings.state_dir)
++        self.profile, self.team_tools, self.operation_lock = profile, team_tools, operation_lock
++        profiles = profiles or AgentProfiles(settings, skills)
++        self.skills = profiles.scoped_skills(profile)
++        self.files = FileTools(settings.workspace, settings.state_dir,
++                               file_access(settings.workspace, skills, self.skills, profile))
++        skills = self.skills
+         self.hub_status = hubs.status(session_id) if hubs is not None else {"target": "local"}
+         def add(name, desc, properties, required, fn, kind="read"):
++            if profile is not None and name not in profile["tools"]:
++                return
+             schema = dict(type="object", properties=properties, required=required, additionalProperties=False)
+             self.entries[name] = dict(description=desc, schema=schema, fn=fn, kind=kind)
+         path = string(1000, 1)
+@@ -27,6 +37,14 @@
+              "end_line":{"type":"integer","minimum":1}}, ["path"], self.files.read_file)
+         add("search_files", "Search literal text in workspace files.",
+             {"query":string(500,1),"path":path}, ["query"], self.files.search_files)
++        if profile is not None:
++            add("read_diff", "Read a BAT edit's unified diff while its workspace file still has the recorded SHA256.",
++                {"path": path, "change_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
++                ["path", "change_id"], self.files.read_diff)
++            if profile["builtin"] and profile["id"] in {"general", "agent-builder"}:
++                register_builder_tools(add, profiles)
++            if team_tools is not None:
++                team_tools.register(add)
+         if configured_search_provider():
+             add("web_search", "Send a public search query to the configured search provider and return up to five source titles, URLs and snippets.",
+                 {"query":string(MAX_QUERY_CHARS,1)}, ["query"], web_search, "execute")
+@@ -89,9 +107,27 @@
+         if errors:
+             raise HarnessError("invalid_tool_arguments", "Arguments do not match the tool schema.", "tool",
+                                fields=[".".join(map(str,e.path)) or "(root)" for e in errors[:5]])
++        if self.team_tools is not None and self.entries[name]["kind"] in {"write", "execute"}:
++            self.team_tools.check_operation()
++        if args.get("skill_id") and name in ("read_skill", "read_skill_resource", "run_notebook", "run_python_script"):
++            self.skills.get(args["skill_id"])
++        if name in ("run_jupyter_script", "run_jupyter_notebook_cell", "run_python_script", "run_notebook") and not args.get("skill_id"):
++            self.files.target(args["path"], write=name == "run_jupyter_notebook_cell")
+         return self.entries[name]
+ 
+     async def call(self, name, args):
+         entry = self.validate(name, args)
+-        result = entry["fn"](**args)
+-        return await result if inspect.isawaitable(result) else result
++        async def invoke():
++            if name in ("list_files", "read_file", "search_files", "read_diff"):
++                return await run_worker(lambda: entry["fn"](**args))
++            result = entry["fn"](**args)
++            return await result if inspect.isawaitable(result) else result
++
++        if self.operation_lock is not None and (entry["kind"] in {"write", "execute"} or name == "list_available_skills"):
++            async with self.operation_lock:
++                if self.team_tools is not None and entry["kind"] in {"write", "execute"}:
++                    self.team_tools.check_operation()
++                if self.team_tools is not None and self.team_tools.verifies(name, args):
++                    return await self.team_tools.verify(name, args, invoke)
++                return await invoke()
++        return await invoke()

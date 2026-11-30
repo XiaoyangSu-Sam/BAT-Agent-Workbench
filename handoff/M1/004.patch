@@ -1,0 +1,5 @@
+--- a/agent_harness/__init__.py
++++ b/agent_harness/__init__.py
+@@ -1 +1 @@
+-__version__ = "0.7.7"
++__version__ = "0.8.0a1"

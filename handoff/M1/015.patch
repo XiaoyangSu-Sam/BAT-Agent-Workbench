@@ -1,0 +1,32 @@
+--- a/agent_harness/runtime/turn.py
++++ b/agent_harness/runtime/turn.py
+@@ -6,12 +6,15 @@
+ from ..errors import HarnessError
+ 
+ async def run_turn(run_id, session_id, messages, config, tools, skills, execution,
+-                   store, emit, approve, model_factory=ModelClient, execution_allowed=None):
++                   store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None, claim_step=None):
+     seen = set()
+     client = model_factory(config)
+     schemas = tools.schemas()
+-    for step in range(execution.max_steps):
+-        wire = [{"role":"system","content":system_prompt(skills, config.tool_mode)},
++    profile = profile or getattr(tools, "profile", None)
++    limit = min(execution.max_steps, (profile or {}).get("max_turns") or execution.max_steps)
++    instruction = system_prompt(getattr(tools, "skills", skills), config.tool_mode, profile)
++    for step in range(limit):
++        wire = [{"role":"system","content":instruction},
+                 *wire_messages(messages, config.tool_mode, continue_tool_reasoning=config.continues_tool_reasoning())]
+         if tools.hub_status["target"] == "jupyterhub":
+             state = "connected" if tools.hub_status["connected"] else "disconnected; ask the user to reconnect for execution"
+@@ -26,7 +29,9 @@
+                    "characters":chars, "character_limit":execution.max_context_chars})
+         if chars > execution.max_context_chars:
+             raise HarnessError("context_limit", "Context limit reached. Start a fresh session with a focused task.", "context")
+-        await emit("step", {"number":step+1, "limit":execution.max_steps})
++        if claim_step is not None:
++            claim_step()
++        await emit("step", {"number":step+1, "limit":limit})
+         started = time.monotonic()
+         outcome = "failed"
+         await emit("model_wait_started", {"step":step+1, "started_at":time.time()})

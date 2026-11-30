@@ -1,0 +1,26 @@
+--- a/docs/development.md
++++ b/docs/development.md
+@@ -6,13 +6,15 @@
+ 
+ The model writes a Python file with write_file or edit_file, then requests run_python_script to execute it with the configured interpreter. A displayed code block is not evidence that a file was created or executed. Report actual tool results, exit status and relevant output. Skills supply instructions and resources; their dependencies must be available to the interpreter that runs them. This release does not add a package installer or change Playwright setup.
+ 
++Independent conversations can read the workspace and talk to the model concurrently. BAT queues filesystem writes and local or Jupyter execution for the active workspace. A team records its assignments, approved plan, revision-specific reviews and local candidate in SQLite. [Team workflow](agent-teams.md)
++
+ New conversations inherit the project approval policy. An explicit selection applies only to that conversation and clears its earlier Allow all grant. A pending execution approval can grant Allow all when the policy permits it. The grant persists across reloads and restarts. Keep approval decisions in the runtime and outside model output or Skill instructions.
+ 
+ ## Next work
+ 
+ To check a model connection before developing a new mode, run **Test connection** and **Test model and tools**, then try a multi-turn text exchange. For Nemotron deployments, see the [compatibility contract](nemotron-compatibility.md).
+ 
+-1. **Plan Mode next.** Ordinary chat already asks the model to identify the goal, constraints and success checks for multi-step work. Add an explicit mode that exposes only read tools. Return a short plan with decisions, open questions and acceptance criteria. A user action switches from planning to execution, where the selected approval policy applies. Test the restriction at the runtime boundary for both native and JSON tools.
++1. **Planning.** The Planner role can read the workspace and propose a plan. General can approve a plan within the agreed scope. Changes to scope or acceptance require a user decision.
+ 2. **Conversation compaction after that.** Start with compaction on demand within one conversation. Preserve the original transcript, retain recent complete turns and tool call/result pairs, and summarize decisions, constraints, changed files, test evidence and open work. Define and test when an automatic threshold should offer compaction. Store the summary with provenance and support rebuilding it from the transcript. Keep permission state and secrets outside the summary. Measure long-chat recovery and token use before enabling automation.
+ 
+ Compaction keeps an individual conversation useful as it grows. Cross-conversation memory is a separate feature with its own scope and controls.
+@@ -42,4 +44,6 @@
+ 
+ From the repository root, start `scripts/workbench_fixture.py` with the project interpreter. In a second terminal at the same root, run `node scripts/workbench-smoke.cjs <path-to-installed-playwright-module>`. Use the existing Chromium installation for that Playwright version. The fixture uses loopback ports 18767 and 18768 and disposable data. Stop it with Ctrl+C after the check.
+ 
++Run `node scripts/agent-workbench-smoke.cjs <path-to-installed-playwright-module>` against a fresh fixture for role creation, native exports, team messaging and role-specific session history.
++
+ For a BAT-driven change, follow the [local iteration guide and Computer Use proposal](harness-development.md).

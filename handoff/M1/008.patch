@@ -1,0 +1,65 @@
+--- /dev/null
++++ b/agent_harness/agent_tools.py
+@@ -0,0 +1,62 @@
++"""Run-scoped Agent Builder previews and access checks for model-dispatched files."""
++from secrets import token_urlsafe
++
++from .agent_formats import MAX_SOURCE
++from .agent_profiles import AGENT_DIRS, SKILL_DIRS
++from .errors import HarnessError
++
++
++def file_access(workspace, installed, scoped, profile):
++    agent_roots = [workspace / name for name in AGENT_DIRS]
++    skill_roots = [installed.root, *(workspace / name for name in SKILL_DIRS)]
++    restricted = profile is not None and profile["skills"] is not None
++    can_author_skills = profile is None or "write_skill_file" in profile["tools"]
++    selected = [entry["root"] for entry in scoped.skills.values()] if restricted else []
++
++    def allowed(target, write):
++        if write and any(target.is_relative_to(root) or target in root.parents for root in agent_roots):
++            return False
++        if any(target.is_relative_to(root) for root in skill_roots):
++            if write:
++                return can_author_skills and not restricted
++            if restricted:
++                return any(target.is_relative_to(root) for root in selected)
++        return True
++    return allowed
++
++
++def register_builder_tools(add, profiles):
++    draft = {}
++    text = {"type": "string", "minLength": 1, "maxLength": MAX_SOURCE}
++    formats = {"type": "string", "enum": ["claude", "codex", "copilot"]}
++    identifier = {"type": "string", "minLength": 1, "maxLength": 64}
++    inputs = {"content": text, "format": formats, "target_format": formats, "filename": {"type": "string", "maxLength": 255},
++              "model_id": {"type": "string", "maxLength": 200},
++              "expected_sha256": {"type": "string", "pattern": "^(|[a-f0-9]{64})$"}}
++
++    def preview(**args):
++        result = profiles.preview(**args)
++        args.pop("target_format", None)
++        ticket = token_urlsafe(24)
++        draft.clear()
++        draft[ticket] = args
++        return {**result, "ticket": ticket}
++
++    def save(ticket):
++        if ticket not in draft:
++            raise HarnessError("agent_preview_expired", "Preview the exact agent source in this run before saving.", "agents")
++        return profiles.save(**draft.pop(ticket))
++
++    def catalog():
++        data = profiles.catalog()
++        return {"agents": [{k: role[k] for k in ("id", "name", "description", "source_path", "sha256")}
++                           for role in data["agents"]], "warnings": data["warnings"]}
++
++    add("list_agents", "List built-in roles and workspace agent definitions.", {}, [], catalog)
++    add("preview_agent", "Validate a draft native role file and preview its canonical Claude Code definition. "
++        "Use the existing source SHA256 for an intended update. Each preview replaces this run's previous ticket.",
++        inputs, ["content"], preview)
++    add("save_agent", "Register the agent from the most recent preview in this workspace's .claude/agents/ folder.",
++        {"ticket": {"type": "string", "minLength": 1, "maxLength": 100}}, ["ticket"], save, "write")
++    add("export_agent", "Return a native agent file and destination compatibility notes.",
++        {"role_id": identifier, "format": formats}, ["role_id", "format"], profiles.export)

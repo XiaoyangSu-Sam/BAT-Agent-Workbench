@@ -1,0 +1,12 @@
+--- /dev/null
++++ b/scripts/evaluation/cases/multifile-regressions/window-report/starter/instants.py
+@@ -0,0 +1,9 @@
++from datetime import datetime, timezone
++
++
++def parse_instant(value):
++    return datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
++
++
++def in_window(value, start, end):
++    return parse_instant(start) <= parse_instant(value) <= parse_instant(end)

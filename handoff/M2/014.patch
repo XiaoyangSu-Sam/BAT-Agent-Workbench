@@ -1,0 +1,10 @@
+--- a/agent_harness/static/ui.js
++++ b/agent_harness/static/ui.js
+@@ -144,6 +144,7 @@
+ function renderEvent(event,initial,modelId){
+  events.push(event);$("activityCount").textContent=events.length+" events";after=Math.max(after,event.seq);const d=event.data;
+  const detail=el("details",undefined,"event");detail.append(el("summary",(d.name||event.type)+" · "+new Date(event.time*1000).toLocaleTimeString()),el("pre",JSON.stringify(d,null,2)));$("events").append(detail);
++ if(event.type==="team_delegated"||event.type==="team_approval_required")teamWorkbench.showHandoff(event.type,d);
+  if(event.type==="model_wait_started")beginModelTimer(d,initial);
+  if(event.type==="model_wait_finished")finishModelTimer(d,initial);
+  if(event.type==="model_request")communication("sending","Sending request · "+d.model);

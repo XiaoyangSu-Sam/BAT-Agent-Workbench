@@ -1,0 +1,420 @@
+{
+  "format": 1,
+  "base": "a2de71f947ced57f5641402a711b15277d076518",
+  "revision": "7b0bab4c09b8fa2abab6f78f06a3f45cad16bcef",
+  "files": [
+    {
+      "path": ".gitattributes",
+      "before": "f3709e67417241c999f7ee9595caa471badafa816ad94a8e140f95f0b7a5c3bf",
+      "after": "8c8fa05ca1a773e402d7b0eaf6ec2a8295fa644a2a9052839cef3b940282a5f6",
+      "part": "001.patch",
+      "checksum": "189e675209972c07e7993de23ec0e8bd50e9f2a9cd604ac427344bcb65a011ac"
+    },
+    {
+      "path": "README.md",
+      "before": "bb68dc1ebc47c06aa9edb7ab5126e82bd7ddca75fc823e0fdaee8d70308f6eb3",
+      "after": "5c6b460aeb4776e0c3ce62d04503d3740810b5254690fcbce4d2410a666b7637",
+      "part": "002.patch",
+      "checksum": "ca48f74ba4387f256b7be9328de91333b9e1bbf3f5a667717d6729cde8f3f28f"
+    },
+    {
+      "path": "SOURCE-MANIFEST.json",
+      "before": "d0e6da4dc685e772ed96e2f07335082631d915bca7e61189a3ece876d62ffa2c",
+      "after": "8e34e3818e3ad63d93b2ed639bec729764d30fd5279da8b9d26f7505242b0ac7",
+      "part": "003.patch",
+      "checksum": "ee9bca9a8a8bc5915084f18a94182b6da8bb6bd09c21d620d19c24bc29231405"
+    },
+    {
+      "path": "agent_harness/tests/test_offline_evaluation.py",
+      "before": null,
+      "after": "f4740d56535793feb5e28e89ca015cc0418f97bb6d1efe9972d3ec35f1d06df0",
+      "part": "004.patch",
+      "checksum": "59f00e8a5803c1c96c5950ec566e6634259896e46a5806bfedc7261437a646c2"
+    },
+    {
+      "path": "agent_harness/tests/test_portable_update.py",
+      "before": null,
+      "after": "e6485ff5fd37f4ee4d6e5a11de153562aca498640c28dae298b85d4dab52bffc",
+      "part": "005.patch",
+      "checksum": "4a959a84a5a9c4321a8254fa15eadd04a803014d350c93da189e32d0b0e53a85"
+    },
+    {
+      "path": "docs/offline-evaluation.md",
+      "before": null,
+      "after": "3147388b4d77ade947ac9c2b798dcf61d0ac9eeeafa86a776ac811b0dfaae5db",
+      "part": "006.patch",
+      "checksum": "e85cc4bf1edc8d3ac1ad36e5af93a66acb8a0f056c73e3b23e92355738b4d890"
+    },
+    {
+      "path": "docs/text-updates.md",
+      "before": null,
+      "after": "c9737f1cf75a066f0128955b7033107f2fbb5dbd8a9f63d792224fbed5b4764d",
+      "part": "007.patch",
+      "checksum": "6cbef3d47484a7c9dca717d577c6944a089e5ba918ab77f0b91bcea957ead0eb"
+    },
+    {
+      "path": "scripts/evaluation/SOURCES.md",
+      "before": null,
+      "after": "a3738b98416b0bd2043fa51dc846ca735aa2ce953b8dcfefd993bbb638050e6a",
+      "part": "008.patch",
+      "checksum": "938508195fbdd5ce8d33bfec4056d08553dec026eb5a4798cbc48a6407743438"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/book-store/checks.py",
+      "before": null,
+      "after": "fa4109f3378cceaff8bdc389b333bc23c65f8b1345bc907be5c09593be0ee1eb",
+      "part": "009.patch",
+      "checksum": "7ecb4e54ef71080f2239673fabaf2b3bc9e4fbb39ff677864757c7efdc79e63b"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/book-store/instructions.md",
+      "before": null,
+      "after": "79ae699e25ecd4f49f4bfa7620d014b264388e6adc6ca70d36ff9d7c47dca90c",
+      "part": "010.patch",
+      "checksum": "e2bb57675019b4d51287899dc2aadb3670d5017ecbfe4cf95177879bbee06159"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/book-store/starter/book_store.py",
+      "before": null,
+      "after": "5c22fe209f90b16dbbacff457199d0b14152b48616c875085c8ff1f6f7188ec2",
+      "part": "011.patch",
+      "checksum": "475f79c57ea358df74703e90deece0c72fc3cfe2ddcb9699edea02c81c82fad8"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/bowling/checks.py",
+      "before": null,
+      "after": "6b9a80b6835828f575ce0aba66876850f75c59f764014ac509fe1df7e3a9ee20",
+      "part": "012.patch",
+      "checksum": "14c07e5b7375c6e1cfa99694c507fdd80bf969ee23624d60e5fe01cfdf6a9ce0"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/bowling/instructions.md",
+      "before": null,
+      "after": "47fd41accf5d800094267ffec3b10858772d9a92f49416fc843cf7aab911b151",
+      "part": "013.patch",
+      "checksum": "84fa6fa5188ec4b897e3a657793efbffec30ef7d18b9f9bfdda54cdb90304101"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/bowling/starter/bowling.py",
+      "before": null,
+      "after": "a356c0682b6c0c04e9e30a7da603b2014c227426b43bbe37f34cd99913d368b6",
+      "part": "014.patch",
+      "checksum": "53a2e5a2eecd16e43d99621c19a20acbf74d09ac8628652f0163c6076e6addf6"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/dominoes/checks.py",
+      "before": null,
+      "after": "9645efc873738b9247ced09ccdce782fe2124646d24588d52c23df59e23ab140",
+      "part": "015.patch",
+      "checksum": "43653163f023206afc11f28b6db9621e8b7ef3c61ababca96fd3d3e922dbd5b5"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/dominoes/instructions.md",
+      "before": null,
+      "after": "c7ef1654a162358b3f98847618bc600b1d0af618ceb5543df1222e6cdf415e6c",
+      "part": "016.patch",
+      "checksum": "284e69f72af8630e2ea822f1c692509e30b1d2b27c8e3e96760a69262d6e8c2a"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/dominoes/starter/dominoes.py",
+      "before": null,
+      "after": "89f1fede34db8dbd73fb7103476080307e769425049014bf60b7d5e632f9743b",
+      "part": "017.patch",
+      "checksum": "06f36855fbace196c147982ddc406abc5cdd50711617b5e4ea5b60820b0f8af4"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/grade-school/checks.py",
+      "before": null,
+      "after": "72827c03772b6cf4256fd2f378ae6ddff2703ccacb6053ba647e973b415e27b9",
+      "part": "018.patch",
+      "checksum": "b6ba95932a5faeb0f40a57ee61630f0b4e905a289e204a0719aea81262d9f491"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/grade-school/instructions.md",
+      "before": null,
+      "after": "9b475abe76cb9db31c809bb61dcefc288f7cdb00f80d20a92b4f9eea5cbdc6f6",
+      "part": "019.patch",
+      "checksum": "c11ea0e20607937d70ff9db30487b3f8f57cea384a46e5c039695b2563530d66"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/grade-school/starter/grade_school.py",
+      "before": null,
+      "after": "d2af6e7a288b738c4d98ec1989f5a604809a07abe42d76a7aebe223d7460d53d",
+      "part": "020.patch",
+      "checksum": "f0742b07bd05e8e23822c231f6ccc01ba3409b328079f4c2ab7727e26bfea1fd"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/list-ops/checks.py",
+      "before": null,
+      "after": "373082dc316d8c4cb1f1c40d9b238e7312d41dcd507aa0d745880670089cde9a",
+      "part": "021.patch",
+      "checksum": "50a24ff054242c0c4e03d6a8d4e6bc0c699830ee7518dd1ba8d7be83fd7eacfa"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/list-ops/instructions.md",
+      "before": null,
+      "after": "99b119333c4f19ab2563d6205781813f165bcef909c227a206305543d739e74b",
+      "part": "022.patch",
+      "checksum": "16fc08eb10bcf040c8753a8acb4cf0c4d620f643f542f616a9ccb9e10011bd3a"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/list-ops/starter/list_ops.py",
+      "before": null,
+      "after": "a3ff5742b7a38f4f35d7a9cb0d86f10fa6b7ac31777e9adf3fc06099978e38c8",
+      "part": "023.patch",
+      "checksum": "576f6ce0dd7090aec0f3196b6d0f63df6371a3a178c1de00bdec2449b6f7ab3b"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/phone-number/checks.py",
+      "before": null,
+      "after": "68c6fc5c281f12eb0a0d5f4e9c963e33b5f1a69576cccce2c712bec9788b6c8e",
+      "part": "024.patch",
+      "checksum": "0e2fd13cdc605fd349dd00bad38b6aa9a6472439e3f23fa41106b4eac30a0219"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/phone-number/instructions.md",
+      "before": null,
+      "after": "8214e38768bc2fa49f46321bdbd81622bf522cf5e004c6b611a97e6e95e1a4fd",
+      "part": "025.patch",
+      "checksum": "4df737ea772a71fa77b8668bfa23f1b46cd809febabc95c82cc2fea2b72e19b4"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/phone-number/starter/phone_number.py",
+      "before": null,
+      "after": "be4018194beaf2c67df5d95e277d5cf7a7344c03a3c64d283aabcf0a2a0480d7",
+      "part": "026.patch",
+      "checksum": "9604ab9a1fbda872b9d0701a566786eea2372311e17d003c55f97f0584c82a2f"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/pig-latin/checks.py",
+      "before": null,
+      "after": "2a2bec06a0389dad5636c83cc604a418e6f0ed79fbf8768f620c7d1101ec65c2",
+      "part": "027.patch",
+      "checksum": "fedfa596c2719e563be005fb1b4d2ab2a7a095b1c03b6bd03c12c42e2c879ff4"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/pig-latin/instructions.md",
+      "before": null,
+      "after": "435b94cb5f86c76939a2bf616f21e39d2a083028da0c9e6e999af698c13d83b5",
+      "part": "028.patch",
+      "checksum": "1a5beca19d6e1b32640b4de5eb224a14ebfc02dbecf10cfbbe8bdf8224a1a13f"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/pig-latin/starter/pig_latin.py",
+      "before": null,
+      "after": "fbef923db1bc51436424e83ca92e8d5d4f2505c5796fee8daf3fe276b2259e63",
+      "part": "029.patch",
+      "checksum": "47c45e6383f67c51e7b2f088a02668f63a14bcb14d87b7a93d49fe26f47ede7a"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/simple-linked-list/checks.py",
+      "before": null,
+      "after": "2ac2c242c2348058a7ce1319b2d8dd653a33f1cc39a7df4d1a6552bdff3b4229",
+      "part": "030.patch",
+      "checksum": "d5d4466c2c6088ca5246c91100b6822c38824467a4fa2d259f47adaa4a062ece"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/simple-linked-list/instructions.md",
+      "before": null,
+      "after": "c7a1a15cc823abd2de33b9c1b81c8d7073d58938fcb9bf096e75d34d303742e0",
+      "part": "031.patch",
+      "checksum": "0e8f83481ce7abe8b7812bb8441e3632f40bec2b5a99d98920750b0fed207599"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/simple-linked-list/starter/simple_linked_list.py",
+      "before": null,
+      "after": "99ae2a714c113f895a899f79728ead86001e0a3c2c8042485bea4279269e0101",
+      "part": "032.patch",
+      "checksum": "46726f8153c75a7bf687d489d374f20bd4d5da8b605cf98adaff591aa8bdb0a5"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/transpose/checks.py",
+      "before": null,
+      "after": "7ac879485ac2de3e925a39b0ebe65788543491625b0931bd08b450293e1f681b",
+      "part": "033.patch",
+      "checksum": "1a3fd131ba3bf9f781149754c3dfea47ab04a30ced6a9136716ee0a9ef04bc96"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/transpose/instructions.md",
+      "before": null,
+      "after": "4107fc3ed25cb2106df05774f9e6328663bf96777712df14ab5c3090438c6c66",
+      "part": "034.patch",
+      "checksum": "eab819d41a946ffcf1188f7b5f093de7269e7b6cf0174737aa525e542c327fdb"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/transpose/starter/transpose.py",
+      "before": null,
+      "after": "009152d0e004d0e7ec4de2c7aec36bdfbb0c3dd7061553e9494cabeaae7c4797",
+      "part": "035.patch",
+      "checksum": "21b312e2534bba5332e617cedd3f07f1f282ad9734d7927a64be4c095bb7cefe"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/wordy/checks.py",
+      "before": null,
+      "after": "3c8bf5b17e14c8f8953107c0ae9600be0c0d96e578cf442526dbedf0c57889da",
+      "part": "036.patch",
+      "checksum": "4a1c98d4574f0b0651d0b909078f7ce2eb42615dadbc46af4834c2c4b5d7ef0c"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/wordy/instructions.md",
+      "before": null,
+      "after": "9e97efd9996f55fcd1ae070533bb406392211a61a5e9fd2b34b45698a09d5f26",
+      "part": "037.patch",
+      "checksum": "b7dad34f7b4d889be06bb23097bd2402fcbb032b338915fede6a02d1cb712730"
+    },
+    {
+      "path": "scripts/evaluation/cases/aider-polyglot-python/wordy/starter/wordy.py",
+      "before": null,
+      "after": "3a8e9cf28b599898ff62c4714ad747b95ec84e8e04034b3dbf14b9f40afe0ee1",
+      "part": "038.patch",
+      "checksum": "ece9f549e3c4577681ad8602491247bd17c7e4d45f0e52a8d213338b366f19d8"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/receipt-export/checks.py",
+      "before": null,
+      "after": "c8e117054391190866d1811f7d9cab8e308acc348b7b16b69d857364038c27de",
+      "part": "039.patch",
+      "checksum": "bf47723cffcf0a3ab8a9dd8159c09ef9c79734e89ce881c8196a49d9143dcf04"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/receipt-export/instructions.md",
+      "before": null,
+      "after": "bbdf180365037b2f793ce13ae6077c5e853b11ee3153cac4efa438aefaff6703",
+      "part": "040.patch",
+      "checksum": "fa2bec70fce970053424a9d5201949bbaddf108e23d867f2272856b6c77bb8b6"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/receipt-export/starter/amounts.py",
+      "before": null,
+      "after": "a8310dd02315d1908af811a7a2e597b5ad0e1c9758d399ae573f928ea434b1d4",
+      "part": "041.patch",
+      "checksum": "9528529d6b801354a1e233b6ade89cffad0d2325975f60aeb7fb84a2a18d685f"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/receipt-export/starter/export.py",
+      "before": null,
+      "after": "90d4eea557488aafdb4f593b62684fd757605bb533721e7aa4a7edcd05f77c18",
+      "part": "042.patch",
+      "checksum": "ad865cb69a1a81303971a1c594e764fc56216da89d76be0dd4183a0b2f45d82f"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/stock-reservation/checks.py",
+      "before": null,
+      "after": "054dd625a88fd1b56e13e7acacec6d2095c5c10cd85eef9e43f2764a157bb76c",
+      "part": "043.patch",
+      "checksum": "bc331534ce87bbfc1c6ddacd5c8269f09f6af535c272d00ad8c09180bd738a0a"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/stock-reservation/instructions.md",
+      "before": null,
+      "after": "4451c3527500c9b72cf51e2e493f7faf413afc2e11e7c8a3e4185f74baee90c7",
+      "part": "044.patch",
+      "checksum": "bf2d78c455d80cfbcd624f76cc0a7933823a3c2c8c1a6dc5d2f630c06d6a9d85"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/stock-reservation/starter/orders.py",
+      "before": null,
+      "after": "9bd28117985a9573379a07c1153b47eec59d3431bbdcffab2db0f19c3f3ea158",
+      "part": "045.patch",
+      "checksum": "1e769ceec7fcb84945c91c508001037813f1b5692917f0ddf3e0af417e24b64e"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/stock-reservation/starter/reservations.py",
+      "before": null,
+      "after": "dbc6cbf4f7d39cbc09824193be8b3f9a0eb6f88f4cee790af736804d6e9f524e",
+      "part": "046.patch",
+      "checksum": "de123f5925c8ee2a0c2d28891543bd556328ea4f56194cce5c9d6e1fd9545522"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/window-report/checks.py",
+      "before": null,
+      "after": "9f28c04897750dd8e7ab288f9bbcc4eb71b04c77bc88e23b846d3a89d748f88b",
+      "part": "047.patch",
+      "checksum": "239e6efba731a269389788b0d8169777115950ccff66fea4ce8e7a1cbc509755"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/window-report/instructions.md",
+      "before": null,
+      "after": "29007f351d7a4a7d8bc13c1b25f71da9aa61f583ef442a0c0b1efb9569375d1e",
+      "part": "048.patch",
+      "checksum": "f88efcbc7df29ffd85422e7be156315d7640e2d4ff7c3711e3ab96a4b422b504"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/window-report/starter/instants.py",
+      "before": null,
+      "after": "b503315b59ef172cbf2c9f9470e02b9e628ccb28f6135c78d6a2fa99d3a15544",
+      "part": "049.patch",
+      "checksum": "0663ba292377f242672bc205080c9f53f051b9a8289a0386b9c4e4aa31b5154c"
+    },
+    {
+      "path": "scripts/evaluation/cases/multifile-regressions/window-report/starter/report.py",
+      "before": null,
+      "after": "3455d224b03113faf62d77ff27831b6941a1b9eec36359860c2b0b3006016090",
+      "part": "050.patch",
+      "checksum": "50b0fad959dda00f1f8f6eb10341cddc9d3d7529db12eba29c76df8226b66959"
+    },
+    {
+      "path": "scripts/evaluation/catalog.json",
+      "before": null,
+      "after": "086bf4459f2d2b7da2580cf3e76a670bd772369768daddf4994a427916ae76b1",
+      "part": "051.patch",
+      "checksum": "32327d7e1b3eb8ca5292e7f673aff6657a6b7b59253fcdd22f2e1dadfbd08c5b"
+    },
+    {
+      "path": "scripts/evaluation/grading.py",
+      "before": null,
+      "after": "0e11b12fb5f7ba0bb2c655582a2c20ad4123a15cfcb67967691c1283e0f27f59",
+      "part": "052.patch",
+      "checksum": "b5b8791ab64d47c3dcebf619b67b409af9464f509853db1e132d1bac543f27a9"
+    },
+    {
+      "path": "scripts/evaluation/offline_eval.py",
+      "before": null,
+      "after": "7d3141b7c09d1aadcacc7ba07a9baf13f7f8576af2b31ee6dcbc7d12b2add963",
+      "part": "053.patch",
+      "checksum": "dd37e61a591b1cc10a82bcab5c164537ff7656561f00d6094211e85640b7c220"
+    },
+    {
+      "path": "scripts/evaluation/pydantic_report.py",
+      "before": null,
+      "after": "961287883dff8c5e28bd5c0581bec63259167d87c103187bae16ec5548643620",
+      "part": "054.patch",
+      "checksum": "627c6af790855674c39a5002d4f8bd2a3e3382bdf7c2e414e4758c5c71cbeb7e"
+    },
+    {
+      "path": "scripts/evaluation/python-LICENSE.txt",
+      "before": null,
+      "after": "e52f804e74f0fbd34e8927962319df346166b8194094309a0aee318693df44df",
+      "part": "055.patch",
+      "checksum": "62ed171d6f97e4324027ba1de178e6e3808fafb1ee98f43382a4ed70939ef9b4"
+    },
+    {
+      "path": "scripts/evaluation/records.py",
+      "before": null,
+      "after": "03a178003aff812ae85aa470f2760c9ec58b5a6c5d537a062054dcbe141f09e0",
+      "part": "056.patch",
+      "checksum": "71a822d9da72de263b1877697b0c8c023004d7e05e098a78f169fb8ddc6dd6aa"
+    },
+    {
+      "path": "scripts/evaluation/specs-LICENSE.txt",
+      "before": null,
+      "after": "564d81b4e8fa0a816529287256d25d477106e540682003a718140eb7cf913601",
+      "part": "057.patch",
+      "checksum": "d3ae1fcec137364e0f20de97c3d8b57a3efb06229c2adef503d110299acb94bb"
+    },
+    {
+      "path": "scripts/evaluation/verify_submission.py",
+      "before": null,
+      "after": "ec7e64b938372545a6a19ef24bb280ea8e803bea1f06d36cefb5c1f86937ecb5",
+      "part": "058.patch",
+      "checksum": "115d0c3de8128755638747ccdd04f4cc4e4b3a5f2348fa06f84eacc79705c1cc"
+    },
+    {
+      "path": "scripts/portable_update.py",
+      "before": null,
+      "after": "800fed357809a691e3145815fece8afa62b917a6a8e89b598194f1570f7010c9",
+      "part": "059.patch",
+      "checksum": "c60e8b7d9e162df1f8ebf1ddba4e39b534c261792060b0aa113222fd8f704615"
+    }
+  ]
+}

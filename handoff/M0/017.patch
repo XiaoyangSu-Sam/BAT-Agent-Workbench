@@ -1,0 +1,5 @@
+--- /dev/null
++++ b/scripts/evaluation/cases/aider-polyglot-python/dominoes/starter/dominoes.py
+@@ -0,0 +1,2 @@
++def can_chain(dominoes):
++    pass

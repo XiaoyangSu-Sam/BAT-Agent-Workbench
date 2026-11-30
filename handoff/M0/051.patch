@@ -1,0 +1,125 @@
+--- /dev/null
++++ b/scripts/evaluation/catalog.json
+@@ -0,0 +1,122 @@
++{
++  "book-store": {
++    "group": "aider-polyglot-python",
++    "tests": 20,
++    "files": {
++      "checks.py": "fa4109f3378cceaff8bdc389b333bc23c65f8b1345bc907be5c09593be0ee1eb",
++      "instructions.md": "79ae699e25ecd4f49f4bfa7620d014b264388e6adc6ca70d36ff9d7c47dca90c",
++      "starter/book_store.py": "5c22fe209f90b16dbbacff457199d0b14152b48616c875085c8ff1f6f7188ec2"
++    }
++  },
++  "bowling": {
++    "group": "aider-polyglot-python",
++    "tests": 31,
++    "files": {
++      "checks.py": "6b9a80b6835828f575ce0aba66876850f75c59f764014ac509fe1df7e3a9ee20",
++      "instructions.md": "47fd41accf5d800094267ffec3b10858772d9a92f49416fc843cf7aab911b151",
++      "starter/bowling.py": "a356c0682b6c0c04e9e30a7da603b2014c227426b43bbe37f34cd99913d368b6"
++    }
++  },
++  "dominoes": {
++    "group": "aider-polyglot-python",
++    "tests": 13,
++    "files": {
++      "checks.py": "9645efc873738b9247ced09ccdce782fe2124646d24588d52c23df59e23ab140",
++      "instructions.md": "c7ef1654a162358b3f98847618bc600b1d0af618ceb5543df1222e6cdf415e6c",
++      "starter/dominoes.py": "89f1fede34db8dbd73fb7103476080307e769425049014bf60b7d5e632f9743b"
++    }
++  },
++  "grade-school": {
++    "group": "aider-polyglot-python",
++    "tests": 20,
++    "files": {
++      "checks.py": "72827c03772b6cf4256fd2f378ae6ddff2703ccacb6053ba647e973b415e27b9",
++      "instructions.md": "9b475abe76cb9db31c809bb61dcefc288f7cdb00f80d20a92b4f9eea5cbdc6f6",
++      "starter/grade_school.py": "d2af6e7a288b738c4d98ec1989f5a604809a07abe42d76a7aebe223d7460d53d"
++    }
++  },
++  "list-ops": {
++    "group": "aider-polyglot-python",
++    "tests": 24,
++    "files": {
++      "checks.py": "373082dc316d8c4cb1f1c40d9b238e7312d41dcd507aa0d745880670089cde9a",
++      "instructions.md": "99b119333c4f19ab2563d6205781813f165bcef909c227a206305543d739e74b",
++      "starter/list_ops.py": "a3ff5742b7a38f4f35d7a9cb0d86f10fa6b7ac31777e9adf3fc06099978e38c8"
++    }
++  },
++  "phone-number": {
++    "group": "aider-polyglot-python",
++    "tests": 21,
++    "files": {
++      "checks.py": "68c6fc5c281f12eb0a0d5f4e9c963e33b5f1a69576cccce2c712bec9788b6c8e",
++      "instructions.md": "8214e38768bc2fa49f46321bdbd81622bf522cf5e004c6b611a97e6e95e1a4fd",
++      "starter/phone_number.py": "be4018194beaf2c67df5d95e277d5cf7a7344c03a3c64d283aabcf0a2a0480d7"
++    }
++  },
++  "pig-latin": {
++    "group": "aider-polyglot-python",
++    "tests": 22,
++    "files": {
++      "checks.py": "2a2bec06a0389dad5636c83cc604a418e6f0ed79fbf8768f620c7d1101ec65c2",
++      "instructions.md": "435b94cb5f86c76939a2bf616f21e39d2a083028da0c9e6e999af698c13d83b5",
++      "starter/pig_latin.py": "fbef923db1bc51436424e83ca92e8d5d4f2505c5796fee8daf3fe276b2259e63"
++    }
++  },
++  "simple-linked-list": {
++    "group": "aider-polyglot-python",
++    "tests": 20,
++    "files": {
++      "checks.py": "2ac2c242c2348058a7ce1319b2d8dd653a33f1cc39a7df4d1a6552bdff3b4229",
++      "instructions.md": "c7a1a15cc823abd2de33b9c1b81c8d7073d58938fcb9bf096e75d34d303742e0",
++      "starter/simple_linked_list.py": "99ae2a714c113f895a899f79728ead86001e0a3c2c8042485bea4279269e0101"
++    }
++  },
++  "transpose": {
++    "group": "aider-polyglot-python",
++    "tests": 12,
++    "files": {
++      "checks.py": "7ac879485ac2de3e925a39b0ebe65788543491625b0931bd08b450293e1f681b",
++      "instructions.md": "4107fc3ed25cb2106df05774f9e6328663bf96777712df14ab5c3090438c6c66",
++      "starter/transpose.py": "009152d0e004d0e7ec4de2c7aec36bdfbb0c3dd7061553e9494cabeaae7c4797"
++    }
++  },
++  "wordy": {
++    "group": "aider-polyglot-python",
++    "tests": 25,
++    "files": {
++      "checks.py": "3c8bf5b17e14c8f8953107c0ae9600be0c0d96e578cf442526dbedf0c57889da",
++      "instructions.md": "9e97efd9996f55fcd1ae070533bb406392211a61a5e9fd2b34b45698a09d5f26",
++      "starter/wordy.py": "3a8e9cf28b599898ff62c4714ad747b95ec84e8e04034b3dbf14b9f40afe0ee1"
++    }
++  },
++  "receipt-export": {
++    "group": "multifile-regressions",
++    "tests": 5,
++    "files": {
++      "checks.py": "c8e117054391190866d1811f7d9cab8e308acc348b7b16b69d857364038c27de",
++      "instructions.md": "bbdf180365037b2f793ce13ae6077c5e853b11ee3153cac4efa438aefaff6703",
++      "starter/amounts.py": "a8310dd02315d1908af811a7a2e597b5ad0e1c9758d399ae573f928ea434b1d4",
++      "starter/export.py": "90d4eea557488aafdb4f593b62684fd757605bb533721e7aa4a7edcd05f77c18"
++    }
++  },
++  "stock-reservation": {
++    "group": "multifile-regressions",
++    "tests": 5,
++    "files": {
++      "checks.py": "054dd625a88fd1b56e13e7acacec6d2095c5c10cd85eef9e43f2764a157bb76c",
++      "instructions.md": "4451c3527500c9b72cf51e2e493f7faf413afc2e11e7c8a3e4185f74baee90c7",
++      "starter/orders.py": "9bd28117985a9573379a07c1153b47eec59d3431bbdcffab2db0f19c3f3ea158",
++      "starter/reservations.py": "dbc6cbf4f7d39cbc09824193be8b3f9a0eb6f88f4cee790af736804d6e9f524e"
++    }
++  },
++  "window-report": {
++    "group": "multifile-regressions",
++    "tests": 5,
++    "files": {
++      "checks.py": "9f28c04897750dd8e7ab288f9bbcc4eb71b04c77bc88e23b846d3a89d748f88b",
++      "instructions.md": "29007f351d7a4a7d8bc13c1b25f71da9aa61f583ef442a0c0b1efb9569375d1e",
++      "starter/instants.py": "b503315b59ef172cbf2c9f9470e02b9e628ccb28f6135c78d6a2fa99d3a15544",
++      "starter/report.py": "3455d224b03113faf62d77ff27831b6941a1b9eec36359860c2b0b3006016090"
++    }
++  }
++}

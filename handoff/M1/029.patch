@@ -1,0 +1,11 @@
+--- a/uv.lock
++++ b/uv.lock
+@@ -62,7 +62,7 @@
+ 
+ [[package]]
+ name = "bat-agent"
+-version = "0.7.7"
++version = "0.8.0a1"
+ source = { editable = "." }
+ dependencies = [
+     { name = "fastapi" },

@@ -1,0 +1,39 @@
+--- a/agent_harness/store.py
++++ b/agent_harness/store.py
+@@ -22,6 +22,10 @@
+                     time REAL NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL);
+             """)
+             columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
++            if "role_id" not in columns:
++                db.execute("ALTER TABLE sessions ADD COLUMN role_id TEXT NOT NULL DEFAULT 'general'")
++            if "role_workspace" not in columns:
++                db.execute("ALTER TABLE sessions ADD COLUMN role_workspace TEXT")
+             if "allow_all_execution" not in columns:
+                 db.execute("ALTER TABLE sessions ADD COLUMN allow_all_execution INTEGER NOT NULL DEFAULT 0")
+             if "approval_mode" not in columns:
+@@ -36,18 +40,19 @@
+         db.row_factory = sqlite3.Row
+         return db
+ 
+-    def create_session(self, title="New task", approval_mode=None):
++    def create_session(self, title="New task", approval_mode=None, role_id="general", role_workspace=None):
+         key = uuid.uuid4().hex
+         with self.connect() as db:
+-            db.execute("INSERT INTO sessions(id,title,created,messages,approval_mode) VALUES (?,?,?,?,?)",
+-                       (key, title[:100], time.time(), "[]", approval_mode))
++            db.execute("INSERT INTO sessions(id,title,created,messages,approval_mode,role_id,role_workspace) VALUES (?,?,?,?,?,?,?)",
++                       (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace))
+         return self.session(key)
+ 
+-    def sessions(self):
++    def sessions(self, workspace=None):
+         with self.connect() as db:
+-            return [dict(r) for r in db.execute("""SELECT s.id,s.title,s.created,s.allow_all_execution,s.approval_mode,
++            return [dict(r) for r in db.execute("""SELECT s.id,s.title,s.created,s.allow_all_execution,s.approval_mode,s.role_id,
+                 COALESCE((SELECT MAX(r.created) FROM runs r WHERE r.session_id=s.id),s.created) AS updated
+-                FROM sessions s ORDER BY updated DESC LIMIT 200""")]
++                FROM sessions s WHERE ? IS NULL OR s.role_workspace IS NULL OR s.role_workspace=?
++                ORDER BY updated DESC LIMIT 200""", (workspace, workspace))]
+ 
+     def set_approval_mode(self, key, mode):
+         with self.connect() as db:

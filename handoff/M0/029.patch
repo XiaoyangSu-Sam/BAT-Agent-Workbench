@@ -1,0 +1,5 @@
+--- /dev/null
++++ b/scripts/evaluation/cases/aider-polyglot-python/pig-latin/starter/pig_latin.py
+@@ -0,0 +1,2 @@
++def translate(text):
++    pass

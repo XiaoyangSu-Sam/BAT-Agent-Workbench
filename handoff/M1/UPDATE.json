@@ -1,0 +1,224 @@
+{
+  "format": 1,
+  "base": "7b0bab4c09b8fa2abab6f78f06a3f45cad16bcef",
+  "revision": "ab67cddca41c1aa55e70fa3e28b36ec1a7ebcf74",
+  "files": [
+    {
+      "path": "CHANGELOG.md",
+      "before": "e067daf4328dc4c233352384c5729a6ea0a49d11bbc59ce8c31098784f04ff4f",
+      "after": "e82c0cf46d2b78bc9e10009f429a62c17bfd108c5f021b754b35a3403adaf368",
+      "part": "001.patch",
+      "checksum": "7d17b2cbef3e0ed3d3cb10c83b3b2418690dfa76bcbef70ee4e982ea0e82df23"
+    },
+    {
+      "path": "README.md",
+      "before": "5c6b460aeb4776e0c3ce62d04503d3740810b5254690fcbce4d2410a666b7637",
+      "after": "3d28459e8b6e9f2eedd9afc84a13db4ffe8bad90e16626c2419c25ff1088120d",
+      "part": "002.patch",
+      "checksum": "18164d6b1510923638a3b27d20aa690036c70ba9b87e16241d5c967920fccfdd"
+    },
+    {
+      "path": "SOURCE-MANIFEST.json",
+      "before": "8e34e3818e3ad63d93b2ed639bec729764d30fd5279da8b9d26f7505242b0ac7",
+      "after": "bce53d1be7a3d4e89344265b1705d508ea1fd35d4c6a42b31250c7a97410ac51",
+      "part": "003.patch",
+      "checksum": "f42d297ef4106ade31817e41c20bd4ea2a78cd3ecde09e58024e728ccf056f97"
+    },
+    {
+      "path": "agent_harness/__init__.py",
+      "before": "78e9bc9b218fb4f2cda64bb12f4c61566b2d3d06f05efdce93b15b1f4adef930",
+      "after": "14746f45cae0f93f809fab08da15a6f7f304fe20f3dd7a0d99d226d069647763",
+      "part": "004.patch",
+      "checksum": "e344fde7f704e9a22d4c9dfa022965bffe6793c0965f091d6bbd9ee26237c410"
+    },
+    {
+      "path": "agent_harness/agent_formats.py",
+      "before": null,
+      "after": "6d681420d55b481bb714c6f2a84d7fe37d9e0eae2e67865ce3d3c32505cd5902",
+      "part": "005.patch",
+      "checksum": "c097830da8466ca46a2d4d70dff53d69d9d59efd33894554c9ed6807e8653588"
+    },
+    {
+      "path": "agent_harness/agent_profiles.py",
+      "before": null,
+      "after": "b13d6b201ad9aeaced6d244607c18b57914883ebf87d39b41f8f8e3da787890d",
+      "part": "006.patch",
+      "checksum": "049790970c4506eb45243ef1a797b1865a9af6afbd74a7c418c15a3a4dd80316"
+    },
+    {
+      "path": "agent_harness/agent_routes.py",
+      "before": null,
+      "after": "a5b5cd319652fc581da5a514ccd4c4570db7132d83e9d35663bd132b11ab3957",
+      "part": "007.patch",
+      "checksum": "d18b1928ccb0a512d29409202ab0ba1b1642cb90ea03d46ff0f1e4d455ceb726"
+    },
+    {
+      "path": "agent_harness/agent_tools.py",
+      "before": null,
+      "after": "a3f84fbb773dc1c68e07cf2c45fd8a7a8db7cd32a3386efcfc285cbeb2c83c2f",
+      "part": "008.patch",
+      "checksum": "e2e12e9b879cc5ef9f9b509660e3aa06388eaca80de6654c6ed7353ce2b1e329"
+    },
+    {
+      "path": "agent_harness/hub_routes.py",
+      "before": "d266e30d5e86838a615f52100cf6c699d95b08fbf8b06dc13638a2c15b7976fb",
+      "after": "1e2edc9e788539221eff3bcab46d448fc2f78c9a24a09d17abd103ded5db2d0d",
+      "part": "009.patch",
+      "checksum": "3656cd4ae3b5616d8351ede0b2718a93029da9d1deaa0cf1575167b039a13ede"
+    },
+    {
+      "path": "agent_harness/runtime/context.py",
+      "before": "6214cf12a940b5bdab9fc06caf7e732bbe49143d1120edbfb399375b99903d5f",
+      "after": "72384a38774fe459f54a6bfd78a373d8b8fc877c4672e17fd3e13cd1432163a4",
+      "part": "010.patch",
+      "checksum": "7e3c215440cbc294e8daf02c3071b1ee2d6d3d4e0021ae71d794b7705f30af63"
+    },
+    {
+      "path": "agent_harness/runtime/files.py",
+      "before": "6c2c1e79f887b582c584e255bfc1985d60f8097d52cf7d9b93b360805c30de38",
+      "after": "a68d972342f4438d93da770a63d90ee6fbc3dcf9adf3037ff897dfec2a2c735e",
+      "part": "011.patch",
+      "checksum": "7cadeb84a8a009761342074fb5a2ebafbf0d6890b67e1bfd449986a27389d3e4"
+    },
+    {
+      "path": "agent_harness/runtime/manager.py",
+      "before": "79769a5d8524bb4c727d6ab8d3b47a8c0c70392578cb7272d535dae7b4dbcbfe",
+      "after": "5539cf75ce8addf561db7e0296643be0486c0a8422abfa9d4c68c7b595f5a46e",
+      "part": "012.patch",
+      "checksum": "9928bd404f59a2fdc805089a7ffdbfb6a0410d865764ed27f1f3427a7f491baf"
+    },
+    {
+      "path": "agent_harness/runtime/paths.py",
+      "before": "455c2759947b9760a5eb32dec8654261560a02e88dcacd5ab9c4899ff9d297d8",
+      "after": "6672117b055a85b7e0aeb5dead34e0bb603e8eb8ee88ee8493deab5e040e0edc",
+      "part": "013.patch",
+      "checksum": "9201fafd4de8519c83099f2e8a0e7287e1ad9930542fc1dc3e743d6a1b971362"
+    },
+    {
+      "path": "agent_harness/runtime/tools.py",
+      "before": "e270d5c2860cd2d5ad3e6492a6f98d6596961ecee12a86bdab8190d16ccca7dd",
+      "after": "066cd815fa7afed237fa4a73b7c6a2e7168f83f65887b1da1c72dde83c4bf3c7",
+      "part": "014.patch",
+      "checksum": "a7e160b2b3e8b5ac3070e21fa2fbc2bea712a5a733ad31de93adc3330017207e"
+    },
+    {
+      "path": "agent_harness/runtime/turn.py",
+      "before": "2f18a5bcdf39ed26ea6bedad09578b25bf2e2e9b698984989ca276aac451bd34",
+      "after": "0f80aca5d1041cc4efac59bb671365c239cb6835f4699447b83c041fa293aac6",
+      "part": "015.patch",
+      "checksum": "f0222131563044a4c4d2ae8c0617e0479a149aadfec9afe872e060c1f5e449a5"
+    },
+    {
+      "path": "agent_harness/server.py",
+      "before": "8b94d0dd097882742879d0b19f5baff1aaa3e47e27b5cec3165aa5b09354e882",
+      "after": "8277fb8b7625d0641f4451bd1989fc7f0644fd3c830288bf2d3674a030444a3b",
+      "part": "016.patch",
+      "checksum": "bae5df6eb12fc155f0f4420060fb2565305328cc5a764f0f3f3bcfbff80346a0"
+    },
+    {
+      "path": "agent_harness/static/agents.css",
+      "before": null,
+      "after": "eb29b9d1f4ed7b15ab9999b6ab01cc9ee4d268c6596c0f52af11280e421d5272",
+      "part": "017.patch",
+      "checksum": "f6c80b50cf380d08d574cc4c9f836c8053febada46ceb458a74fb8b3fc4575ad"
+    },
+    {
+      "path": "agent_harness/static/agents.js",
+      "before": null,
+      "after": "39adfc1ac332071f6f478840ec49b4950c73c66eb95ce32d486a5eaa45e914d8",
+      "part": "018.patch",
+      "checksum": "bfa637a0ca31164e440e295ca2da1ac238e43152296234f9d1442d1f84b804c7"
+    },
+    {
+      "path": "agent_harness/static/app.js",
+      "before": "4ee835c99372649f1a56dffcdc6dd3b885da10294d7a6a01311771ed3e6c8da9",
+      "after": "923e05a87dd19762e045f0c359f214cd7b53ab567613f110d9cd10334ab99b1b",
+      "part": "019.patch",
+      "checksum": "41a368098e559d3cfd0b68cf1621232a0e15552cb38f5e8ffcd4aa4e93856548"
+    },
+    {
+      "path": "agent_harness/static/index.html",
+      "before": "b27bbeec070c0219f2f8e62e6a6458bee5a288dafc63eb414b2b8506c484224c",
+      "after": "12a64117b79a9fd8c88e4b22d6dccf4372429999b36146c8deaa5bb1d8d20550",
+      "part": "020.patch",
+      "checksum": "5e704cc95cac74619f98a8aad10b8877cb57d6d199df917d060291ebe7cb8dad"
+    },
+    {
+      "path": "agent_harness/static/ui.js",
+      "before": "63194fd9f75f3e4790f0c328c266d71d28fb57e71bdbaa8087e06f584489a171",
+      "after": "60458e54ce268f368837aea5ada1094db3e3314c934772cd0dfca7b14cf8ef42",
+      "part": "021.patch",
+      "checksum": "12388403ca07d9045b3963255f60b1ae61feb86ac3e07be1fb94ffb520ebf62a"
+    },
+    {
+      "path": "agent_harness/static/workspace.js",
+      "before": "f8dc4647319f509de0be4da64351b3873d6f9c6ff0c2ba442497ea2676c0a916",
+      "after": "c7186bdadbcc832a84ebab77897be7ffc83e8783bca06814a1148c8cc20c8c25",
+      "part": "022.patch",
+      "checksum": "75bc0dc2d19bec6f9b1ee44c3c655b94cc536e199922a3739b57a32f29211625"
+    },
+    {
+      "path": "agent_harness/store.py",
+      "before": "be3648f2843f4299186cec66c648f4319274a36789c8585eb9a9d1b1fbb56c22",
+      "after": "7af7515c184a91955c3b5409e3272c15d33f9373f2aaa7585f65648f80dc186e",
+      "part": "023.patch",
+      "checksum": "213aba59906e34aee6f8988b5c475526298e5d235b9408665197f8f4d8d02c94"
+    },
+    {
+      "path": "agent_harness/tests/test_agent_profiles.py",
+      "before": null,
+      "after": "d6b46b47b8a633beb1742cdd86a8a05bdcf1377064acbb536794db155d374066",
+      "part": "024.patch",
+      "checksum": "b28c23f7de78090e9260767d93851d3ab70e63f9d2fb681bb29175ff9a63c81e"
+    },
+    {
+      "path": "docs/agent-profiles.md",
+      "before": null,
+      "after": "c6bcaa2fd30b4a69f2bc4ada894b23aab81b9eea2ad59e35198f74ace94c8815",
+      "part": "025.patch",
+      "checksum": "8a8708e4c298c1ed4b819e7d14fa90cd58e886148fd9af89a5e6a2034f6b476b"
+    },
+    {
+      "path": "pyproject.toml",
+      "before": "00a272edce23cdd22e36a259da560305817de0075f20a81b88be59185969dd40",
+      "after": "6552def8f732c0da0ee03adaa2920f2a77f9afa468a493259551a2cac29a6b97",
+      "part": "026.patch",
+      "checksum": "d75ea36ae75aa60eea94583d815ba1046add62181e1470474ae61aad52911378"
+    },
+    {
+      "path": "scripts/check_environment.py",
+      "before": "6328af00b9219af0030a4f73e31e50471a9e4ee5f683e86fc519f910fbb02763",
+      "after": "8285fe49cff241cc316bb2d794ad3610713a55480c59ef06ab944a9a6fa10ac6",
+      "part": "027.patch",
+      "checksum": "16a44fdab29c0d3699a3928cbdb84c44d51c66da11727c839ffe97500e795055"
+    },
+    {
+      "path": "scripts/workbench-smoke.cjs",
+      "before": "88d77459c22b202127b7031548dbfb69a444e5629543477311e23c79358d0f63",
+      "after": "fb9adbf90995e7dde2e9428116bba0d0400f7b4937630043ca1a9516439d3958",
+      "part": "028.patch",
+      "checksum": "70590ecd6e8acefb5f1e43aea41c4b1f68a8a14df8511bb16e499cf7720ba847"
+    },
+    {
+      "path": "uv.lock",
+      "before": "21be079940bc2995f6773aebb293f381771a11454f864b6ae04297a678cf8987",
+      "after": "220925f0738bb26f9d1bfc4774e017a601d805d8a29d0185457416919b765f17",
+      "part": "029.patch",
+      "checksum": "349b8e87cc8810219cca20d3724b3bc9bf35eda24ff87b3a090ccdb341c1500a"
+    },
+    {
+      "path": "web/package-lock.json",
+      "before": "2765aeb3a47b6e6b9aa57c237beefefbb802363416eaade75fb75b1645b6de6d",
+      "after": "9afac293af53e11e05bf0aa64eec8918fa83cfe97b6dafba068e2ddaa2fd3c67",
+      "part": "030.patch",
+      "checksum": "afefa21ff28b0c7d6d074d07354f35ac583f9e6009cc32c78d7ad774fe32ab25"
+    },
+    {
+      "path": "web/package.json",
+      "before": "6dc3d7ec009399577cc9bfdebc1eb6b2e52b9058171207c382f90a9cea05acf9",
+      "after": "5096479ff3fd59053debdbf3d2412f97de50bad4461b473ffa016e264a9f43e8",
+      "part": "031.patch",
+      "checksum": "8edaa44dd78530d3df25a5a982ce5b1a9471f2a9dc626098a0ed98285d02b1a0"
+    }
+  ]
+}

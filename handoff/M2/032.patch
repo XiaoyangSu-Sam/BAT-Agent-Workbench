@@ -1,0 +1,17 @@
+--- a/web/package-lock.json
++++ b/web/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "bat-agent-editor",
+-  "version": "0.8.0-alpha.1",
++  "version": "0.8.0",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "bat-agent-editor",
+-      "version": "0.8.0-alpha.1",
++      "version": "0.8.0",
+       "dependencies": {
+         "@codemirror/lang-css": "^6.0.0",
+         "@codemirror/lang-html": "^6.0.0",

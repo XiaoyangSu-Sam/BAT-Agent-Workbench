@@ -1,0 +1,8 @@
+--- /dev/null
++++ b/scripts/evaluation/cases/multifile-regressions/stock-reservation/starter/orders.py
+@@ -0,0 +1,5 @@
++def requested(lines):
++    quantities = {}
++    for sku, count in lines:
++        quantities[sku.upper()] = count
++    return quantities

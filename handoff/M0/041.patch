@@ -1,0 +1,5 @@
+--- /dev/null
++++ b/scripts/evaluation/cases/multifile-regressions/receipt-export/starter/amounts.py
+@@ -0,0 +1,2 @@
++def amount_text(value):
++    return f"{float(value):.2f}"
