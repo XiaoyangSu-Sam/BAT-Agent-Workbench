@@ -190,6 +190,9 @@ async function changeApprovalMode() {
   const result = await api("/sessions/" + id + "/approval-mode", {approval_mode: mode});
   const current = sessionRecords.find(s => s.id === id);
   if (current) Object.assign(current, result);
+  if (openedSession?.id === id) Object.assign(openedSession, result);
+  // Invalidate history queries that captured the old policy before this save.
+  await listSessions();
  } catch (e) {
   error(e.message);
  } finally {
