@@ -1,9 +1,9 @@
-# BAT Agent Lab v0.10.1
+# BAT Agent Lab v0.11.0
 
-[Download the v0.10.1 migration ZIP](https://github.com/XiaoyangSu-Sam/BAT-Agent-Workbench/raw/refs/heads/portable-v0.10.1/handoff/BAT-Agent-migration-v0.10.1.zip)
+[Download BAT-Agent-migration-v0.11.0.zip from the GitHub release](https://github.com/XiaoyangSu-Sam/BAT-Agent-Workbench/releases/download/v0.11.0/BAT-Agent-migration-v0.11.0.zip)
 
-This cumulative update includes chat projects, document reading and request checklists from v0.10.0 along with local agent discovery and editing. BAT reads `.github/agent.md` and `.claude/agent.md` in the selected workspace.
+This cumulative archive includes workspace file changes, GitHub and Atlassian MCP support, local agent commands, YAML role import and reusable Skill bindings. A v0.10.1 destination applies M7. The package also includes the stages for supported earlier versions.
 
-Place the downloaded ZIP in the receiving checkout's root. Open that checkout in VS Code and paste the [English Copilot instructions](COPILOT.txt). The receiving machine can complete the migration offline with its existing Python. Apply M6 to v0.10.0 or M5 followed by M6 to v0.9.0. After merging the required files into the destination repository, verify a fresh checkout with the transfer materials unavailable.
+Place the ZIP at the destination repository root. Open that repository in VS Code and give Copilot the [English offline migration prompt](COPILOT.txt). BAT runs from the destination commit after the source, ZIP and staging folders are unavailable.
 
-The archive's SHA256 is `2aef8973203804d2142856fa03cd616088ad595ffe18f65b1adba814eb3bba0f`. [Checksum](BAT-Agent-migration-v0.10.1.zip.sha256) · [Migration procedure](../docs/updates/v0.10.1.md)
+SHA-256 is `328570a04bf17e79c059c98b9210499a72c8994c75bc094c3348cc6c85e64d73`. [Checksum](BAT-Agent-migration-v0.11.0.zip.sha256) · [Migration guide](../docs/updates/v0.11.0.md)
