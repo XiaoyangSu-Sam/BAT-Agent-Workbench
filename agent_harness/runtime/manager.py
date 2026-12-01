@@ -10,6 +10,7 @@ from .. import chat_commands
 from ..agent_profiles import AgentProfiles
 from ..errors import HarnessError, clean
 from ..goals import GoalRun, Goals, STOP_ERRORS
+from ..request_knowledge import RequestKnowledge
 from ..hub_routes import HubSessions
 from ..skill_import_routes import SkillImports, run_worker
 from ..teams import Teams
@@ -43,6 +44,7 @@ class RunManager:
         self.hubs = HubSessions(settings, store)
         self.imports = SkillImports(settings, skills)
         self.profiles = AgentProfiles(settings, skills)
+        self.request_knowledge = RequestKnowledge(settings, store)
         self.teams = Teams(self)
         # Workspace changes require global idle, so one lock covers the selected local folder and its attached kernels.
         self.workspace_lock = asyncio.Lock()
@@ -55,13 +57,15 @@ class RunManager:
         return (self.hubs.changing or self.imports.ui_busy or self.workspace_lock.locked()
                 or any(not t.done() for t in self.tasks.values()))
 
-    def create_session(self, title="New task", approval_mode=None, role_id="general"):
+    def create_session(self, title="New task", approval_mode=None, role_id="general", project_id=None):
         profile = self.profiles.get(role_id)
-        workspace = None if profile["builtin"] else str(self.settings.workspace)
-        return self.store.create_session(title, approval_mode, profile["id"], workspace)
+        workspace = str(self.settings.workspace)
+        scoped = not profile["builtin"] or profile["id"] in {"request-writer", "request-auditor"}
+        return self.store.create_session(title, approval_mode, profile["id"], workspace if scoped else None,
+                                         project_id=project_id, workspace=workspace)
 
-    def sessions(self):
-        return self.store.sessions(str(self.settings.workspace))
+    def sessions(self, project_id=None, query=""):
+        return self.store.sessions(str(self.settings.workspace), project_id, query)
 
     def chat_profile(self, session_id=None, role_id="general"):
         if session_id:
@@ -69,6 +73,8 @@ class RunManager:
         return self.profiles.get(role_id)
 
     def _check_session(self, session):
+        if session["project_id"] and session["project_workspace"] != str(self.settings.workspace):
+            raise HarnessError("project_workspace", "Open the workspace that owns this chat project.")
         if session["role_workspace"] and Path(session["role_workspace"]) != self.settings.workspace:
             raise HarnessError("role_workspace", "Open the project that owns this agent and conversation.", "agents")
         if session["team_id"]:
@@ -213,7 +219,8 @@ class RunManager:
             coordinates = profile["id"] in ("general", "product-manager")
             team_tools = TeamTools(self, session, key) if session["team_id"] or coordinates else None
             tools = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
-                                 profiles=self.profiles, profile=profile, team_tools=team_tools, operation_lock=self.workspace_lock)
+                                 profiles=self.profiles, profile=profile, team_tools=team_tools, operation_lock=self.workspace_lock,
+                                 request_knowledge=self.request_knowledge)
             async def run_round(*, claim_step=budget.claim, **options):
                 await run_turn(key, session_id, messages, config, tools, self.skills,
                                execution, self.store, emit, approve, self.model_factory,

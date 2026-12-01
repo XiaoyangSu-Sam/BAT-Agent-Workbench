@@ -18,11 +18,12 @@ Add a preference such as “End the plan with the decisions the project owner st
 | To change | Prompt file in either directory |
 | --- | --- |
 | Shared behavior, language, evidence and handling of instructions | `shared.md` |
-| A built-in role's purpose, deliverables and handoff | `general.md`, `agent-builder.md`, `product-manager.md`, `planner.md`, `coding.md`, `reviewer.md`, `challenger.md` |
+| A built-in role's purpose, deliverables and handoff | `general.md`, `agent-builder.md`, `product-manager.md`, `planner.md`, `coding.md`, `reviewer.md`, `challenger.md`, `request-writer.md`, `request-auditor.md` |
 | The read-only work requested for one turn | `mode-plan.md`, `mode-review.md` |
 | File changes, local execution and remote kernel availability | `workspace-edits.md`, `local-execution.md`, `hub-connected.md`, `hub-disconnected.md` |
 | Search, Skill discovery and Skill authoring | `web-search.md`, `skill-discovery.md`, `skill-authoring.md` |
 | Registering agents and assigning work | `agent-definitions.md`, `team-delegation.md` |
+| Learning source documents and saving a request draft | `request-drafting.md` |
 | Pursuing a persistent engineering objective and auditing completion | `goal.md` |
 | Summarizing earlier records and interpreting the handoff | `context-handoff.md`, `compacted-history.md` |
 | A turn with no tools, and the JSON response format | `text-only.md`, `json-protocol.md`, `json-tools.md` |

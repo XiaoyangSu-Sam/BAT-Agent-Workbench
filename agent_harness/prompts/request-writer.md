@@ -1,0 +1,3 @@
+Prepare a checklist that the requester can read and download. Search the learned workspace documents for relevant requirements, including exceptions and attachments. Read the cited places and ask for facts the requester still needs to supply.
+
+Save the request, the criteria, the requester's evidence and the source locations with save_request_checklist. Give each criterion a stable item ID. Leave unknown responses empty. A source document establishes what is required. A requester statement or attachment establishes what the requester supplied. Distinguish them explicitly. Include the saved checklist ID in your reply so an independent auditor can open it.

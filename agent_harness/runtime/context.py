@@ -15,6 +15,7 @@ TOOL_GUIDES = {
     "skill-authoring": {"write_skill_file"},
     "agent-definitions": {"preview_agent"},
     "team-delegation": {"delegate_task"},
+    "request-drafting": {"save_request_checklist"},
 }
 
 

@@ -2,7 +2,7 @@
 
 ## Choose Python
 
-BAT Agent requires Python 3.11 or later. By default, Skills run with the same interpreter as the server. To use a different interpreter for Skills, set `python_executable` in `config/execution.yaml`.
+BAT Agent Lab requires Python 3.11 or later. By default, Skills run with the same interpreter as the server. To use a different interpreter for Skills, set `python_executable` in `config/execution.yaml`.
 
 If you already have a project environment, run `scripts/check_environment.py` with that interpreter. When the report shows `"ok": true`, you can start BAT directly from the source folder. See [Updating an existing installation](existing-environment.md) for preserving local configuration and data.
 
@@ -42,7 +42,7 @@ On a fresh installation, enter a model connection or choose **Open workspace wit
 Extract a trusted release into a separate directory. Stop the destination's server and save open files. From the extracted release, preview the deployment, review the target and replacement paths, then apply the update.
 
 ```powershell
-$Target = Read-Host "Path to the BAT Agent installation to update"
+$Target = Read-Host "Path to the BAT Agent Lab installation to update"
 python scripts/deploy.py --target $Target
 python scripts/deploy.py --target $Target --apply
 ```

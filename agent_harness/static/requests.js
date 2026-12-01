@@ -1,0 +1,124 @@
+"use strict";
+
+const requestWorkbench = (() => {
+  const supported = /\.(docx|pdf|csv|xlsx|md|txt)$/i;
+  let previewPath = "", nextStart = null, previewGeneration = 0, openGeneration = 0;
+  let panelWorkspace = "";
+  function scopedPath(route, params = {}) {
+    return route + "?" + new URLSearchParams({...params, workspace: panelWorkspace});
+  }
+  function status(message) { $("requestStatus").textContent = message; }
+  function onClick(button, action) {
+    button.onclick = async () => {
+      button.disabled = true;
+      try { await action(); } catch (err) { status(err.message); } finally { button.disabled = false; }
+    };
+  }
+  function button(label, action) {
+    const node = el("button", label, "secondary");
+    node.type = "button";
+    onClick(node, action);
+    return node;
+  }
+  function row(name) {
+    const item = el("li");
+    item.append(el("span", name, "request-item-name"));
+    return item;
+  }
+  async function refresh() {
+    const generation = ++openGeneration;
+    const [catalog, saved] = await Promise.all([api(scopedPath("/knowledge/documents")), api(scopedPath("/request-checklists"))]);
+    if (generation !== openGeneration || !$("requestDialog").open) return;
+    const sources = $("requestSources"), list = $("requestList");
+    sources.replaceChildren(); list.replaceChildren();
+    for (const doc of catalog.documents) {
+      const item = row(doc.path + " · " + doc.status);
+      if (doc.warnings?.length) item.firstChild.append(el("small", doc.warnings.join(" ")));
+      item.append(button("Read", () => preview(doc.path)));
+      if (doc.status !== "current") item.append(button("Refresh", () => learn(doc.path)));
+      sources.append(item);
+    }
+    if (!catalog.documents.length) sources.append(row("No documents learned in this workspace."));
+    for (const entry of saved.checklists) {
+      const state = entry.audit_status || "unaudited";
+      const item = row(entry.title + " · " + state.replaceAll("_", " "));
+      item.append(button("Audit", () => startChat("request-auditor", "/audit-request " + entry.id)),
+        button("Download", () => download(entry.id)));
+      list.append(item);
+    }
+    if (!saved.checklists.length) list.append(row("No saved requests in this workspace."));
+  }
+  async function preview(path, start = 1) {
+    if (!path) { status("Choose a workspace file first."); return; }
+    const generation = ++previewGeneration;
+    previewPath = path; nextStart = null;
+    $("requestSourcePath").value = path;
+    $("requestMore").hidden = true;
+    $("requestPreviewPanel").hidden = true;
+    status("Reading document…");
+    const result = await api(scopedPath("/knowledge/preview", {path, start, limit: 15}));
+    if (generation !== previewGeneration || !$("requestDialog").open) return;
+    $("requestPreviewTitle").textContent = result.path;
+    const host = $("requestPreviewText"); host.replaceChildren();
+    for (const item of result.items) host.append(el("strong", item.location), el("p", item.text));
+    if (!result.items.length) host.append(el("p", "No readable text at this location."));
+    nextStart = result.next_start;
+    $("requestMore").hidden = !nextStart;
+    $("requestPreviewPanel").hidden = false;
+    host.scrollTop = 0;
+    status((result.warnings || []).join(" "));
+  }
+  async function learn(path) {
+    if (!path) { status("Choose a workspace file first."); return; }
+    status("Learning document…");
+    const doc = await api(scopedPath("/knowledge/documents"), {path});
+    await refresh(); status(["Learned " + path, ...(doc.warnings || [])].join(" "));
+  }
+  async function download(id) {
+    const response = await fetch(scopedPath("/api/request-checklists/" + encodeURIComponent(id) + "/download"),
+      {headers: {"X-Harness-Token": token}});
+    if (!response.ok) throw new Error((await response.json()).error?.message || "Download failed.");
+    const url = URL.createObjectURL(await response.blob());
+    const link = el("a");
+    link.href = url; link.download = "request-" + id + ".html";
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  async function startChat(role, prompt) {
+    if (submitting || busy) { status("Wait for the current task to finish or stop it before opening a new chat."); return; }
+    if ($("prompt").value.trim() && !window.confirm("Replace the unsent draft with a request checklist prompt?")) return;
+    $("requestDialog").close();
+    await loadSession(null, role);
+    $("prompt").value = prompt;
+    $("prompt").focus();
+  }
+  async function open(path) {
+    const dialog = $("requestDialog");
+    panelWorkspace = config.workspace;
+    $("requestSources").replaceChildren(); $("requestList").replaceChildren();
+    status("");
+    ++previewGeneration; nextStart = null; previewPath = "";
+    $("requestSourcePath").value = path || "";
+    $("requestPreviewPanel").hidden = true;
+    $("requestFileOptions").replaceChildren(...filePaths.filter(name => supported.test(name)).map(name => {
+      const option = el("option"); option.value = name; return option;
+    }));
+    if (!dialog.open) dialog.showModal();
+    await refresh();
+    if (path) await preview(path);
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    onClick($("checklistsButton"), () => open());
+    $("requestClose").onclick = () => $("requestDialog").close();
+    onClick($("requestPreview"), () => preview($("requestSourcePath").value.trim()));
+    onClick($("requestMore"), () => preview(previewPath, nextStart));
+    onClick($("requestDraft"), () => startChat("request-writer", "/draft-request "));
+    $("requestSourceForm").onsubmit = async evt => {
+      evt.preventDefault();
+      const submit = evt.currentTarget.querySelector("button[type=submit]");
+      submit.disabled = true;
+      try { await learn($("requestSourcePath").value.trim()); } catch (err) { status(err.message); } finally { submit.disabled = false; }
+    };
+  });
+  return {openSource: path => open(path).catch(err => status(err.message))};
+})();

@@ -1,4 +1,4 @@
-# Use Copilot with BAT Agent
+# Use Copilot with BAT Agent Lab
 
 ## Update an existing checkout
 
@@ -6,7 +6,7 @@ Place the migration ZIP in the destination BAT root. Give Copilot the following 
 
 ```text
 Open this BAT checkout as the destination. Use the migration package at
-.\BAT-Agent-migration-v0.9.0.zip as your source. Extract it into a fresh
+.\BAT-Agent-migration-v0.10.0.zip as your source. Extract it into a fresh
 sibling directory, read START-HERE.md there, and verify its local index
 using the project's existing approved Python. Work entirely from the
 supplied package and the destination files.
@@ -21,6 +21,11 @@ Exercise General, a specialist, slash creation, one-turn read-only modes,
 and an existing chat. Include M4 for persistent goals and automatic context
 handoff. Test a local goal and the delivery workflow on a disposable target.
 Keep production deployment configuration under operator control.
+Apply M5 for chat projects, history actions, document readers and downloadable
+request checklists. If a history update was applied earlier, preview M5 and
+inspect any overlapping paths. Keep all reader resources and licenses in
+the destination repository. Test a draft and independent audit with a missing
+requirement, download the checklist, and reopen it offline.
 
 Merge this transfer rule into the destination repository's AGENTS.md.
 Commit the reviewed instructions and all required code, prompts, agent
@@ -34,7 +39,7 @@ Report the destination revision, applied stages, conflicts, results and
 remaining destination checks.
 ```
 
-The package includes the complete [local migration procedure](docs/updates/v0.9.0.md), change indexes, merge tools and rollback instructions.
+The package includes the complete [local migration procedure](docs/updates/v0.10.0.md), change indexes, merge tools and rollback instructions.
 
 ## First setup
 

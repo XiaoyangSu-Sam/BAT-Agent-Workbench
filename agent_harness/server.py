@@ -16,6 +16,7 @@ from .store import Store
 from .runtime.skills import SkillRegistry
 from .runtime.manager import RunManager
 from .agent_routes import register_agent_routes
+from .request_routes import register_request_routes
 from .team_routes import register_team_routes
 from .hub_routes import register_hub_routes
 from .skill_import_routes import register_skill_import_routes
@@ -42,6 +43,14 @@ class SessionInput(BaseModel):
     role_id: str = Field(default="general", min_length=1, max_length=128)
     title: str = "New task"
     approval_mode: ApprovalMode | None = None
+    project_id: str | None = None
+    workspace: str | None = None
+
+class ProjectInput(BaseModel):
+    name: str
+
+class ProjectMembership(BaseModel):
+    project_id: str | None
 
 class ApprovalModeInput(BaseModel):
     approval_mode: ApprovalMode
@@ -69,10 +78,11 @@ def create_app(root=None, model_factory=None):
         yield
         await manager.close()
 
-    app = FastAPI(title="BAT Agent", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="BAT Agent Lab", version=__version__, lifespan=lifespan)
     app.state.manager, app.state.store, app.state.settings = manager, store, settings
     app.state.token = token
     register_agent_routes(app, manager)
+    register_request_routes(app, manager)
     register_team_routes(app, manager)
     register_hub_routes(app, manager)
     register_skill_import_routes(app, manager)
@@ -109,6 +119,8 @@ def create_app(root=None, model_factory=None):
         status = 400
         if error.code in ("workspace_busy", "approval_expired", "file_conflict"):
             status = 409
+        elif error.code == "checklist_not_found":
+            status = 404
         elif error.code == "skill_preview_expired":
             status = 410
         return JSONResponse({"error":error.as_dict()}, status_code=status)
@@ -123,7 +135,7 @@ def create_app(root=None, model_factory=None):
 
     @app.get("/static/{name}")
     async def asset(name: str):
-        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","agents.js","teams.js","agents.css","slash.js","slash.css","goals.js","goals.css","markdown.bundle.js"):
+        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","agents.js","teams.js","agents.css","slash.js","slash.css","goals.js","goals.css","markdown.bundle.js","projects.js","requests.js","requests.css"):
             return JSONResponse({}, status_code=404)
         return FileResponse(static / name)
 
@@ -252,13 +264,27 @@ def create_app(root=None, model_factory=None):
         skills.refresh()
         return skills.list_skills()
 
+    @app.get("/api/projects")
+    async def projects():
+        return store.projects(str(settings.workspace))
+
+    @app.post("/api/projects")
+    async def new_project(value: ProjectInput):
+        return store.create_project(str(settings.workspace), value.name)
+
     @app.get("/api/sessions")
-    async def sessions():
-        return manager.sessions()
+    async def sessions(project_id: str | None = None, q: str = ""):
+        return manager.sessions(project_id, q)
 
     @app.post("/api/sessions")
     async def new_session(value: SessionInput):
-        return manager.create_session(value.title, value.approval_mode, value.role_id)
+        if value.workspace is not None and value.workspace != str(settings.workspace):
+            raise HarnessError("workspace_busy", "The active workspace changed. Reload this tab before starting a chat.")
+        return manager.create_session(value.title, value.approval_mode, value.role_id, value.project_id)
+
+    @app.post("/api/sessions/{session_id}/project")
+    async def move_session(session_id: str, value: ProjectMembership):
+        return store.move_session(session_id, str(settings.workspace), value.project_id)
 
     @app.get("/api/sessions/{session_id}")
     async def session(session_id: str):

@@ -72,7 +72,7 @@ def test_unknown_tools_deny_rules_and_explicit_model_binding(settings, skills):
     source = markdown(fields={"tools": ["Read", "Bash", "SomeFutureTool"],
                               "disallowedTools": ["Bash(git push *)"], "model": "third-party-model"})
     preview = profiles.save(source, model_id="demo")
-    assert preview["agent"]["tools"] == ["read_file"]
+    assert preview["agent"]["tools"] == ["read_document", "read_file"]
     assert any("SomeFutureTool" in warning for warning in preview["warnings"])
     assert profiles.get("trace-reader")["model_id"] == "demo"
     exported = profiles.export("trace-reader", "claude")["content"]
@@ -106,7 +106,7 @@ def test_codex_copilot_import_narrows_tools_and_rejects_unhandled_security(setti
     copilot = markdown("Review Notes", {"tools": ["read", "unavailable/tool"]})
     preview = profiles.preview(copilot, format="copilot", filename="team-notes.agent.md")
     assert preview["agent"]["id"] == "team-notes"
-    assert preview["agent"]["tools"] == ["read_file"]
+    assert preview["agent"]["tools"] == ["read_document", "read_file"]
 
 
 def test_scoped_skill_preload_discovery_resources_and_script_access(settings, skills):
@@ -173,7 +173,7 @@ def test_narrow_role_preloads_skill_and_denies_unadvertised_write_in_both_protoc
             self.sent = False
 
         async def complete(self, messages, schemas, emit, tools=True):
-            assert {s["function"]["name"] for s in schemas} == {"read_file"}
+            assert {s["function"]["name"] for s in schemas} == {"read_file", "read_document"}
             assert "Read, edit and verify." in messages[0]["content"]
             assert "Trace the flow" in messages[0]["content"]
             if self.sent:

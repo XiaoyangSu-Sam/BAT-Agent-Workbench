@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id), token=document.querySelector('meta[name
 let config,sessionId=null,runId=null,after=0,generation=0,approvalId,events=[],busy=false,selectedSkills=new Set();
 let skillsScope = "", skillsRequest = 0;
 let sessionRecords=[];
+let sessionListRequest=0, sessionListWorkspace="";
 let openedSession=null;
 let draftApprovalMode = null;
 let savingApprovalMode = false;
@@ -23,7 +24,7 @@ function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefine
 function error(message){$("error").textContent=message;$("error").classList.toggle("hidden",!message);}
 function addMessage(role,content,reasoning,elapsedMs){
  if(!content&&!reasoning&&!Number.isFinite(elapsedMs))return;const box=el("article",undefined,"message "+role);
- box.append(el("div",role==="user"?"●  You":"✧  BAT Agent","message-label"));const body=el("div",undefined,"message-body");
+ box.append(el("div",role==="user"?"●  You":"✧  BAT Agent Lab","message-label"));const body=el("div",undefined,"message-body");
  content=(content||"").split("\n\n[Workspace context]\n")[0];
  if(role==="user")body.textContent=content;
  else BATMarkdown.render(body,content);
@@ -113,22 +114,31 @@ async function showSkill(id) {
 }
 function renderSessions(){
  const host=$("sessions"),query=$("sessionFilter").value.trim().toLowerCase();host.replaceChildren();
- const matches=sessionRecords.filter(s=>s.title.toLowerCase().includes(query));
+ const project=chatProjects.filter();
+ const matches=sessionListWorkspace===config.workspace ? sessionRecords.filter(s=>
+  (project==="all"||(s.project_id||"")===project) && s.title.toLowerCase().includes(query)) : [];
  for(const s of matches){
   const row=el("div",undefined,"session-row");
   const button=el("button",undefined,"session-item"+(s.id===sessionId?" active":""));
   button.dataset.sessionId=s.id;button.title=s.title;
   button.setAttribute("aria-current",s.id===sessionId?"true":"false");
-  button.append(el("span",s.title,"session-title"),el("span",new Date((s.updated||s.created)*1000).toLocaleDateString(undefined,{month:"short",day:"numeric"}),"session-date"));
+  const date=new Date((s.updated||s.created)*1000).toLocaleDateString(undefined,{month:"short",day:"numeric"});
+  const group=project==="all" && chatProjects.name(s.project_id);
+  button.append(el("span",s.title,"session-title"),el("span",group ? group+" · "+date : date,"session-date"));
   button.onclick=()=>loadSession(s.id).catch(e=>error(e.message));
   const remove=el("button",s.team_id?"Clear":"Delete","session-remove");
   remove.title=(s.team_id?"Clear chat history":"Delete conversation")+' “'+s.title+'”';
   remove.setAttribute("aria-label",remove.title);
   remove.onclick=()=>deleteConversation(s,remove).catch(e=>error(e.message));
-  row.append(button,remove);host.append(row);
+  row.append(button,chatProjects.moveButton(s),remove);host.append(row);
  }
- if(!matches.length)host.append(el("p",query?"No matching conversations.":"Your conversations will appear here.","session-empty"));
- const current=sessionRecords.find(s=>s.id===sessionId)||openedSession;$("conversationTitle").textContent=current?.title||"New conversation";
+ if(!matches.length){
+  const empty=project==="all"?"Your conversations will appear here.":"No conversations in this group.";
+  host.append(el("p",query?"No matching conversations.":empty,"session-empty"));
+ }
+ const current=sessionRecords.find(s=>s.id===sessionId)||openedSession;
+ const draftGroup=chatProjects.name(chatProjects.draftProject());
+ $("conversationTitle").textContent=current?.title||(draftGroup ? "New conversation in "+draftGroup : "New conversation");
  agentWorkbench.showRole(current);
  renderApprovalMode();
 }
@@ -189,7 +199,26 @@ async function changeApprovalMode() {
   renderApprovalMode();
  }
 }
-async function listSessions(){sessionRecords=await api("/sessions");renderSessions();return sessionRecords;}
+async function listSessions(){
+ const mine=++sessionListRequest, workspace=config.workspace;
+ const [projects,recent]=await Promise.all([api("/projects"),api("/sessions")]);
+ if(mine!==sessionListRequest||workspace!==config.workspace)return sessionRecords;
+ const project=chatProjects.showProjects(projects), search=$("sessionFilter").value.trim();
+ const params=new URLSearchParams();
+ if(project!=="all")params.set("project_id",project);
+ if(search)params.set("q",search);
+ const matches=params.size?await api("/sessions?"+params):recent;
+ if(mine===sessionListRequest&&workspace===config.workspace){
+  const recentIds=new Set(recent.map(s=>s.id));
+  sessionRecords=recent.concat(matches.filter(s=>!recentIds.has(s.id)));
+  sessionListWorkspace=workspace;
+  renderSessions();
+ }
+ return matches;
+}
+function createDraftSession(title){
+ return api("/sessions",{title,approval_mode:draftApprovalMode,role_id:$("rolePicker").value||"general",project_id:chatProjects.draftProject(),workspace:config.workspace});
+}
 function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();requestedTools.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runStatus").textContent="Ready";contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
 function clearMessages(){for(const node of [...$("messages").children])if(node.id!=="welcome")node.remove();$("welcome").classList.remove("hidden");}
 async function loadSession(id, draftRoleId="general"){if(submitting)return;$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;openedSession=null;localStorage.setItem("bat.session",id||"");clearMessages();resetRun();setBusy(false);error("");

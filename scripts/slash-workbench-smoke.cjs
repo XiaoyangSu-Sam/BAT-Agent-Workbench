@@ -292,6 +292,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     const box = await input.boundingBox();
     assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 391 && box.y + box.height <= 700);
     assert.deepEqual(errors, []);
+    await require("./request-checklist-smoke.cjs")(browser, "http://127.0.0.1:" + port, process.argv[4]);
     console.log("PASS: slash discovery, keyboard and mouse selection, examples, literal chat, role and workspace scoping, real HTTP turns, cancellation and approved Skill creation.");
   } finally {
     try {

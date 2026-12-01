@@ -1,6 +1,6 @@
 # Agent profiles
 
-Choose a role when opening a chat. General answers questions, translates and summarizes material, and can use tools or specialists for tasks that need them. Each chat retains its role. Open a new chat to select another role. The shared behavior and seven built-in role instructions can be edited as Markdown. [Customize role and system prompts](role-prompts.md)
+Choose a role when opening a chat. General answers questions, translates and summarizes material, and can use tools or specialists for tasks that need them. Each chat retains its role. Open a new chat to select another role. The shared behavior and nine built-in role instructions can be edited as Markdown. [Customize role and system prompts](role-prompts.md)
 
 To create an engineer with a repeatable debugging workflow, send `/create agent Create a Python software engineer named python-engineer. Give it workspace read, edit, write and approved execution tools. Bind systematic-debugging for bug investigations and inherit the current model.` The builder previews its Claude-format file and reports the saved path. Select that profile for a new chat or bind it to a team's Coding seat. An installed private Skill can be named in the same request.
 
@@ -13,6 +13,10 @@ To create an engineer with a repeatable debugging workflow, send `/create agent 
 | Coding | Changes workspace files and runs the checks permitted by the selected execution target. |
 | Reviewer | Reads the approved plan, actual changes and test evidence and records findings. |
 | Challenger | Traces edge cases and failure paths and challenges the evidence for release. |
+| Request Writer | Retrieves learned requirements and saves a cited draft checklist. |
+| Request Auditor | Reviews a saved draft from a different session, verifies its sources and records missing criteria. |
+
+Request Writer and Request Auditor stand-alone chats belong to their original workspace. Use the workbench's **Request checklists** dialog to open either role with the appropriate Skill. [Request workflow](request-checklists.md)
 
 ## Create a specialist
 

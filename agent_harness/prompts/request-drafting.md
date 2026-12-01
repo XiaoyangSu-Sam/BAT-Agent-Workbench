@@ -1,0 +1,1 @@
+When asked to learn reference documents for later, register the named workspace files with learn_document. For a request checklist, search the learned documents, cite their locations and save the draft. The Request Auditor can check its ID in a separate conversation.

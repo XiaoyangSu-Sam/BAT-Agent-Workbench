@@ -1,4 +1,4 @@
-# Bundled engineering Skills
+# Bundled Skills
 
 Start a workbench message with a Skill ID and the task, for example `/context-map Map the CSV export path.` The explicit form `/skill context-map Map the CSV export path.` selects the same Skill.
 
@@ -10,6 +10,10 @@ Start a workbench message with a Skill ID and the task, for example `/context-ma
 | `frontend-design` | `/frontend-design Design a CSV export status view for an operator who needs to find and retry failed jobs. Use the existing styles and local assets.` | A design plan based on the operator's task, followed by an implementation and a review of the result. The guidance covers layout, typography, responsive behavior, focus and interface copy. |
 
 All four Skills load from the BAT installation and work with the conversation's configured model. On a disconnected network, use a reachable local or internal endpoint. The examples use supplied text and BAT's workspace tools. Replaying a project test uses the project's existing runner when available. The design Skill can use screenshots when the environment supports them.
+
+## Document-backed requests
+
+BAT also ships two original Skills. `/draft-request` searches learned sources and saves a checklist with requirement citations and answers supplied by the requester. `/audit-request` is available to the Request Auditor. It checks a saved revision and can record requirements the writer omitted. [Try both Skills](request-checklists.md)
 
 ## Upstream versions and licenses
 

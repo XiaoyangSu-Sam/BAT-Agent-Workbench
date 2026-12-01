@@ -16,9 +16,10 @@ BASES = (
     ("M1", "7b0bab4c09b8fa2abab6f78f06a3f45cad16bcef", "ab67cddca41c1aa55e70fa3e28b36ec1a7ebcf74"),
     ("M2", "ab67cddca41c1aa55e70fa3e28b36ec1a7ebcf74", "v0.8.0"),
     ("M3", "v0.8.0", "v0.8.1"),
-    ("M4", "v0.8.1", None),
+    ("M4", "v0.8.1", "v0.9.0"),
+    ("M5", "v0.9.0", None),
 )
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 ARCHIVE_NAME = "BAT-Agent-migration-v" + VERSION + ".zip"
 INDEX = "LOCAL-PACKAGE.json"
 
@@ -85,7 +86,7 @@ def build(repo, revision, output):
             payload["reference/" + name] = raw
         current_sha, current = git_source(repo, BASES[0][1])
         stages = []
-        inventory = ["BAT Agent v" + VERSION + " local update", "A = added, M = modified, D = deleted"]
+        inventory = ["BAT Agent Lab v" + VERSION + " local update", "A = added, M = modified, D = deleted"]
         for name, base, end in BASES:
             target_sha, target = git_source(repo, end) if end else (commit, final)
             changes = {key: (current.get(key), target.get(key)) for key in current.keys() | target.keys()

@@ -6,6 +6,13 @@ from .errors import HarnessError
 
 ACTIVE = ("running", "awaiting_approval", "cancelling")
 
+VISIBLE_SESSIONS = """FROM sessions s
+    LEFT JOIN teams t ON t.id=s.team_id LEFT JOIN chat_projects p ON p.id=s.project_id
+    WHERE s.history_hidden=0 AND (:workspace IS NULL OR (
+        (s.team_id IS NULL OR t.workspace=:workspace)
+        AND (s.role_workspace IS NULL OR s.role_workspace=:workspace)
+        AND (s.project_id IS NULL OR p.workspace=:workspace)))"""
+
 class Store:
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -15,6 +22,9 @@ class Store:
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS sessions (
                     id TEXT PRIMARY KEY, title TEXT NOT NULL, created REAL NOT NULL, messages TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS chat_projects (
+                    id TEXT PRIMARY KEY, workspace TEXT NOT NULL, name TEXT NOT NULL COLLATE NOCASE,
+                    UNIQUE (workspace,name));
                 CREATE TABLE IF NOT EXISTS runs (
                     id TEXT PRIMARY KEY, session_id TEXT NOT NULL, model_id TEXT,
                     status TEXT NOT NULL, created REAL NOT NULL, error TEXT);
@@ -79,6 +89,8 @@ class Store:
                 db.execute("ALTER TABLE sessions ADD COLUMN profile_id TEXT")
             if "history_hidden" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN history_hidden INTEGER NOT NULL DEFAULT 0")
+            if "project_id" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN project_id TEXT REFERENCES chat_projects(id)")
             if "chat_cleared" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN chat_cleared INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_member_role ON sessions(team_id,role_id)")
@@ -90,22 +102,58 @@ class Store:
         db.row_factory = sqlite3.Row
         return db
 
-    def create_session(self, title="New task", approval_mode=None, role_id="general", role_workspace=None):
+    def projects(self, workspace):
+        with self.connect() as db:
+            return [dict(r) for r in db.execute(
+                "SELECT id,name FROM chat_projects WHERE workspace=? ORDER BY name", (workspace,))]
+
+    def create_project(self, workspace, name):
+        name = name.strip()
+        if not name or len(name) > 100:
+            raise HarnessError("invalid_project", "Give the project a name of 1–100 characters.")
         key = uuid.uuid4().hex
         with self.connect() as db:
-            db.execute("INSERT INTO sessions(id,title,created,messages,approval_mode,role_id,role_workspace) VALUES (?,?,?,?,?,?,?)",
-                       (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace))
+            if not db.execute("""INSERT INTO chat_projects (id,workspace,name) VALUES (?,?,?)
+                    ON CONFLICT (workspace,name) DO NOTHING""", (key, workspace, name)).rowcount:
+                raise HarnessError("invalid_project", "A project with this name already exists in this workspace.")
+        return {"id": key, "name": name}
+
+    @staticmethod
+    def _require_project(db, project_id, workspace):
+        if project_id is not None and not db.execute(
+                "SELECT 1 FROM chat_projects WHERE id=? AND workspace=?", (project_id, workspace)).fetchone():
+            raise HarnessError("unknown_project", "Choose a project in the current workspace.")
+
+    def create_session(self, title="New task", approval_mode=None, role_id="general", role_workspace=None, *,
+                       project_id=None, workspace=None):
+        key = uuid.uuid4().hex
+        with self.connect() as db:
+            self._require_project(db, project_id, workspace)
+            db.execute("""INSERT INTO sessions (id,title,created,messages,approval_mode,role_id,role_workspace,project_id)
+                VALUES (?,?,?,?,?,?,?,?)""", (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace, project_id))
         return self.session(key)
 
-    def sessions(self, workspace=None):
+    def sessions(self, workspace=None, project_id=None, query=""):
         with self.connect() as db:
-            return [dict(r) for r in db.execute("""SELECT s.id,s.title,s.created,s.allow_all_execution,s.approval_mode,
-                s.role_id,s.team_id,s.role_workspace,s.profile_id,
+            if project_id:
+                self._require_project(db, project_id, workspace)
+            db.create_function("lower_title", 1, str.lower, deterministic=True)
+            return [dict(r) for r in db.execute(f"""SELECT s.id,s.title,s.created,s.allow_all_execution,s.approval_mode,
+                s.role_id,s.team_id,s.role_workspace,s.profile_id,s.project_id,
                 COALESCE((SELECT MAX(r.created) FROM runs r WHERE r.session_id=s.id AND r.chat_cleared=0),s.created) AS updated
-                FROM sessions s LEFT JOIN teams t ON t.id=s.team_id
-                WHERE s.history_hidden=0 AND (:workspace IS NULL OR ((s.team_id IS NULL OR t.workspace=:workspace)
-                    AND (s.role_workspace IS NULL OR s.role_workspace=:workspace)))
-                ORDER BY updated DESC LIMIT 200""", {"workspace": workspace})]
+                {VISIBLE_SESSIONS} AND (:project_id IS NULL OR COALESCE(s.project_id,'')=:project_id)
+                AND (:query='' OR instr(lower_title(s.title),:query)>0)
+                ORDER BY updated DESC LIMIT 200""", {"workspace": workspace, "project_id": project_id, "query": query.lower()})]
+
+    def move_session(self, key, workspace, project_id):
+        with self.connect() as db:
+            self._require_project(db, project_id, workspace)
+            changed = db.execute(f"""UPDATE sessions SET project_id=:project_id
+                WHERE id IN (SELECT s.id {VISIBLE_SESSIONS} AND s.id=:id)""",
+                {"id": key, "workspace": workspace, "project_id": project_id})
+            if not changed.rowcount:
+                raise KeyError(key)
+        return {"id": key, "project_id": project_id}
 
     def delete_session(self, key):
         with self.connect() as db:
@@ -177,7 +225,8 @@ class Store:
 
     def session(self, key):
         with self.connect() as db:
-            row = db.execute("SELECT * FROM sessions WHERE id=?", (key,)).fetchone()
+            row = db.execute("""SELECT s.*,p.workspace AS project_workspace FROM sessions s
+                LEFT JOIN chat_projects p ON p.id=s.project_id WHERE s.id=?""", (key,)).fetchone()
         if not row:
             raise KeyError(key)
         result = dict(row)
@@ -186,7 +235,9 @@ class Store:
 
     def session_scope(self, key):
         with self.connect() as db:
-            row = db.execute("SELECT id,role_id,role_workspace,team_id,profile_id FROM sessions WHERE id=?", (key,)).fetchone()
+            row = db.execute("""SELECT s.id,s.role_id,s.role_workspace,s.team_id,s.profile_id,s.project_id,
+                p.workspace AS project_workspace FROM sessions s LEFT JOIN chat_projects p ON p.id=s.project_id
+                WHERE s.id=?""", (key,)).fetchone()
         if row is None:
             raise KeyError(key)
         return dict(row)

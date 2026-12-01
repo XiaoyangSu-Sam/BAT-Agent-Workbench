@@ -158,9 +158,10 @@ const hub = (() => {
     message("Discovering kernels…");
     if (!sessionId) {
       const title = $("prompt").value.trim().slice(0, 60) || "JupyterHub conversation";
-      const created = await api("/sessions", { title, approval_mode: draftApprovalMode });
+      const created = await createDraftSession(title);
       if (!current()) return;
       sessionId = created.id;
+      openedSession = created;
       draftApprovalMode = null;
       localStorage.setItem("bat.session", sessionId);
       sessionRecords.unshift(created);

@@ -4,16 +4,16 @@ This contract covers chat and native tool use for `nvidia/nemotron-3.5-super-vl-
 
 ## Request and response
 
-| Part | BAT Agent behavior |
+| Part | BAT Agent Lab behavior |
 | --- | --- |
 | Endpoint | Sends a JSON POST to `/v1/chat/completions`. Use Exact request URL for an existing custom route. Confirm the served model ID with the deployment operator or `/v1/models`. |
 | Authentication | Adds Bearer authentication when the connection has a key. NVIDIA's hosted endpoint requires a key. A private gateway can allow requests with no key. |
 | Conversation | Sends the exact model ID and ordered `messages`, with text in `content`. Sets `stream: false` and requests JSON. |
 | Text reply | Reads the first `choices[].message.content` as the final answer. Reads `reasoning_content` or `reasoning` separately and uses available `usage` counts. |
-| Tool reply | Sends function definitions in `tools` with automatic choice. A structured tool request can have null content. Each call needs a unique ID and JSON-object arguments serialized as a string. BAT Agent validates calls before dispatch and applies the current approval policy. |
+| Tool reply | Sends function definitions in `tools` with automatic choice. A structured tool request can have null content. Each call needs a unique ID and JSON-object arguments serialized as a string. BAT Agent Lab validates calls before dispatch and applies the current approval policy. |
 | Tool continuation | Returns the assistant call and a `role: tool` message with its matching `tool_call_id`. The named Nemotron model also receives its latest user turn's tool reasoning in `reasoning_content`, as supported by NVIDIA's template. |
 
-The template retains tool reasoning within the latest user turn. BAT Agent omits that reasoning from earlier turns and keeps it out of normal answer text. A gateway that rejects this field can set `preserve_tool_reasoning: false` for that connection. For a deployment that serves this model under a different alias, `preserve_tool_reasoning: true` enables the same behavior after you confirm support. It applies only in native tool mode.
+The template retains tool reasoning within the latest user turn. BAT Agent Lab omits that reasoning from earlier turns and keeps it out of normal answer text. A gateway that rejects this field can set `preserve_tool_reasoning: false` for that connection. For a deployment that serves this model under a different alias, `preserve_tool_reasoning: true` enables the same behavior after you confirm support. It applies only in native tool mode.
 
 The deployment must parse model output into structured tool calls. NVIDIA's model-specific NIM recipe uses `nemotron_v3` for reasoning and `qwen3_coder` for tools. If text chat succeeds and the diagnostic observes no structured calls, ask the service operator to verify its parser and tool choice settings. The diagnostic sends a result value known only after the synthetic tool response, so merely repeating the original prompt cannot pass.
 

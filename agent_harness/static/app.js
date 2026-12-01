@@ -3,7 +3,7 @@ let boardInitialized=false,submitting=false;
 async function enterWorkbench(){
  $("workbench").classList.remove("hidden");showConfig();await refreshFiles();await loadSkills();await agentWorkbench.refresh();
  if(!boardInitialized){boardInitialized=true;const sessions=await listSessions(),saved=localStorage.getItem("bat.session");
- if(sessions.some(s=>s.id===saved))await loadSession(saved);else if(sessions.length)await loadSession(sessions[0].id);
+ if(sessionRecords.some(s=>s.id===saved))await loadSession(saved);else if(sessions.length)await loadSession(sessions[0].id);
  }
  editor.readOnly(busy);
  checkSelectedModel();
@@ -13,7 +13,7 @@ async function send(event){
  const goalAction=goalUI.control(prompt);
  if(goalAction){await goalUI.command(goalAction,true);return;}
  if(busy||submitting||savingApprovalMode)return;
- const roleId=$("rolePicker").value||"general", modelId=agentWorkbench.current()?.model_id||$("model").value;
+ const modelId=agentWorkbench.current()?.model_id||$("model").value;
  if(!modelId){showConnection(false);return;}
  const readOnly=textOnlyModel(modelId)||/^\/(?:plan|review)(?:\s|$)/i.test(prompt);
  if(hasDirty()&&!readOnly){error("Save your open files so the agent can work with your latest changes.");return;}
@@ -22,7 +22,7 @@ async function send(event){
  if(currentSkills&&selectedSkills.size)context.push("Selected Skills: "+[...selectedSkills].join(", "));
  const full=prompt+(context.length&&!/^\/goal(?:\s|$)/i.test(prompt)?"\n\n[Workspace context]\n"+context.join("\n"):"");
  error("");submitting=true;setBusy(true);communication("sending","Submitting your message…");
- try{if(!sessionId){const created=await api("/sessions",{title:prompt.slice(0,60),approval_mode:draftApprovalMode,role_id:roleId});sessionId=created.id;draftApprovalMode=null;localStorage.setItem("bat.session",sessionId);loadSkills(currentSkills).catch(e=>error(e.message));}
+ try{if(!sessionId){const created=await createDraftSession(prompt.slice(0,60));sessionId=created.id;openedSession=created;draftApprovalMode=null;localStorage.setItem("bat.session",sessionId);loadSkills(currentSkills).catch(e=>error(e.message));}
  const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:modelId});
  if("goal" in data)goalUI.render(data.goal);
  addMessage("user",prompt);$("prompt").value="";resetRun();runId=data.run_id;const mine=++generation;await listSessions();await poll(mine);
@@ -44,7 +44,7 @@ function initAppEvents(){
   const closed = $("contextDetails").classList.toggle("hidden");
   $("contextGauge").setAttribute("aria-expanded", String(!closed));
  };
- slashCommands.init();goalUI.init();
+ slashCommands.init();goalUI.init();chatProjects.init();
  $("rolePicker").addEventListener("change",()=>loadSkills().catch(e=>error(e.message)));
  $("composer").onsubmit=send;$("prompt").onkeydown=e=>{if(!e.isComposing&&e.keyCode!==229&&(e.ctrlKey||e.metaKey)&&e.key==="Enter")send(e);};
  $("newSession").onclick=()=>loadSession(null).catch(e=>error(e.message));

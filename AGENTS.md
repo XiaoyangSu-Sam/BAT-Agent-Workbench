@@ -1,6 +1,6 @@
-# Working on BAT Agent
+# Working on BAT Agent Lab
 
-Use this guide when changing the BAT Agent repository. Start with the user's requested outcome and the applicable instructions in the destination checkout. The [README](README.md) covers everyday use.
+Use this guide when changing the BAT Agent Lab repository. Start with the user's requested outcome and the applicable instructions in the destination checkout. The [README](README.md) covers everyday use.
 
 ## Find the implementation
 
@@ -13,6 +13,7 @@ Use this guide when changing the BAT Agent repository. Start with the user's req
 | Conversational context, role instructions or slash commands | `agent_harness/prompts/`, `runtime/context.py` inside `agent_harness/`, `agent_harness/chat_commands.py`, and [the context audit](docs/context-audit.md). |
 | Delegation, approvals, review and release evidence | `agent_harness/teams.py`, `team_tools.py`, `team_revision.py` and [agent teams](docs/agent-teams.md). |
 | Persistent delivery goals and context handoff | [Goals](docs/goals.md), [release configuration and receipts](docs/goal-delivery.md), and [context compaction](docs/context-compaction.md). |
+| Document extraction, learned sources and request audits | `agent_harness/runtime/documents.py`, `agent_harness/request_knowledge.py`, `request_tools.py` and `request_routes.py` in that package. [Document and checklist contract](docs/request-checklists.md). |
 | Coding evaluation | `scripts/evaluation/offline_eval.py` and [offline evaluation](docs/offline-evaluation.md). |
 | Source updates and releases | [Existing environment](docs/existing-environment.md), [development and release workflow](docs/development.md), [Copilot setup](COPILOT_SETUP.md). |
 

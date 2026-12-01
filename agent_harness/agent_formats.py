@@ -10,7 +10,7 @@ from .errors import HarnessError
 
 
 CLAUDE_TOOLS = {
-    "Read": ("read_file",), "Glob": ("list_files",), "Grep": ("search_files",),
+    "Read": ("read_file", "read_document"), "Glob": ("list_files",), "Grep": ("search_files",),
     "Edit": ("edit_file",), "Write": ("write_file",),
     "Bash": ("run_command", "run_python_script", "run_notebook"),
     "Skill": ("list_skills", "read_skill", "read_skill_resource"), "WebSearch": ("web_search",),

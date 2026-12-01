@@ -1,12 +1,14 @@
 import inspect
 from jsonschema import Draft202012Validator
 from .files import FileTools
+from .documents import read_document
 from .processes import ProcessTools
 from .web_search import MAX_QUERY_CHARS, configured_search_provider, web_search
 from ..agent_profiles import AgentProfiles
 from ..agent_tools import file_access, register_builder_tools
 from ..errors import HarnessError
 from ..hub_tools import HubTools
+from ..request_tools import register_request_tools
 from ..skill_import_routes import run_worker
 
 S = {"type": "string"}
@@ -16,7 +18,7 @@ def string(maximum=10000, minimum=0):
 
 class ToolRegistry:
     def __init__(self, settings, skills, *, hubs=None, session_id=None, imports=None,
-                 profile=None, profiles=None, team_tools=None, operation_lock=None):
+                 profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None):
         self.entries = {}
         self.profile, self.team_tools, self.operation_lock = profile, team_tools, operation_lock
         profiles = profiles or AgentProfiles(settings, skills)
@@ -35,6 +37,14 @@ class ToolRegistry:
         add("read_file", "Read a workspace file as UTF-8 text and return its SHA256.",
             {"path":path, "start_line":{"type":"integer","minimum":1},
              "end_line":{"type":"integer","minimum":1}}, ["path"], self.files.read_file)
+        def read_workspace_document(path, start=1, limit=30):
+            self.files.target(path, True)
+            return read_document(self.files.root, path, start=start, limit=limit)
+        add("read_document", "Read text and source locations from a workspace DOCX, PDF, CSV, XLSX, Markdown or text file. Follow next_start for more items.",
+            {"path": path, "start": {"type": "integer", "minimum": 1},
+             "limit": {"type": "integer", "minimum": 1, "maximum": 60}}, ["path"], read_workspace_document)
+        if request_knowledge is not None and profile is not None:
+            register_request_tools(add, request_knowledge, role_id=profile["id"], session_id=session_id, file_tools=self.files)
         add("search_files", "Search literal text in workspace files.",
             {"query":string(500,1),"path":path}, ["query"], self.files.search_files)
         if profile is not None:
@@ -123,7 +133,7 @@ class ToolRegistry:
     async def call(self, name, args):
         entry = self.validate(name, args)
         async def invoke():
-            if name in ("list_files", "read_file", "search_files", "read_diff"):
+            if name in ("list_files", "read_file", "read_document", "search_files", "read_diff"):
                 return await run_worker(lambda: entry["fn"](**args))
             result = entry["fn"](**args)
             return await result if inspect.isawaitable(result) else result

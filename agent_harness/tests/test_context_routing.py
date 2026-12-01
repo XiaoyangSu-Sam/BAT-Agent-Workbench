@@ -117,7 +117,7 @@ def test_delegation_uses_child_binding_and_keeps_parent_history_out_of_the_reque
         assert child["status"] == "completed" and child["model_id"] == "specialist"
         (host, body), = [request for request in requests if request[0] == "specialist.example.test"]
         assert body["model"] == "brief-model"
-        assert {s["function"]["name"] for s in body["tools"]} == {"read_file"}
+        assert {s["function"]["name"] for s in body["tools"]} == {"read_file", "read_document"}
         assignment = body["messages"][-1]["content"]
         assert "Summarize the blue brief." in assignment and "team_board" not in assignment
         assert not any("private note in the parent" in msg["content"] for msg in body["messages"])

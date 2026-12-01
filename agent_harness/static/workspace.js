@@ -19,7 +19,10 @@ function activate(name){activePath=name;const doc=documents.get(name);$("editorE
  if(doc){showEditor(true);editor.load(doc.content,name,busy);$("breadcrumbs").textContent=name.replaceAll("/","  ›  ");}else $("breadcrumbs").textContent=config.workspace;
  renderTabs();renderFileTree();updateContext();
 }
-async function openFile(name){if(!documents.has(name)){const data=await api("/workspace/file?path="+encodeURIComponent(name));const text=normalize(data.content);documents.set(name,{...data,base:text,content:text,dirty:false,conflict:false});}activate(name);}
+async function openFile(name){
+ if (/\.(docx?|pdf|xlsx?)$/i.test(name)) { await requestWorkbench.openSource(name); return; }
+ if(!documents.has(name)){const data=await api("/workspace/file?path="+encodeURIComponent(name));const text=normalize(data.content);documents.set(name,{...data,base:text,content:text,dirty:false,conflict:false});}activate(name);
+}
 function closeFile(name){const doc=documents.get(name);if(doc?.dirty&&!confirm("“"+name+"” has unsaved changes. Close and discard them?"))return;documents.delete(name);if(activePath===name)activate(documents.keys().next().value||null);else renderTabs();}
 async function saveActive(){
  const name=activePath,doc=documents.get(name);if(!doc||!doc.dirty||busy)return;error("");let content=doc.content;

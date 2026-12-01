@@ -1,8 +1,8 @@
-# BAT Agent
+# BAT Agent Lab
 
-v0.9.0
+v0.10.0
 
-BAT Agent is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
+BAT Agent Lab is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
 
 **Working on this repository as a coding agent?** Read [AGENTS.md](AGENTS.md) before making changes.
 
@@ -35,13 +35,19 @@ New chats start with **General**. Ask it to create a specialist, or open **Agent
 
 Type `/` in a chat to see commands for its active role. Use `/create skill` or `/create agent` followed by the outcome you want. `/plan` and `/review` give one turn read-only tools. Select a suggestion with Tab or Enter and send the text when ready. Installed and bundled Skills appear alongside these commands.
 
+## Organize chats and prepare requests
+
+Use **Create project** in the sidebar to group conversations. Move an existing chat into a project or open a new chat with that project selected. Each chat keeps its own history.
+
+Open **Request checklists** to preview and learn workspace documents (Word, PDF, CSV or Excel). Choose **Draft a request**, describe what you need, then open **Audit** for an independent check against the learned documents. **Download** saves a readable HTML checklist with the requirements, your answers, source locations and outstanding items. [Prepare a request](docs/request-checklists.md)
+
 ## Pursue a delivery goal
 
 Send `/goal` followed by the outcome and how to check it. BAT keeps working through development, verification, the project's deployment and a post-deployment health check. Use `/goal --local` to finish at local verification. Long chats can continue with a compact working context while the full transcript stays available. [Using goals](docs/goals.md) · [Configure delivery](docs/goal-delivery.md)
 
 ## Guides
 
-- [Apply the local migration ZIP with Copilot](docs/updates/v0.9.0.md)
+- [Apply the local migration ZIP with Copilot](docs/updates/v0.10.0.md)
 - [Understand General, role prompts and the context audit](docs/context-audit.md)
 - [Browse the bundled Skills, upstream sources and licenses](docs/bundled-skills.md)
 - [Customize the English role and shared prompts](docs/role-prompts.md)
@@ -58,4 +64,4 @@ Send `/goal` followed by the outcome and how to check it. BAT keeps working thro
 - [Update a customized installation with the v0.7.7 feature patch](docs/updates/v0.7.7.md)
 - [Security](SECURITY.md) and [changelog](CHANGELOG.md)
 
-BAT Agent is a single-user application. Scripts you approve run with your account's permissions.
+BAT Agent Lab is a single-user application. Scripts you approve run with your account's permissions.

@@ -1,4 +1,4 @@
-# Use BAT Agent to develop BAT Agent
+# Use BAT Agent Lab to develop BAT Agent Lab
 
 The running workbench can edit another checkout of its own source with its existing tools. The model proposes calls, the runtime applies the conversation's approval policy, and the tools return file contents, diffs and process results. A new Python process imports the edited code. This workflow works independently of Plan Mode or desktop control.
 

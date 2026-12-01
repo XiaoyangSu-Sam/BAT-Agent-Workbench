@@ -13,13 +13,17 @@ MODES = {
     "plan": "Plan the current request using read-only tools for this turn.",
     "review": "Review the current request and available evidence using read-only tools for this turn.",
 }
-READ_TOOLS = {"list_files", "read_file", "search_files", "read_diff", "list_skills", "read_skill",
+READ_TOOLS = {"list_files", "read_file", "read_document", "list_knowledge", "search_knowledge",
+              "list_request_checklists", "get_request_checklist", "search_files", "read_diff", "list_skills", "read_skill",
               "read_skill_resource", "team_board", "read_team_chat", "inspect_changes"}
 SIMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 RESERVED = {"create", "creat", "skill", "goal", *MODES, *CREATORS}
 
 
 def skill_available(skill_id, tool_names):
+    request_tool = {"draft-request": "save_request_checklist", "audit-request": "audit_request_checklist"}.get(skill_id.casefold())
+    if request_tool:
+        return request_tool in tool_names
     creator = CREATORS.get(skill_id.casefold())
     return creator is None or creator[1].issubset(tool_names)
 

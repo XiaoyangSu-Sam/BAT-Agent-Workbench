@@ -92,4 +92,4 @@ Store a real repository URL in the local workbench settings. Use Git's configure
 
 Place the complete folder directly under skills/, so its path is skills/<id>/SKILL.md. A ZIP wrapper such as skills/archive-name/<id>/SKILL.md will not register. Keep scripts/, references/ and notebooks/ alongside SKILL.md. Click Refresh Skills after copying. This registry is separate from VS Code/Copilot .github/skills/.
 
-Use config/execution.yaml to set python_executable to an interpreter with the Skill dependencies. The server interpreter is used when it is empty. Python Playwright is only needed for Skills that import it; it is not needed by the workbench. No npm/npx command is required by BAT Agent. Filesystem and network permissions still apply.
+Use config/execution.yaml to set python_executable to an interpreter with the Skill dependencies. The server interpreter is used when it is empty. Python Playwright is only needed for Skills that import it; it is not needed by the workbench. No npm/npx command is required by BAT Agent Lab. Filesystem and network permissions still apply.

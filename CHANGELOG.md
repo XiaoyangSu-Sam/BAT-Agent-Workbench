@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 — BAT Agent Lab, chat projects and request checklists
+
+- Group new and existing conversations into projects. Each chat has its own role, history and context. Delete a standalone chat or clear a team member's conversation from the sidebar.
+- Preview and read DOCX, PDF, CSV and XLSX with source locations. Learn selected workspace documents once and look up their requirements from later chats.
+- Draft a request with the Request Writer and review its saved revision in a separate Request Auditor chat. Download a standalone HTML checklist that includes source excerpts and outstanding requirements.
+- The cumulative offline migration adds M5 for installations on v0.9.0. [Apply or merge the local package](docs/updates/v0.10.0.md)
+
 ## 0.9.0 — persistent delivery goals and automatic context handoff
 
 - `/goal` pursues an engineering outcome across model rounds. It tracks actual verification, deployment and post-deployment checks for the same revision. `/goal --local` ends at verification. Goals support status, pause, resume and clear.

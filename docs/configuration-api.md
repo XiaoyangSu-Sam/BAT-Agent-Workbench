@@ -80,8 +80,17 @@ Errors use {error:{code,message,stage,retryable,...}}. Validation errors never e
 | GET /api/skills | Registered catalog and warnings |
 | GET /api/skills/{id} | Skill instructions and resource names |
 | POST /api/skills/refresh | Refresh catalog while idle |
-| GET/POST /api/sessions | List/create conversations; create accepts {title,approval_mode?} |
+| GET/POST /api/projects | List project IDs and names in the active filesystem workspace or create one with `{name}`. |
+| GET/POST /api/sessions | List visible conversations, optionally filtering by `project_id` (empty selects ungrouped) or searching titles with `q`. Create with `{title,role_id?,approval_mode?,project_id?,workspace?}`. |
+| POST /api/sessions/{id}/project | Move a conversation into the supplied `project_id`. Send `null` to move it back to Ungrouped. |
 | GET /api/sessions/{id} | Messages and runs |
+| DELETE /api/sessions/{id} | Delete an idle standalone conversation or clear the transcript of a team member. |
+| GET/POST /api/knowledge/documents | List learned workspace documents and their freshness, or learn/refresh a reference using `{path}`. |
+| GET /api/knowledge/preview | Read a supported workspace file by relative `path`; paginate with `start` and `limit`. |
+| GET /api/knowledge/search | Look up learned passages with optional `query`, `path` and `offset`. Results include source locations and hashes. |
+| GET /api/request-checklists | List saved requests, their revisions and effective audit status in this workspace. |
+| GET /api/request-checklists/{id} | Read a draft and its audit. Writers save drafts and auditors record findings through their role-scoped model tools. |
+| GET /api/request-checklists/{id}/download | Download a standalone HTML checklist containing the draft, evidence and current audit result. |
 | POST /api/sessions/{id}/approval-mode | Set {approval_mode} for an idle conversation and clear its Allow all grant |
 | POST /api/sessions/{id}/runs | Start a run with `{prompt,model_id}`. A regular prompt returns `run_id`. A `/goal` command returns `goal` and `run_id`, which can be null for a status or control action. |
 | GET /api/sessions/{id}/goal | Return `{goal}` with the persisted objective, scope, status, phase, next step, reason, round count and run identity. `goal` is null when the conversation has no goal. |
@@ -89,6 +98,8 @@ Errors use {error:{code,message,stage,retryable,...}}. Validation errors never e
 | POST /api/runs/{id}/approval | {approval_id,approved,allow_all_execution:false}; true is valid only with approval of a pending execution tool |
 | POST /api/sessions/{id}/execution-approval | {allow_all:false}; revokes the conversation override; cannot grant it |
 | POST /api/runs/{id}/cancel | Stop task and supervised process |
+
+The request library, preview and download routes accept an optional `workspace` query parameter containing the active absolute workspace reported by `/api/config`. The workbench sends this value so a second tab switching folders cannot direct a stale form into another workspace. A mismatch returns HTTP 409. Session creation accepts the same precondition in its JSON body.
 
 Model input includes id, endpoint, endpoint_mode (auto/exact), model, auth_mode (none/env/session/saved), api_key_env, session_api_key, tool_mode, temperature, timeout, connect_timeout, max_retries, max_tokens, trust_env, optional context_window and optional preserve_tool_reasoning. The saved auth mode reuses the configured credential for the same id.
 

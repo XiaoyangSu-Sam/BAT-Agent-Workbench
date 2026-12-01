@@ -1,14 +1,14 @@
-# Update an existing BAT Agent installation
+# Update an existing BAT Agent Lab installation
 
 To move from v0.7.7 to v0.8.0, use the [three fixed milestones and text transfer](updates/v0.8.0.md). For a customized installation on v0.7.6, use the [v0.7.7 feature patch and merge instructions](updates/v0.7.7.md). The earlier [JupyterHub update](updates/v0.7.6.md) applies to v0.7.5. The procedure below covers full source updates.
 
-For a supplied v0.9.0 migration ZIP, open the [local-package guide](updates/v0.9.0.md) and give Copilot the path to the archive in this checkout.
+For a supplied v0.10.0 migration ZIP, open the [local-package guide](updates/v0.10.0.md) and give Copilot the path to the archive in this checkout.
 
 A source clone or downloaded source tree can also supply files for the full-source update below. Merge the changes into the destination repository and commit them there. Run the final checks from a fresh checkout of that commit with the source tree, archive and staging directories unavailable.
 
 ## Before the update
 
-Stop BAT Agent and save your edits. Back up the installation and local data outside the repository. Include `config/*.yaml`, custom Skills, workspace files and the complete stopped `.harness/` directory. SQLite may keep recent writes in files alongside the database. Check the release guide for schema changes before starting the new version.
+Stop BAT Agent Lab and save your edits. Back up the installation and local data outside the repository. Include `config/*.yaml`, custom Skills, workspace files and the complete stopped `.harness/` directory. SQLite may keep recent writes in files alongside the database. Check the release guide for schema changes before starting the new version.
 
 ## Apply the source changes
 

@@ -1,4 +1,4 @@
-# BAT Agent user guide
+# BAT Agent Lab user guide
 
 ## Explore before connecting
 
@@ -10,13 +10,17 @@ Send `/goal` followed by the intended outcome to pursue verification, deployment
 
 ## Your workspace
 
-The left sidebar shows the current workspace and searchable conversation history. Chat uses the main area. The top-left menu toggles the sidebar. Change folder opens an existing workspace by its full path; this is a single active workspace, not a multi-project manager.
+The left sidebar shows the current workspace and searchable conversation history. Chat uses the main area. The top-left menu toggles the sidebar. Change folder opens one filesystem workspace at a time. Within it, choose **Create project** in the sidebar and give the group a name. Choose a project before starting a new chat, or use a chat's **Move** action to file an existing conversation. **All conversations** and **Ungrouped** help find older chats. Project membership only organizes the list. Each conversation keeps its own messages and role.
 
 Click Files to open the right coding pane. Choose a file from its explorer or use New file. Drag the divider to resize the pane, use Expand to give it the full main area, and Split view to return. Close coding space hides the pane completely and keeps unsaved drafts in memory. Reloading the page does not preserve unsaved drafts. Tool reads and newly created files do not automatically open the editor or interrupt chat. On a narrow screen, the coding pane covers the main area until closed.
 
 Skills opens registered Skills in a side panel. Activity and output below chat is collapsed by default; expand it for results, changes and events.
 
-The editor supports tabs, syntax highlighting, line numbers, folding, search, undo and Ctrl+S. A dot means unsaved changes. Files must be UTF-8 text and at most 1 MB. Binary/protected files are rejected. If the file changed on disk, the app preserves your draft and reports a conflict. Reload from disk explicitly discards that draft after confirmation.
+The editor supports tabs, syntax highlighting, line numbers, folding, search, undo and Ctrl+S. A dot means unsaved changes. Editable files must be UTF-8 text and at most 1 MB. Word, PDF and Excel files open a read-only document preview. Use **Request checklists** to preview CSV content or learn a document for future requests. [Prepare and audit a checklist](request-checklists.md) Binary/protected files are rejected. If the file changed on disk, the app preserves your draft and reports a conflict. Reload from disk explicitly discards that draft after confirmation.
+
+## Where chats are saved
+
+BAT stores the transcript in `.harness/runs.sqlite3` under the BAT startup root. The default root is the directory where you start `python -m agent_harness`. An explicit `--root` selects a different root. Changing the folder in the workbench changes the workspace for file tools. It does not relocate this database. The database also holds run events, projects, learned reference passages and request checklists. Stop BAT and back up the entire `.harness/` directory together with its SQLite sidecar files. Keep that backup private.
 
 ## Conversation
 
@@ -28,7 +32,7 @@ Type a question or task, then Send or Ctrl+Enter. Examples:
 
 Current file adds its path to the message. The model may request the saved content if its tools allow it. The Skills panel attaches a Skill name as a chat reference. A slash Skill command loads the selected instructions for this turn. Type `/` for the current role's commands, or start with `/plan` or `/review` for a read-only turn. Send `/create skill` or `/create agent` with the outcome you want to create a reusable workflow or a new specialist.
 
-Save open edits before starting a task that can change files. For a `/plan`, `/review` or chat-only turn, you can keep a draft open. File tools see the last saved version. While a task is running the editor is read-only. Only one task can use the workspace at a time. Stop cancels the task and attempts to terminate its subprocess tree; file changes already made remain.
+Save open edits before starting a task that can change files. For a `/plan`, `/review` or chat-only turn, you can keep a draft open. File tools see the last saved version. While a task is running the editor is read-only. Independent conversations can read concurrently. BAT serializes file writes and process execution in the workspace. Stop cancels the task and attempts to terminate its subprocess tree. File changes already made remain.
 
 Use the model dropdown for a saved, usable connection. Use New conversation to start with fresh context. History is local and survives page reload and server restart. An interrupted task is marked interrupted on restart, never automatically replayed.
 

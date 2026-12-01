@@ -1,0 +1,28 @@
+# Prepare a request from reference documents
+
+A request checklist records what the requester wants, which requirements apply, which answers they have supplied and what the auditor found. Download it as a single HTML file that opens in a browser and prints to paper or PDF. The operator chooses how to submit the finished request.
+
+## Learn the documents
+
+1. Open the filesystem workspace that contains your references. Place the documents in that workspace using your usual file manager.
+2. In the sidebar, open **Request checklists**. Enter or choose a relative file path. **Preview** shows the text and source locations that BAT can read. Use the next-page control for longer documents.
+3. Choose **Learn document** for each reference you want later chats in this workspace to consult. Other chats can search the saved passages without access to the conversation that learned them.
+
+| File | Where a citation points | What to check in the preview |
+| --- | --- | --- |
+| Word (`.docx`) | Paragraph or table row | Text in the document body and its tables |
+| PDF (`.pdf`) | Page | A readable text layer. For scanned pages use an OCR-processed, searchable copy |
+| CSV (`.csv`) | Row, with column letters in the extracted text | The delimiter and the values on the cited row |
+| Excel (`.xlsx`) | Sheet and cell range | Values and any stored formula results. Recalculate and save the workbook in Excel when results must be current |
+| Markdown and plain text (`.md`, `.txt`) | Line | The cited line in the saved file |
+
+Convert older binary Word and Excel files (`.doc`, `.xls`) to their modern formats first. For a single read, ask a chat with file access to read the workspace path. Learning a file is a separate, explicit action. Word and Excel parsing uses Python's standard library. PDF reading supports an approved installation of the pinned pypdf dependency and includes a licensed offline copy in the application. The source limit is 16 MiB per file. Split documents that exceed the documented reader limits or return a limit error.
+
+## Draft, audit and download
+
+1. Choose **Draft a request**. In the Request Writer chat, finish the prepared prompt. For example, `/draft-request Request read-only access to the demo reporting dashboard. The owner is the Reporting Team. Use access-policy.csv and flag any missing information.`
+2. When the writer returns a saved checklist ID, open **Request checklists** again. Choose **Audit** beside that checklist, then send the prepared message. The Request Auditor opens a separate conversation, reads the draft revision and checks the applicable learned sources for missing requirements.
+3. Choose **Download** for the same checklist. Each item shows the requirement, answer, cited file, location and available excerpt. The audit records **Pass**, **Missing** or **Needs review**. A rule the writer skipped appears under **Required items missing from the draft**. A download taken before audit shows **Awaiting audit**.
+4. Supply missing information in the writer chat and ask it to update the same checklist ID. Audit and download the new revision. An edit invalidates the previous audit. If a source changes, learn it again and refresh affected citations. A previous passing item backed by stale evidence requires review.
+
+Project membership groups chat titles. The learned library and saved checklists belong to the selected filesystem workspace. Chats have independent transcripts. Learning stores searchable text and source hashes locally. Retrieving a passage makes it available to the model configured for that chat. Deleting the conversation used to draft a request leaves the independently saved checklist available in the library. See [storage and backups](user-guide.md#where-chats-are-saved).

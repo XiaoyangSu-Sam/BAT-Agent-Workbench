@@ -12,6 +12,7 @@ import uvicorn
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from agent_harness.server import create_app
+from request_checklist_fixture import POLICY, request_reply
 
 
 def main(root):
@@ -31,6 +32,7 @@ def main(root):
             f"---\nname: brief-reader\ndescription: Read a brief.\ntools: [Read, Skill]\nskills: [{skill}]\n"
             "---\nSummarize the source notes.\n", encoding="utf-8")
         (root / workspace / "notes.txt").write_text("Project notes.\n", encoding="utf-8")
+        (root / workspace / "access-policy.csv").write_text(POLICY, encoding="utf-8")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -50,7 +52,9 @@ def main(root):
             latest = next(m["content"] for m in reversed(messages) if m["role"] == "user")
             instructions = "\n".join(m["content"] for m in messages if m["role"] == "system")
             reply = {"role": "assistant", "content": "Fixture reply."}
-            if "write release-notes-qa" in latest:
+            if latest.startswith(("/draft-request", "/audit-request")):
+                reply = request_reply(messages, latest)
+            elif "write release-notes-qa" in latest:
                 if messages[-1]["role"] == "tool":
                     reply["content"] = "Skill saved." if json.loads(messages[-1]["content"])["ok"] else "Write declined."
                 else:

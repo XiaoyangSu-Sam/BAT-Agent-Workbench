@@ -2,7 +2,7 @@
 
 ## Current behavior
 
-BAT Agent is a single-user local application with one active workspace. Conversation is the primary screen. History is searchable on the left. Files open only when requested, in a right pane that can resize, expand, or close without discarding open drafts.
+BAT Agent Lab is a single-user local application with one active workspace. Conversation is the primary screen. History is searchable on the left. Files open only when requested, in a right pane that can resize, expand, or close without discarding open drafts.
 
 The model writes a Python file with write_file or edit_file, then requests run_python_script to execute it with the configured interpreter. A displayed code block is not evidence that a file was created or executed. Report actual tool results, exit status and relevant output. Skills supply instructions and resources; their dependencies must be available to the interpreter that runs them. This release does not add a package installer or change Playwright setup.
 
@@ -10,14 +10,11 @@ Independent conversations can read the workspace and talk to the model concurren
 
 New conversations inherit the project approval policy. An explicit selection applies only to that conversation and clears its earlier Allow all grant. A pending execution approval can grant Allow all when the policy permits it. The grant persists across reloads and restarts. Keep approval decisions in the runtime and outside model output or Skill instructions.
 
-## Next work
+## Verify a model connection
 
 To check a model connection before developing a new mode, run **Test connection** and **Test model and tools**, then try a multi-turn text exchange. For Nemotron deployments, see the [compatibility contract](nemotron-compatibility.md).
 
-1. **Planning.** The Planner role can read the workspace and propose a plan. General can approve a plan within the agreed scope. Changes to scope or acceptance require a user decision.
-2. **Conversation compaction after that.** Start with compaction on demand within one conversation. Preserve the original transcript, retain recent complete turns and tool call/result pairs, and summarize decisions, constraints, changed files, test evidence and open work. Define and test when an automatic threshold should offer compaction. Store the summary with provenance and support rebuilding it from the transcript. Keep permission state and secrets outside the summary. Measure long-chat recovery and token use before enabling automation.
-
-Compaction keeps an individual conversation useful as it grows. Cross-conversation memory is a separate feature with its own scope and controls.
+Long chats use automatic context compaction. A chat project groups conversations. The document library shares only deliberately learned material within the active workspace. [Compaction](context-compaction.md) · [Document retrieval and request audits](request-checklists.md)
 
 ## README rules
 
@@ -51,6 +48,8 @@ From the repository root, start `scripts/workbench_fixture.py` with the project 
 Run `node scripts/agent-workbench-smoke.cjs <path-to-installed-playwright-module>` against a fresh fixture for role creation, native exports, team messaging and role-specific session history.
 
 The slash-command browser check starts BAT and a scripted HTTP model on disposable loopback ports. Run `node scripts/slash-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` to exercise keyboard and mouse selection, role scope, one-turn modes and creation from chat.
+
+The same check also learns a policy, saves a request, audits it from a fresh chat and opens the downloaded report offline. An optional third argument saves the fictional example HTML at a new output path. Run `node scripts/project-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for project filters, moving conversations and transcript isolation.
 
 Run `node scripts/goal-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for the persistent goal and context-handoff check. The fixture runs a disposable release and independently reads its loopback endpoint. Add `--unattended` to exercise an operator-authorized target.
 

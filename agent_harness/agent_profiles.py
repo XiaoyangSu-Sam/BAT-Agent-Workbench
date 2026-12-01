@@ -13,7 +13,9 @@ from .runtime.skills import SkillRegistry
 SKILL_DIRS = (".claude/skills", ".agents/skills", ".github/skills")
 AGENT_DIRS = (".claude/agents", ".codex/agents", ".github/agents")
 SKILL_READ = {"list_skills", "read_skill", "read_skill_resource"}
-READ = {"list_files", "read_file", "search_files", "read_diff"} | SKILL_READ
+READ = {"list_files", "read_file", "read_document", "search_files", "read_diff"} | SKILL_READ
+REQUEST_READ = {"list_knowledge", "search_knowledge", "list_request_checklists", "get_request_checklist"}
+REQUEST_DRAFT = REQUEST_READ | {"learn_document", "save_request_checklist"}
 CODE = READ | {"write_file", "edit_file", "run_command", "run_python_script", "run_notebook",
                "run_jupyter_cell", "run_jupyter_script", "run_jupyter_notebook_cell", "web_search"}
 BOARD = {"team_board", "read_team_chat", "send_team_message", "inspect_changes"}
@@ -23,11 +25,15 @@ BUILDER = {"list_agents", "preview_agent", "save_agent", "export_agent"}
 # Keep the full legacy tool surface available to the General role on its own.
 BUILTINS = {
     "general": ("General", "Help with questions, writing, analysis and tasks that call for tools or teammates.",
-                CODE | BOARD | LEAD | BUILDER | {"approve_plan", "write_skill_file", "list_available_skills", "install_skills"}),
+                CODE | BOARD | LEAD | BUILDER | REQUEST_DRAFT | {"approve_plan", "write_skill_file", "list_available_skills", "install_skills"}),
     "agent-builder": ("Agent Builder", "Create reusable agents from a description or an existing native profile.",
                       READ | BOARD | BUILDER),
     "product-manager": ("Product Manager", "Translate user intent into acceptance criteria, a plan and handoffs.",
-                        READ | BOARD | LEAD),
+                        READ | BOARD | LEAD | REQUEST_DRAFT),
+    "request-writer": ("Request Writer", "Draft a request checklist using the workspace's reference documents.",
+                       READ | REQUEST_DRAFT),
+    "request-auditor": ("Request Auditor", "Check a saved request against the source requirements and record gaps.",
+                        READ | REQUEST_READ | {"audit_request_checklist"}),
     "planner": ("Planner", "Inspect the work and propose an implementable plan.",
                 READ | BOARD | {"submit_plan"}),
     "coding": ("Coding", "Implement the approved task and verify its behavior.",
