@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 from .errors import HarnessError
 from .runtime.paths import sensitive
+from .runtime.processes import subprocess_environment
 from .skill_import import MAX_BYTES, MAX_ENTRIES, validate_relative_path
 
 
@@ -69,7 +70,7 @@ def _validated(url, subdir):
 
 def _git(directory, *args, data=b"", output=subprocess.DEVNULL):
     # Keep the user's credential helper and SSH agent; never use a checkout or its config.
-    env = os.environ.copy()
+    env = subprocess_environment()
     for name in list(env):
         if name.startswith("GIT_TRACE") or name == "GIT_CURL_VERBOSE":
             del env[name]

@@ -1,6 +1,6 @@
 # Agent profiles
 
-Choose a role when opening a chat. General answers questions, translates and summarizes material, and can use tools or specialists for tasks that need them. Each chat retains its role. Open a new chat to select another role. The shared behavior and nine built-in role instructions can be edited as Markdown. [Customize role and system prompts](role-prompts.md)
+Choose a role when opening a chat. General answers questions, translates and summarizes material, and can use tools or specialists for tasks that need them. Send `/agent status` to inspect the active role or `/agent <id>` to switch an existing standalone chat. The shared behavior and nine built-in role instructions can be edited as Markdown. [Agent commands and terminal access](agent-commands.md) · [Customize role and system prompts](role-prompts.md)
 
 To create an engineer with a repeatable debugging workflow, send `/create agent Create a Python software engineer named python-engineer. Give it workspace read, edit, write and approved execution tools. Bind systematic-debugging for bug investigations and inherit the current model.` The builder previews its Claude-format file and reports the saved path. Select that profile for a new chat or bind it to a team's Coding seat. An installed private Skill can be named in the same request.
 
@@ -22,7 +22,7 @@ Request Writer and Request Auditor stand-alone chats belong to their original wo
 
 1. Open a General or Agent Builder chat. For example, ask “Create a release-notes editor that reads the changelog, groups user-facing changes and returns a draft. Give it read and search tools.”
 2. The model calls `preview_agent` with native source. The result shows the effective tools, Skills, model binding and canonical file content. A request to create the role can then use `save_agent`. Only the latest preview ticket from that run can be saved. The conversation’s normal write approval policy applies.
-3. Open the role picker in a new chat. BAT discovers the saved file in the active workspace. Existing role chats read the current definition at the beginning of the next run.
+3. Select the new role from **Agents → Use in this chat**, send `/agent <id>`, or open a new chat with it. The picker refreshes when BAT saves the file. Existing role chats read the current definition at the beginning of the next run.
 
 For an existing role, choose **Inspect agent** beside the chat role picker. The inspector identifies the local file, allowed tools, named Skills and model binding. Preview and save to edit the original Markdown or TOML. Built-in roles can save an installation-local prompt override or be copied to a new workspace role. Saving uses the workspace, source path and file hash you opened. Reopen the source after an external edit. The next run in that role uses the saved instructions. Activity's `context_prepared` event records the actual tool names and preloaded Skill IDs for that run.
 
@@ -31,6 +31,7 @@ Open the folder containing the hidden directories as the BAT workspace. Compatib
 | Workspace file | How BAT identifies it |
 | --- | --- |
 | `.claude/agents/<file>.md` | Claude YAML frontmatter supplies the role id, tool list and optional named Skills. |
+| `.claude/agents/<file>.yaml` or `.yml` | A standalone mapping uses `name`, `description`, and either `instructions` or `system_prompt`. |
 | `.github/agents/<id>.md` | The filename supplies the id. A native display name appears in the picker when provided. A Markdown-only role can use its first nonempty line for its description. |
 | `.codex/agents/<file>.toml` | The native `name` and `developer_instructions` supply the role id and instructions. |
 | `.github/agent.md` | The project's single Copilot-format role has the id `agent`. Its optional frontmatter name appears in the picker. |

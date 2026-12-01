@@ -4,6 +4,7 @@ from pathlib import Path
 from threading import RLock
 
 from .agent_formats import CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, agent_id, export_profile, invalid, markdown, parse_profile
+from .agent_formats import with_skill_names
 from .errors import HarnessError
 from .prompts import prompt_path, prompt_text
 from .runtime.files import FileTools
@@ -16,7 +17,8 @@ AGENT_DIRS = {".claude/agents": ("claude", ".md"), ".codex/agents": ("codex", ".
               ".github/agents": ("copilot", ".md")}
 PROJECT_NOTES = {"agents.md", "claude.md", "copilot-instructions.md", "readme.md", "skill.md"}
 SKILL_READ = {"list_skills", "read_skill", "read_skill_resource"}
-READ = {"list_files", "read_file", "read_document", "search_files", "read_diff"} | SKILL_READ
+MCP_READ = {"mcp_list_tools", "mcp_read"}
+READ = {"list_files", "read_file", "read_document", "search_files", "read_diff"} | SKILL_READ | MCP_READ
 REQUEST_READ = {"list_knowledge", "search_knowledge", "list_request_checklists", "get_request_checklist"}
 REQUEST_DRAFT = REQUEST_READ | {"learn_document", "save_request_checklist"}
 CODE = READ | {"write_file", "edit_file", "run_command", "run_python_script", "run_notebook",
@@ -37,7 +39,7 @@ def source_conflict():
 # Keep the full legacy tool surface available to the General role on its own.
 BUILTINS = {
     "general": ("General", "Help with questions, writing, analysis and tasks that call for tools or teammates.",
-                CODE | BOARD | LEAD | BUILDER | REQUEST_DRAFT | {"approve_plan", "write_skill_file", "list_available_skills", "install_skills"}),
+                CODE | BOARD | LEAD | BUILDER | REQUEST_DRAFT | {"mcp_write", "approve_plan", "write_skill_file", "list_available_skills", "install_skills"}),
     "agent-builder": ("Agent Builder", "Create reusable agents from a description or an existing native profile.",
                       READ | BOARD | BUILDER),
     "product-manager": ("Product Manager", "Translate user intent into acceptance criteria, a plan and handoffs.",
@@ -141,7 +143,12 @@ class AgentProfiles:
             warnings.append("This custom role has an empty Skill catalog. List Skill names in skills to make them available.")
         if "Bash" in fields["tools"]:
             warnings.append("Approved local process execution has the current operating-system account's access. BAT file and Skill scopes apply to BAT tools.")
-        allowed = sorted({item for tool in fields["tools"] for item in CLAUDE_TOOLS[tool]})
+        allowed = {item for tool in fields["tools"] for item in CLAUDE_TOOLS[tool]}
+        if fields.get("x-bat-mcp") in {"read", "write"}:
+            allowed |= MCP_READ
+        if fields.get("x-bat-mcp") == "write":
+            allowed.add("mcp_write")
+        allowed = sorted(allowed)
         role = {"id": role_id, "name": source_info.get("display_name", role_id), "description": fields["description"], "instructions": body,
                 "tools": allowed, "skills": list(scope.skills), "skill_names": names, "model_id": selected,
                 "max_turns": fields.get("maxTurns"), "builtin": False, "warnings": warnings,
@@ -166,7 +173,9 @@ class AgentProfiles:
                     format, suffix = AGENT_DIRS[folder]
                     for file in walk(root):
                         name = file.name.lower()
-                        if file.suffix.lower() == suffix and name not in PROJECT_NOTES and not name.endswith(".agent.md"):
+                        if folder == ".claude/agents" and file.suffix.lower() in (".yaml", ".yml"):
+                            yield file, "yaml"
+                        elif file.suffix.lower() == suffix and name not in PROJECT_NOTES and not name.endswith(".agent.md"):
                             yield file, format
             except (HarnessError, OSError) as exc:
                 warnings.append(f"{folder}: {exc.message if isinstance(exc, HarnessError) else 'Directory could not be read.'}")
@@ -246,6 +255,30 @@ class AgentProfiles:
         with self._lock:
             self.check_workspace(workspace)
             return self._source(self.get(role_id))[0]
+
+    def bind_skill(self, role_id, name, *, remove=False):
+        with self._lock:
+            role = self.get(role_id)
+            if role["source_format"] not in {"claude", "yaml"}:
+                raise invalid("Bind persistent Skills to a workspace Claude or YAML agent. Ask General to /create agent "
+                              "with your Skills, or use /skill <id> for one turn.")
+            def skill_id(label):
+                return next(iter(ScopedSkills(self.settings.workspace, self.skills, [label]).skills))
+
+            selected = skill_id(name)
+            names = role["skill_names"]
+            if remove:
+                updated = [label for label in names if skill_id(label) != selected]
+            else:
+                updated = names if selected in role["skills"] else [*names, selected]
+            if updated == names:
+                return role
+            source, _ = self._source(role)
+            if source["sha256"] != role["sha256"]:
+                raise source_conflict()
+            content = with_skill_names(source["content"], source["format"], updated)
+            return self.edit_source(role_id, content=content, source_path=source["source_path"],
+                                    expected_sha256=source["sha256"], workspace=source["workspace"], save=True)["agent"]
 
     def edit_source(self, role_id, *, content, source_path, expected_sha256, workspace, save):
         """Validate and optionally save the original file pinned by the editor."""

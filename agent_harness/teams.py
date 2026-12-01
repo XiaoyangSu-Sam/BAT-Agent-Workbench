@@ -50,11 +50,11 @@ class Teams:
                 self._insert_member(db, team_id, name, role, role_profiles.get(role["id"]))
         return self.board(team_id)
 
-    @staticmethod
-    def _insert_member(db, team_id, name, role, profile_id=None):
+    def _insert_member(self, db, team_id, name, role, profile_id=None):
         key = uuid.uuid4().hex
-        db.execute("""INSERT INTO sessions (id,title,created,messages,role_id,team_id,profile_id)
-            VALUES (?,?,?,'[]',?,?,?)""", (key, f"{name} / {role['name']}"[:100], time.time(), role["id"], team_id, profile_id))
+        db.execute("""INSERT INTO sessions (id,title,created,messages,role_id,team_id,profile_id,workspace)
+            VALUES (?,?,?,'[]',?,?,?,?)""", (key, f"{name} / {role['name']}"[:100], time.time(), role["id"],
+                                           team_id, profile_id, str(self.workspace)))
         return key
 
     def run_profile(self, session):

@@ -5,6 +5,7 @@ from typing import NamedTuple
 from .context import repair_incomplete
 from .model import ModelClient
 from .turn import run_turn
+from .change_receipts import TurnChanges
 from .tools import MUTATIONS, ToolRegistry
 from .. import chat_commands
 from ..agent_profiles import AgentProfiles
@@ -12,6 +13,7 @@ from ..errors import HarnessError, clean
 from ..goals import GoalRun, Goals, STOP_ERRORS
 from ..request_knowledge import RequestKnowledge
 from ..hub_routes import HubSessions
+from ..mcp_connections import McpConnections
 from ..skill_import_routes import SkillImports, run_worker
 from ..teams import Teams
 from ..team_tools import TeamTools
@@ -40,8 +42,10 @@ class StepBudget:
 class RunManager:
     def __init__(self, settings, store, skills, model_factory=ModelClient):
         self.settings, self.store, self.skills = settings, store, skills
+        self.store.bind_legacy_workspaces(settings.workspace)
         self.model_factory = model_factory
         self.hubs = HubSessions(settings, store)
+        self.mcp = McpConnections(settings.state_dir)
         self.imports = SkillImports(settings, skills)
         self.profiles = AgentProfiles(settings, skills)
         self.request_knowledge = RequestKnowledge(settings, store)
@@ -57,12 +61,14 @@ class RunManager:
         return (self.hubs.changing or self.imports.ui_busy or self.workspace_lock.locked()
                 or any(not t.done() for t in self.tasks.values()))
 
+    def role_workspace(self, profile):
+        scoped = not profile["builtin"] or profile["id"] in {"request-writer", "request-auditor"}
+        return str(self.settings.workspace) if scoped else None
+
     def create_session(self, title="New task", approval_mode=None, role_id="general", project_id=None):
         profile = self.profiles.get(role_id)
-        workspace = str(self.settings.workspace)
-        scoped = not profile["builtin"] or profile["id"] in {"request-writer", "request-auditor"}
-        return self.store.create_session(title, approval_mode, profile["id"], workspace if scoped else None,
-                                         project_id=project_id, workspace=workspace)
+        return self.store.create_session(title, approval_mode, profile["id"], self.role_workspace(profile),
+                                         project_id=project_id, workspace=str(self.settings.workspace))
 
     def sessions(self, project_id=None, query=""):
         return self.store.sessions(str(self.settings.workspace), project_id, query)
@@ -79,6 +85,8 @@ class RunManager:
             raise HarnessError("role_workspace", "Open the project that owns this agent and conversation.", "agents")
         if session["team_id"]:
             self.teams.access(session["team_id"])
+        if not session["workspace"] or Path(session["workspace"]) != self.settings.workspace:
+            raise HarnessError("session_workspace", "Open this conversation's original workspace to continue.", "workspace")
         return session
 
     def session(self, session_id):
@@ -184,6 +192,8 @@ class RunManager:
                           "delivery_stage": details.get("approval_operation") or name}
                 preview = clean({"approval_id": approval_id, "cwd": details["cwd"], "argv": details["argv"]}, secrets)
             can_allow_all = kind == "execute" and not always_ask
+            if kind == "mcp_write":
+                target["execution_target"] = self.mcp.approval_target(args["server"])
             self.approvals[key] = PendingApproval(approval_id, future, kind, session_id, can_allow_all, preview)
             self.store.status(key, "awaiting_approval")
             if name.startswith("run_jupyter_"):
@@ -220,7 +230,11 @@ class RunManager:
             team_tools = TeamTools(self, session, key) if session["team_id"] or coordinates else None
             tools = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
                                  profiles=self.profiles, profile=profile, team_tools=team_tools, operation_lock=self.workspace_lock,
-                                 request_knowledge=self.request_knowledge)
+                                 request_knowledge=self.request_knowledge, mcp=self.mcp)
+            def save_receipt(report):
+                self.store.save_receipt(key, clean(report, secrets))
+            tools.changes = TurnChanges(tools.files, save_receipt, self.store.receipt(key))
+            save_receipt(tools.changes.report())
             async def run_round(*, claim_step=budget.claim, **options):
                 await run_turn(key, session_id, messages, config, tools, self.skills,
                                execution, self.store, emit, approve, self.model_factory,

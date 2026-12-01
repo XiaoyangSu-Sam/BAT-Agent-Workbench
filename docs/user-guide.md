@@ -10,6 +10,8 @@ Send `/goal` followed by the intended outcome to pursue verification, deployment
 
 ## Your workspace
 
+**Change folder** selects the working directory for every tab. The agent reads, edits and launches local processes from that directory. Each chat stays attached to its original workspace. [Choose a directory and navigate the Files pane](workspace-navigation.md)
+
 The left sidebar shows the current workspace and searchable conversation history. Chat uses the main area. The top-left menu toggles the sidebar. Change folder opens one filesystem workspace at a time. Within it, choose **Create project** in the sidebar and give the group a name. Choose a project before starting a new chat, or use a chat's **Move** action to file an existing conversation. **All conversations** and **Ungrouped** help find older chats. Project membership only organizes the list. Each conversation keeps its own messages and role.
 
 Click Files to open the right coding pane. Choose a file from its explorer or use New file. Drag the divider to resize the pane, use Expand to give it the full main area, and Split view to return. Close coding space hides the pane completely and keeps unsaved drafts in memory. Reloading the page does not preserve unsaved drafts. Tool reads and newly created files do not automatically open the editor or interrupt chat. On a narrow screen, the coding pane covers the main area until closed.
@@ -81,6 +83,8 @@ Choose the approval mode in the footer.
 
 A selection overrides the project default for that conversation and clears any prior Allow all grant. The sidebar shows when a grant is active. Require approval again removes the grant and returns to the selected policy. New conversations start with the project default. Decline stops the current run, and Stop cancels a running task.
 
-Expand Activity and output to see actual stdout, stderr and exit codes. Changes shows file diffs. Activity shows request phases, tool parameters/results, errors and usage. Export downloads the selected run’s event JSON. It may contain source code, business data and model reasoning.
+After each new turn, look below the reply for the workspace path and the files added, modified or deleted. Expand a file to see the text diff. The card remains with the turn when you reopen the conversation. Local command changes are observed in the same workspace. [File change receipts](turn-changes.md)
+
+Expand Activity and output to see stdout, stderr, exit codes and tool results. Export downloads the selected run’s event JSON. It may contain source code, business data and model reasoning.
 
 File path guards are not an operating-system sandbox. Approved programs run with the current user’s permissions. See SECURITY.md for the exact boundaries.

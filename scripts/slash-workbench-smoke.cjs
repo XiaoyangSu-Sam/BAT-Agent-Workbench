@@ -39,7 +39,8 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     const menu = page.getByRole("listbox", {name: "Chat commands"});
     const command = name => menu.getByText(name, {exact: true});
     const option = menu.getByRole("option", {selected: true});
-    const answer = text => page.locator(".message.assistant .message-body").getByText(text, {exact: true}).last();
+    const waitForAnswer = text => page.locator(".message.assistant .message-body")
+      .getByText(text, {exact: true}).last().waitFor({timeout: 45000});
     const status = page.locator("#runStatus");
     await picker.locator('option[value="brief-reader"]').waitFor({state: "attached"});
     await page.getByRole("button", {name: /Summarize a note/i}).click();
@@ -158,7 +159,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     assert.equal(await input.inputValue(), "/brief-notes ");
     await page.keyboard.insertText("check the brief tag");
     await input.press("Control+Enter");
-    await answer("Brief tag present.").waitFor();
+    await waitForAnswer("Brief tag present.");
     await status.getByText("Completed", {exact: true}).waitFor();
     assert.deepEqual(requests, ["/brief-notes check the brief tag"]);
     const session = await page.locator(".session-item.active").getAttribute("data-session-id");
@@ -166,11 +167,11 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     assert.equal(await picker.inputValue(), "general");
     await input.fill("check the brief tag");
     await page.getByRole("button", {name: "Send message", exact: true}).click();
-    await answer("Brief tag absent.").waitFor();
+    await waitForAnswer("Brief tag absent.");
     await input.fill("/create agent");
     await command("/create agent").waitFor();
     await input.press("Control+Enter");
-    await answer("Fixture reply.").waitFor();
+    await waitForAnswer("Fixture reply.");
     assert.equal(requests.at(-1), "/create agent");
     assert.equal(await page.locator(".session-item.active").getAttribute("data-session-id"), session);
     assert.equal(await picker.inputValue(), "general");
@@ -187,7 +188,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await input.fill(create);
     await page.getByRole("button", {name: "Send message", exact: true}).click();
     await page.getByRole("button", {name: "Approve once"}).click();
-    await answer("Skill saved.").waitFor();
+    await waitForAnswer("Skill saved.");
     assert.equal(requests.at(-1), create);
     assert.ok(fs.existsSync(path.join(scratch, "skills/release-notes-qa/SKILL.md")));
     await input.fill("/release");
@@ -235,7 +236,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await input.press("Control+Enter");
     assert.equal((await sent).postDataJSON().prompt,
       "/review summarize this note\n\n[Workspace context]\nCurrent file: notes.txt (last saved version on disk)\nSelected Skills: project-brief");
-    await answer("Fixture reply.").waitFor();
+    await waitForAnswer("Fixture reply.");
     await page.selectOption("#model", "text-only");
     await input.fill("Summarize the note conversationally");
     await page.locator("#skillsToggle").click();
@@ -273,7 +274,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await page.waitForFunction(() => document.querySelector("#prompt").value === "/brief-notes ");
     await page.keyboard.insertText("check the brief tag");
     await input.press("Control+Enter");
-    await answer("Brief tag present.").waitFor();
+    await waitForAnswer("Brief tag present.");
     await page.getByRole("button", {name: "New conversation"}).click();
     await picker.selectOption("brief-reader");
     await input.fill("/");
@@ -293,6 +294,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 391 && box.y + box.height <= 700);
     assert.deepEqual(errors, []);
     await require("./request-checklist-smoke.cjs")(browser, "http://127.0.0.1:" + port, process.argv[4]);
+    await require("./agent-commands-workbench-smoke.cjs")(browser, "http://127.0.0.1:" + port);
     console.log("PASS: slash discovery, keyboard and mouse selection, examples, literal chat, role and workspace scoping, real HTTP turns, cancellation and approved Skill creation.");
   } finally {
     try {

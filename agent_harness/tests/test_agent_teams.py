@@ -151,7 +151,9 @@ def test_same_named_custom_agent_in_another_project_cannot_open_or_resume_standa
     assert custom["role_workspace"] == str(first) and builtin["role_workspace"] is None
     settings.execution.workspace_root = str(second)
     assert manager.profiles.get("specialist")["id"] == "specialist"
-    assert [chat["id"] for chat in manager.sessions()] == [builtin["id"]]
+    assert manager.sessions() == []
+    with pytest.raises(HarnessError, match="original workspace"):
+        manager.session(builtin["id"])
     with pytest.raises(HarnessError, match="project that owns"):
         manager.session(custom["id"])
     with pytest.raises(HarnessError, match="project that owns"):

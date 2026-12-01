@@ -5,7 +5,9 @@ const slashCommands = (() => {
   const status = $("slashStatus"), help = $("slashHelp");
   const examples = {
     "/create agent": "a reviewer who checks release notes against the changes",
-    "/create skill": "a workflow that turns meeting notes into a checklist"
+    "/create skill": "a workflow that turns meeting notes into a checklist",
+    "/agent bind": "code-review",
+    "/agent unbind": "code-review"
   };
   const priority = {create: 0, mode: 1, goal: 1, skill: 2};
   let catalog = [], scope = "", revision = 0, loadMessage = "";
@@ -108,7 +110,7 @@ const slashCommands = (() => {
     const key = chatScopeKey();
     if (scope !== key) load(key);
     const bare = normalized(value.trimEnd());
-    const creator = catalog.find(item => item.kind === "create" && spellings(item).some(s => normalized(s) === bare));
+    const creator = catalog.find(item => examples[item.command] && spellings(item).some(s => normalized(s) === bare));
     const example = examples[creator?.command];
     const found = catalog.filter(item => spellings(item).some(s => normalized(s).startsWith(prefix)));
     if (!found.length) {

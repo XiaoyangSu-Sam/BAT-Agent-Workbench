@@ -171,6 +171,8 @@ def test_restart_workspace_change_and_failed_reconnect_never_restore_local_execu
         other.mkdir()
         assert client.post("/api/workspace/open", json={"path": str(other)}).status_code == 200
         assert hubs[-1].closed
+        assert client.get(session + "/hub").status_code == 409
+        assert client.post("/api/workspace/open", json={"path": str(settings.workspace)}).is_success
         assert_offline(client, session)
         discover(client, session)
         error = client.post(session + "/hub/connect", json={"kernel": "python3", "folder": "missing"})
@@ -197,11 +199,13 @@ def test_workspace_switch_reports_new_root_and_cleanup_warning_if_kernel_deletio
         assert client.get("/api/config").json()["workspace"] == data["workspace"]
         tree = client.get("/api/workspace/tree").json()
         assert tree["root"] == data["workspace"] and tree["files"] == ["current.txt"]
-        assert client.get(session + "/hub").json()["target"] == "jupyterhub"
-        assert not client.get(session + "/hub").json()["connected"]
-        assert not client.get(session).json()["allow_all_execution"]
+        assert client.get(session + "/hub").status_code == 409
     with client_for(settings.root) as reopened:
         assert reopened.get("/api/config").json()["workspace"] == str(destination)
+        assert reopened.post("/api/workspace/open", json={"path": str(settings.workspace)}).is_success
+        hub = reopened.get(session + "/hub").json()
+        assert hub["target"] == "jupyterhub" and not hub["connected"]
+        assert not reopened.get(session).json()["allow_all_execution"]
 
 
 def test_notebook_outputs_saved_to_matching_local_code_only(settings, monkeypatch, hubs):

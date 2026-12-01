@@ -9,6 +9,8 @@ Use this guide when changing the BAT Agent Lab repository. Start with the user's
 | Chat Completions, tool calls, model settings | `agent_harness/runtime/model.py`, `agent_harness/runtime/context.py`, `agent_harness/config.py`. For NVIDIA, read the [Nemotron contract](docs/nemotron-compatibility.md). |
 | Tool definitions, approvals or process execution | `agent_harness/runtime/tools.py`, `turn.py`, `manager.py` and `processes.py` in the same directory. The runtime owns approval decisions. |
 | API, conversation storage or UI | `agent_harness/server.py`, `agent_harness/store.py`, `agent_harness/static/`. Editor and Markdown bundle sources live in `web/`. |
+| MCP access and hosted sign-in | [MCP settings](docs/mcp.md), [browser sign-in](docs/mcp-oauth.md) and the MCP client, connections and routes in `agent_harness/`. External writes require a per-call approval. |
+| Workspace and turn changes | [Workspace navigation](docs/workspace-navigation.md), [per-turn receipts](docs/turn-changes.md) and `agent_harness/runtime/change_receipts.py`. |
 | Agent definitions, model bindings and role capabilities | `agent_harness/agent_profiles.py`, `agent_formats.py`, `agent_tools.py` and [agent profiles](docs/agent-profiles.md). |
 | Conversational context, role instructions or slash commands | `agent_harness/prompts/`, `runtime/context.py` inside `agent_harness/`, `agent_harness/chat_commands.py`, and [the context audit](docs/context-audit.md). |
 | Delegation, approvals, review and release evidence | `agent_harness/teams.py`, `team_tools.py`, `team_revision.py` and [agent teams](docs/agent-teams.md). |

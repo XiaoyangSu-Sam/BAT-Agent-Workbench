@@ -4,11 +4,29 @@ import signal
 import sys
 import uuid
 from pathlib import Path
+from threading import Lock
+from weakref import WeakKeyDictionary
 from .paths import inside
 from ..errors import HarnessError
 
+_private_names = WeakKeyDictionary()
+_names_lock = Lock()
+
+
+def set_private_environment_names(owner, names):
+    with _names_lock:
+        _private_names[owner] = frozenset(os.path.normcase(name) for name in names if name)
+
+
+def subprocess_environment():
+    # All local BAT child processes share the same parent environment.
+    with _names_lock:
+        reserved = set().union(*_private_names.values())
+    return {k: v for k, v in os.environ.items() if os.path.normcase(k) not in reserved}
+
+
 def child_environment():
-    env = {k: v for k, v in os.environ.items()
+    env = {k: v for k, v in subprocess_environment().items()
            if not any(s in k.upper() for s in ("API_KEY", "TOKEN", "SECRET", "PASSWORD"))
            and not k.upper().startswith("LLM_")}
     env["PYTHONIOENCODING"] = "utf-8"
@@ -19,6 +37,7 @@ async def stop_tree(proc):
     if os.name == "nt" and proc.returncode is None:
         try:
             killer = await asyncio.create_subprocess_exec("taskkill", "/PID", str(proc.pid), "/T", "/F",
+                env=child_environment(),
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
                 creationflags=0x08000000)
             try:

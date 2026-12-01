@@ -36,7 +36,7 @@ module.exports = async function exerciseNativeAgents(page) {
     assert.equal(started.status(), 200, await started.text());
     await page.locator(".message.assistant .message-body").getByText(expected, {exact: true}).last().waitFor();
     await page.locator("#send:enabled").waitFor();
-    assert.equal(await picker.isDisabled(), true);
+    assert.equal(await picker.isEnabled(), true);
     return new URL(started.url()).pathname.split("/")[3];
   }
 
@@ -53,7 +53,7 @@ module.exports = async function exerciseNativeAgents(page) {
     const session = await probe(marker);
     await page.reload();
     await page.waitForFunction(role => document.getElementById("rolePicker")?.value === role, role);
-    assert.equal(await picker.isDisabled(), true);
+    assert.equal(await picker.isEnabled(), true);
     assert.equal(await openSource(file, [format, tool]), original);
     const revised = original.replace(marker, marker + "_REVISED");
     await source.fill(revised);

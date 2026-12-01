@@ -1,0 +1,62 @@
+const assert = require("node:assert/strict");
+
+module.exports = async function agentCommands(browser, origin) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(12000);
+  page.setDefaultNavigationTimeout(60000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  try {
+    await page.goto(origin, {waitUntil: "domcontentloaded"});
+    await page.locator("#rolePicker option[value=general]").waitFor({state: "attached"});
+    await page.getByRole("button", {name: "New conversation"}).click();
+    const picker = page.getByLabel("Conversation agent");
+    await page.locator("#rolePicker:enabled").waitFor();
+    await picker.selectOption("general");
+    await page.getByLabel("Conversation approval mode").selectOption("all");
+    const input = page.getByRole("textbox", {name: "Message to the agent"});
+    async function send(text) {
+      await input.fill(text);
+      await input.press("Control+Enter");
+    }
+    await send("/create agent Register violet-reader to read project notes.");
+    await page.getByRole("button", {name: "Approve once"}).click({timeout: 45000});
+    await page.locator(".message.assistant").getByText("Registered violet-reader.").waitFor({timeout: 45000});
+    await picker.locator("option[value=violet-reader]").waitFor({state: "attached"});
+    assert.equal(await picker.inputValue(), "general");
+    const session = await page.locator(".session-item.active").getAttribute("data-session-id");
+    await page.locator("#send:enabled").waitFor();
+    assert.equal(await picker.isEnabled(), true);
+    await picker.selectOption("violet-reader");
+    await page.waitForFunction(() => document.querySelector("#rolePicker").value === "violet-reader");
+    await page.locator(".message.assistant").getByText("Active agent: violet-reader").waitFor();
+    await send("/agent bind brief-notes");
+    await page.locator(".message.assistant").getByText("Preloaded Skills: brief-notes").waitFor();
+    await send("check the brief tag");
+    await page.locator(".message.assistant").getByText("Brief tag present.").waitFor();
+    await page.locator("#send:enabled").waitFor();
+    await send("/agent general");
+    await page.locator(".message.assistant").getByText("Active agent: general").waitFor();
+
+    await page.locator("#agentsButton").click();
+    const dialog = page.locator("#agentsDialog");
+    const yaml = "name: field-guide\ndescription: Read field notes.\ninstructions: Read the field note.\ntools: []\n";
+    await dialog.getByLabel("Open a local profile").setInputFiles({
+      name: "field-guide.yml", mimeType: "text/yaml", buffer: Buffer.from(yaml)
+    });
+    await page.waitForFunction(() => document.querySelector('[aria-label="Source format"]').value === "yaml");
+    await dialog.getByRole("button", {name: "Preview", exact: true}).click();
+    await dialog.getByText("Reviewed profile: field-guide").waitFor();
+    await dialog.getByRole("button", {name: "Save agent", exact: true}).click();
+    await dialog.getByText("Saved field-guide", {exact: true}).waitFor();
+    await dialog.getByRole("button", {name: "Use in this chat"}).click();
+    await page.locator(".message.assistant").getByText("Active agent: field-guide").waitFor();
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector("#rolePicker")?.value === "field-guide");
+    assert.equal(await page.locator(".session-item.active").getAttribute("data-session-id"), session);
+    await page.locator(".message.assistant").getByText("Brief tag present.").waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+};

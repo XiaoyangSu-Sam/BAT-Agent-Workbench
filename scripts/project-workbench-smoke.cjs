@@ -121,7 +121,7 @@ const {chromium} = require(path.resolve(process.argv[2]));
     assert.equal(await project.locator("option:checked").textContent(), "All conversations");
     assert.equal(await project.getByRole("option", {name: "Release notes"}).count(), 0);
     assert.equal(await row(newer).count(), 0);
-    await row(older).waitFor();
+    assert.equal(await row(older).count(), 0);
     assert.deepEqual(errors, []);
     console.log("PASS: create a project, group existing and new chats, isolate history, move out, reload and switch workspaces.");
   } finally {

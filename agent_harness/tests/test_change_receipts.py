@@ -1,0 +1,99 @@
+import asyncio
+
+import pytest
+
+from agent_harness.runtime import change_receipts
+from agent_harness.runtime.change_receipts import TurnChanges
+from agent_harness.runtime.context import wire_messages
+from agent_harness.runtime.files import FileTools
+from agent_harness.store import Store
+
+
+def test_observed_command_uses_current_dirty_bytes_and_records_failure(settings):
+    root = settings.workspace
+    (root / "untouched.txt").write_text("existing dirty work")
+    (root / "edit.txt").write_bytes(b"dirty start\nsecond\n")
+    (root / "gone.txt").write_bytes(b"remove\n")
+    (root / ".git").mkdir()
+    reports = []
+    changes = TurnChanges(FileTools(root, settings.state_dir), reports.append)
+
+    async def command():
+        (root / "edit.txt").write_bytes(b"dirty start\nchanged\n")
+        (root / "new.txt").write_bytes(b"one\ntwo\n")
+        (root / "gone.txt").unlink()
+        (root / ".git" / "private").write_text("private")
+        (root / ".env").write_text("private")
+        (root / "image.bin").write_bytes(b"\0\1")
+        raise RuntimeError("process failed after writing")
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(changes.observe("run_command", {}, command))
+    report = reports[-1]
+    assert report["workspace"] == str(root) and report["commands"] and not report["partial"]
+    rows = {r["path"]: r for r in report["files"]}
+    assert set(rows) == {"edit.txt", "gone.txt", "new.txt", "image.bin"}
+    assert (rows["edit.txt"]["added"], rows["edit.txt"]["removed"]) == (1, 1)
+    assert " dirty start" in rows["edit.txt"]["diff"]
+    assert rows["new.txt"]["added"] == 2 and rows["gone.txt"]["removed"] == 1
+    assert rows["image.bin"]["added"] is None
+
+
+def test_repeated_direct_edits_and_net_revert(settings):
+    root = settings.workspace
+    changes = TurnChanges(FileTools(root, settings.state_dir), lambda _: None)
+    async def update(value):
+        async def apply():
+            path = root / "draft"
+            if value is None:
+                path.unlink()
+            else:
+                path.write_bytes(value)
+        await changes.observe("write_file", {"path": "draft"}, apply)
+    asyncio.run(update(b"before\n"))
+    asyncio.run(update(b"after\nmore\n"))
+    row, = changes.report()["files"]
+    assert row["status"] == "added" and (row["added"], row["removed"]) == (2, 0)
+    asyncio.run(update(None))
+    assert changes.report()["files"] == []
+
+
+def test_bounded_partial_scan_does_not_infer_deleted_paths(settings, monkeypatch):
+    root = settings.workspace
+    (root / "b").write_text("b")
+    (root / "c").write_text("c")
+    monkeypatch.setattr(change_receipts, "MAX_ENTRIES", 3)
+    changes = TurnChanges(FileTools(root, settings.state_dir), lambda _: None)
+    async def shift():
+        (root / "a").write_text("a")
+    asyncio.run(changes.observe("run_command", {}, shift))
+    assert changes.report()["partial"]
+    assert [(r["path"], r["status"]) for r in changes.report()["files"]] == [("a", "added")]
+
+
+def test_interleaved_edit_is_not_counted_as_the_agents_own(settings):
+    path = settings.workspace / "draft"
+    reports = []
+    changes = TurnChanges(FileTools(settings.workspace, settings.state_dir), reports.append)
+    async def apply(data):
+        path.write_bytes(data)
+    asyncio.run(changes.observe("write_file", {"path": "draft"}, lambda: apply(b"first\n")))
+    path.write_bytes(b"another conversation\n")
+    asyncio.run(changes.observe("edit_file", {"path": "draft"}, lambda: apply(b"another conversation\nlast\n")))
+    row, = reports[-1]["files"]
+    assert reports[-1]["partial"] and row["added"] is None and "diff" not in row
+
+
+def test_store_persists_diffs_locally_and_associates_turn(settings):
+    store = Store(settings.state_dir / "receipt-test.db")
+    chat = store.create_session("Receipt")["id"]
+    messages = [{"role": "user", "content": "Please edit this file."}]
+    key = store.begin_run(chat, "demo", messages)
+    assert store.session(chat)["messages"] == messages
+    assert store.runs(chat)[0]["user_turn"] == 1
+    assert wire_messages(messages, "native") == [{"role": "user", "content": "Please edit this file."}]
+    row = {"path": "x", "status": "added", "added": 1, "removed": 0, "diff": "+x"}
+    report = {"workspace": str(settings.workspace), "files": [row], "partial": False, "commands": False}
+    store.save_receipt(key, report)
+    assert store.run(key)["change_receipt"] == report
+    assert "diff" not in store.runs(chat)[0]["change_receipt"]["files"][0]

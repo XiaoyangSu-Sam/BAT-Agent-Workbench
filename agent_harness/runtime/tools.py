@@ -8,18 +8,20 @@ from ..agent_profiles import AgentProfiles
 from ..agent_tools import file_access, register_builder_tools
 from ..errors import HarnessError
 from ..hub_tools import HubTools
+from ..mcp_connections import register_mcp_tools
 from ..request_tools import register_request_tools
 from ..skill_import_routes import run_worker
 
 S = {"type": "string"}
-MUTATIONS = {"write", "execute", "deployment", "preauthorized_deployment"}
+MUTATIONS = {"write", "execute", "deployment", "preauthorized_deployment", "mcp_write"}
 def string(maximum=10000, minimum=0):
     return dict(type="string", minLength=minimum, maxLength=maximum)
 
 class ToolRegistry:
     def __init__(self, settings, skills, *, hubs=None, session_id=None, imports=None,
-                 profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None):
+                 profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None, mcp=None):
         self.entries = {}
+        self.changes = None
         self.profile, self.team_tools, self.operation_lock = profile, team_tools, operation_lock
         profiles = profiles or AgentProfiles(settings, skills)
         self.skills = profiles.scoped_skills(profile)
@@ -30,7 +32,7 @@ class ToolRegistry:
         def add(name, desc, properties, required, fn, kind="read"):
             if profile is not None and name not in profile["tools"]:
                 return
-            self.add_runtime_tool(name, desc, properties, required, fn, kind)
+            return self.add_runtime_tool(name, desc, properties, required, fn, kind)
         path = string(1000, 1)
         sha = {"type":"string", "pattern":"^(|[a-f0-9]{64})$"}
         add("list_files", "List files under a workspace directory.", {"path":path}, [], self.files.list_files)
@@ -45,6 +47,8 @@ class ToolRegistry:
              "limit": {"type": "integer", "minimum": 1, "maximum": 60}}, ["path"], read_workspace_document)
         if request_knowledge is not None and profile is not None:
             register_request_tools(add, request_knowledge, role_id=profile["id"], session_id=session_id, file_tools=self.files)
+        if mcp is not None and profile is not None:
+            register_mcp_tools(add, mcp, profile)
         add("search_files", "Search literal text in workspace files.",
             {"query":string(500,1),"path":path}, ["query"], self.files.search_files)
         if profile is not None:
@@ -122,6 +126,8 @@ class ToolRegistry:
         if errors:
             raise HarnessError("invalid_tool_arguments", "Arguments do not match the tool schema.", "tool",
                                fields=[".".join(map(str,e.path)) or "(root)" for e in errors[:5]])
+        if self.entries[name].get("preflight"):
+            self.entries[name]["preflight"](args)
         if self.team_tools is not None and self.entries[name]["kind"] in MUTATIONS:
             self.team_tools.check_operation()
         if args.get("skill_id") and name in ("read_skill", "read_skill_resource", "run_notebook", "run_python_script"):
@@ -138,11 +144,14 @@ class ToolRegistry:
             result = entry["fn"](**args)
             return await result if inspect.isawaitable(result) else result
 
+        async def observed():
+            return await self.changes.observe(name, args, invoke) if self.changes is not None else await invoke()
+
         if self.operation_lock is not None and (entry["kind"] in MUTATIONS or name == "list_available_skills"):
             async with self.operation_lock:
                 if self.team_tools is not None and entry["kind"] in MUTATIONS:
                     self.team_tools.check_operation()
                 if self.team_tools is not None and self.team_tools.verifies(name, args):
-                    return await self.team_tools.verify(name, args, invoke)
-                return await invoke()
-        return await invoke()
+                    return await self.team_tools.verify(name, args, observed)
+                return await observed()
+        return await observed()

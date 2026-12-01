@@ -54,6 +54,20 @@ def main(root):
             reply = {"role": "assistant", "content": "Fixture reply."}
             if latest.startswith(("/draft-request", "/audit-request")):
                 reply = request_reply(messages, latest)
+            elif latest.startswith("/create agent Register violet-reader"):
+                last = messages[-1]
+                if last["role"] != "tool":
+                    name = "preview_agent"
+                    args = {"content": "---\nname: violet-reader\ndescription: Read notes.\ntools: [Read]\n---\nRead notes in order."}
+                elif last["tool_call_id"] == "preview_agent":
+                    name = "save_agent"
+                    args = {"ticket": json.loads(last["content"])["result"]["ticket"]}
+                else:
+                    name = None
+                    reply["content"] = "Registered violet-reader." if json.loads(last["content"])["ok"] else "Save declined."
+                if name:
+                    reply = {"role": "assistant", "content": None, "tool_calls": [{"type": "function", "id": name,
+                             "function": {"name": name, "arguments": json.dumps(args)}}]}
             elif "write release-notes-qa" in latest:
                 if messages[-1]["role"] == "tool":
                     reply["content"] = "Skill saved." if json.loads(messages[-1]["content"])["ok"] else "Write declined."

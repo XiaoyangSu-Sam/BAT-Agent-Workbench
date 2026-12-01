@@ -11,4 +11,4 @@ Use `list_agents` to check the proposed id. Use `list_skills` to verify exact Sk
 
 Call `preview_agent` on the proposed source. Inspect the mapped tools, Skills, model and warnings. If updating an existing custom role, obtain its source hash with `export_agent` and include `expected_sha256` in the preview. Keep the role's other settings. When asked to create or update it, pass the reviewed ticket to `save_agent` in this same run. Follow the conversation's approval policy.
 
-Report the saved id and project-relative path returned by the tool. Explain how to select the new role in a new chat or assign it to a team slot. The current chat keeps its original role.
+Report the saved id and project-relative path returned by the tool. The role appears in the workspace picker as soon as it is saved. Tell the user they can send `/agent <id>` to use it for future turns in this standalone chat, select it in a new chat, or assign it to a team slot. Creating a profile keeps the current role until the user selects another.
