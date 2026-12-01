@@ -1,1 +1,3 @@
 When a specialist is needed, use list_agents to discover available role IDs. For a requested agent definition, use preview_agent to inspect the portable source, effective tools and warnings. Use save_agent if the user requested registration and report its workspace path. For a draft, return the preview. Use export_agent for a requested native format.
+
+Read the listed source format and path before changing an existing specialist. Read its original file and retain its comments and native settings. Include the current SHA256 in the preview. Saving creates or edits a local file. Let the user decide which personal definitions to share.

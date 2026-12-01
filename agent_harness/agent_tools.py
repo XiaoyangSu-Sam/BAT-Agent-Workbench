@@ -3,7 +3,7 @@ from pathlib import Path
 from secrets import token_urlsafe
 
 from .agent_formats import MAX_SOURCE
-from .agent_profiles import AGENT_DIRS, SKILL_DIRS
+from .agent_profiles import AGENT_DIRS, SKILL_DIRS, direct_agent_format
 from .errors import HarnessError
 
 
@@ -23,6 +23,8 @@ def file_access(workspace, installed, scoped, profile, installation):
         if getattr(installed, "bundled", None) and target.is_relative_to(installed.bundled):
             return not write and (not restricted or any(target.is_relative_to(root) for root in selected))
         if write and any(target.is_relative_to(root) or target in root.parents for root in agent_roots):
+            return False
+        if write and target.is_relative_to(workspace) and direct_agent_format(target.relative_to(workspace)):
             return False
         if any(target.is_relative_to(root) for root in skill_roots):
             if write:
@@ -57,14 +59,14 @@ def register_builder_tools(add, profiles):
 
     def catalog():
         data = profiles.catalog()
-        return {"agents": [{k: role[k] for k in ("id", "name", "description", "source_path", "sha256")}
+        return {"agents": [{k: role[k] for k in ("id", "name", "description", "source_format", "source_path", "sha256")}
                            for role in data["agents"]], "warnings": data["warnings"]}
 
     add("list_agents", "List built-in roles and workspace agent definitions.", {}, [], catalog)
-    add("preview_agent", "Validate a draft native role file and preview its canonical Claude Code definition. "
+    add("preview_agent", "Validate a draft role. New roles are saved as Claude Code Markdown. Edit existing native files in their original format. "
         "Use the existing source SHA256 for an intended update. Each preview replaces this run's previous ticket.",
         inputs, ["content"], preview)
-    add("save_agent", "Register the agent from the most recent preview in this workspace's .claude/agents/ folder.",
+    add("save_agent", "Save the most recent agent preview locally, at the workspace source path shown by the preview.",
         {"ticket": {"type": "string", "minLength": 1, "maxLength": 100}}, ["ticket"], save, "write")
     add("export_agent", "Return a native agent file and destination compatibility notes.",
         {"role_id": identifier, "format": formats}, ["role_id", "format"], profiles.export)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1 — local agent discovery and editing
+
+- Open a workspace containing Claude Code, GitHub Copilot or Codex agent files to select them alongside built-in roles. Use `.github/agent.md` or `.claude/agent.md` for a single local role. Copilot Markdown downloads use the filename `agent.md`.
+- Inspect a role's instructions, allowed tools and Skill scope at the chat role picker. Edit its original Markdown or TOML with conflict detection. Built-in prompt edits are private installation overrides.
+- The offline package adds M6 for installations already on v0.10.0. [Local migration and verification](docs/updates/v0.10.1.md)
+
 ## 0.10.0 — BAT Agent Lab, chat projects and request checklists
 
 - Group new and existing conversations into projects. Each chat has its own role, history and context. Delete a standalone chat or clear a team member's conversation from the sidebar.

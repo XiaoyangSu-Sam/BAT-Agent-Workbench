@@ -24,6 +24,14 @@ COPILOT_ALIASES = {
     "write": "edit", "notebookedit": "edit", "shell": "execute", "bash": "execute",
     "powershell": "execute", "websearch": "web", "webfetch": "web",
 }
+VSCODE_TOOLS = {
+    "read/readFile": "Read", "search/listDirectory": "Glob", "search/fileSearch": "Glob",
+    "search/textSearch": "Grep", "edit/editFiles": "Edit", "execute/runInTerminal": "Bash",
+}
+COPILOT_INVOCATION_DEFAULTS = {"user-invocable": True, "disable-model-invocation": False, "infer": True}
+COPILOT_FIELDS = {
+    "name", "description", "model", "tools", "target", "metadata", "argument-hint", *COPILOT_INVOCATION_DEFAULTS,
+}
 READ_DEFAULT = ["Read", "Glob", "Grep"]
 CODEX_FEATURES = {"shell_tool", "apps", "plugins", "memories", "request_permissions_tool"}
 CODEX_MODEL_OPTIONS = {"model_reasoning_effort", "model_reasoning_summary", "model_verbosity"}
@@ -69,7 +77,7 @@ class FrontmatterLoader(yaml.SafeLoader):
         return result
 
 
-def read_source(content, format):
+def read_source(content, format, *, allow_plain=False):
     if not isinstance(content, str) or len(content) > MAX_SOURCE or "\x00" in content:
         raise invalid(f"Use a UTF-8 agent file of up to {MAX_SOURCE} characters.")
     try:
@@ -82,17 +90,30 @@ def read_source(content, format):
             meta = tomllib.loads(content)
             body = meta.pop("developer_instructions", None)
         elif format in {"claude", "copilot"}:
-            lines = content.splitlines(keepends=True)
-            if not lines or lines[0].rstrip("\n") != "---":
+            start = content.lstrip() if format == "copilot" else content
+            lines = start.splitlines(keepends=True)
+            if lines and lines[0].rstrip() == "---":
+                end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
+                if end is None:
+                    raise invalid("Close the YAML frontmatter with a --- line.")
+                header = lines[1:end]
+                meta = yaml.load("".join(header), Loader=FrontmatterLoader)
+                if (format == "copilot" and meta is None
+                        and all(not line.strip() or line.lstrip().startswith("#") for line in header)):
+                    meta = {}
+                body = "".join(lines[end + 1:])
+            elif format == "copilot" and allow_plain and not re.match(r"---(?:\s|$)", start):
+                # A missing opening delimiter must not turn a tool or invocation restriction into prose.
+                key = re.match(r"([\w-]+):(?=\s|$)", start)
+                if key and (key[1] in COPILOT_FIELDS or key[1] in {"mcp-servers", "hooks", "agents", "strict-tools-list"}
+                            or any(line.rstrip() == "---" for line in lines)):
+                    raise invalid("Place Copilot metadata between --- lines before the instructions.")
+                meta, body = {}, content
+            else:
                 raise invalid("Place YAML frontmatter between --- lines at the start of the file.")
-            end = next((i for i in range(1, len(lines)) if lines[i].rstrip("\n") == "---"), None)
-            if end is None:
-                raise invalid("Close the YAML frontmatter with a --- line.")
-            meta = yaml.load("".join(lines[1:end]), Loader=FrontmatterLoader)
-            body = "".join(lines[end + 1:])
         else:
             raise invalid("Choose claude, codex or copilot as the agent format.")
-    except (tomllib.TOMLDecodeError, yaml.YAMLError, RecursionError) as exc:
+    except (ValueError, OverflowError, yaml.YAMLError, RecursionError) as exc:
         raise invalid("Agent metadata could not be parsed. Check the selected format and syntax.") from exc
     if not isinstance(meta, dict):
         raise invalid("Agent metadata must be a mapping.")
@@ -105,27 +126,62 @@ def markdown(meta, body):
     return "---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True) + "---\n\n" + body + "\n"
 
 
-def parse_profile(content, format, filename=""):
-    meta, body = read_source(content, format)
+def copilot_details(meta, filename, body, warnings):
+    target = meta.get("target", "vscode")
+    if target not in ("vscode", "github-copilot"):
+        raise invalid("Copilot target must be vscode or github-copilot.")
+    for field, default in COPILOT_INVOCATION_DEFAULTS.items():
+        if meta.get(field, default) is not default:
+            raise invalid(f"BAT supports only {field}: {str(default).lower()} for selectable workspace roles.")
+    if "metadata" in meta:
+        metadata = meta["metadata"]
+        if not isinstance(metadata, dict) or any(not isinstance(value, str) for value in metadata.values()):
+            raise invalid("Copilot metadata must be a mapping of string keys to string values.")
+    if "argument-hint" in meta and not isinstance(meta["argument-hint"], str):
+        raise invalid("Copilot argument-hint must be a string.")
+    for field in ("metadata", "argument-hint"):
+        if field in meta:
+            warnings.append(f"Copilot {field} applies only in the source host.")
+
+    stem = None
+    if filename:
+        if (not isinstance(filename, str) or "/" in filename or "\\" in filename
+                or not filename.lower().endswith(".md")):
+            raise invalid("Use a Markdown filename without a directory for the Copilot profile.")
+        if filename.startswith("."):
+            raise invalid("Use agent.md or a named Markdown file for the Copilot profile.")
+        stem = re.sub(r"(?:\.agent)?\.md$", "", filename, flags=re.I)
+    display = meta.get("name", stem)
+    if not isinstance(display, str) or not display.strip() or re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", display):
+        raise invalid("Provide a single-line Copilot name or a source filename for the display name.")
+    desc = meta.get("description")
+    if "description" not in meta and target != "github-copilot":
+        first = body.splitlines()[0]
+        heading = re.match(r"#{1,6}[ \t]+(.*)", first)
+        desc = (re.sub(r"[ \t]#+[ \t]*$", "", heading[1]) if heading else first)[:2000]
+    return stem if stem is not None else display, display.strip(), desc
+
+
+def parse_profile(content, format, filename="", *, source_info=None):
+    """Populate optional catalog metadata separately from the portable Claude fields."""
+    meta, body = read_source(content, format, allow_plain=bool(filename))
     warnings = []
     base = {"name", "description", "model"}
     supported = {
         "claude": base | {"tools", "disallowedTools", "skills", "maxTurns", "permissionMode", "color", "effort", "x-bat-model-connection"},
-        "copilot": base | {"tools", "target", "metadata"},
+        "copilot": COPILOT_FIELDS,
         "codex": base | {"features", "sandbox_mode"} | CODEX_MODEL_OPTIONS,
     }
     unsupported = sorted(set(meta) - supported[format])
     if unsupported:
-        raise invalid("BAT cannot enforce these profile fields: " + ", ".join(unsupported) + ". Adapt the source before importing.")
+        raise invalid("BAT cannot enforce profile fields " + ", ".join(unsupported) + ".")
+    name = meta.get("name")
     desc = meta.get("description")
+    display_name = None
+    if format == "copilot":
+        name, display_name, desc = copilot_details(meta, filename, body, warnings)
     if not isinstance(desc, str) or not desc.strip() or len(desc.strip()) > 2000:
         raise invalid("Provide a description of 1 to 2000 characters.")
-    name = meta.get("name")
-    if format == "copilot" and filename:
-        if (not isinstance(filename, str) or "/" in filename or "\\" in filename
-                or not filename.lower().endswith(".md")):
-            raise invalid("Use a Markdown filename without a directory for the Copilot profile.")
-        name = re.sub(r"(?:\.agent)?\.md$", "", filename, flags=re.I)
     if format != "claude" and isinstance(name, str):
         name = re.sub(r"[ _]+", "-", name.strip().lower())
     role_id = agent_id(name)
@@ -184,26 +240,25 @@ def parse_profile(content, format, filename=""):
             fields["permissionMode"] = "plan"
         elif sandbox == "workspace-write":
             portable = [v for v in portable if v in (*READ_DEFAULT, "Edit", "Write")]
-            warnings.append("BAT limits workspace-write to its scoped file tools. Local process execution is unavailable for this import.")
-        warnings.append("Codex permissions belong to the parent session. BAT uses the explicit tool list in this preview.")
+            warnings.append("BAT limits workspace-write to its scoped file tools. Local process execution is unavailable for this role.")
+        warnings.append("Codex permissions belong to the parent session. BAT uses the role's displayed tool list.")
     elif "tools" not in meta:
         portable = READ_DEFAULT.copy()
-        warnings.append("The source inherits its host tools. BAT defaults this import to Read, Glob and Grep.")
+        warnings.append("The source inherits its host tools. BAT defaults this role to Read, Glob and Grep.")
     else:
         for tool in as_names(meta["tools"], "tools"):
             if format == "copilot":
                 alias = COPILOT_ALIASES.get(tool.lower(), tool.lower())
                 if alias in COPILOT_TOOLS:
                     portable.extend(COPILOT_TOOLS[alias])
+                elif meta.get("target") != "github-copilot" and tool in VSCODE_TOOLS:
+                    portable.append(VSCODE_TOOLS[tool])
+                elif tool == "edit/createFile" and meta.get("target") != "github-copilot":
+                    warnings.append("Omitted edit/createFile because BAT's Write tool can also overwrite existing files.")
                 else:
-                    warnings.append(f"Unavailable Copilot tool omitted: {tool}.")
+                    warnings.append(f"Copilot tool omitted because BAT has no supported mapping for {tool}.")
             else:
                 portable.append(tool)
-    if format == "copilot":
-        if "target" in meta or "metadata" in meta:
-            warnings.append("Copilot target and display metadata apply only in the source host.")
-        if not meta.get("name") and not filename:
-            raise invalid("Provide the source filename or a profile name.")
     denied = set()
     for name in as_names(meta.get("disallowedTools", []), "disallowedTools"):
         # Claude applies a deny specifier to the whole tool for subagents.
@@ -223,12 +278,14 @@ def parse_profile(content, format, filename=""):
     fields["tools"] = allowed
     native_model = meta.get("model", "inherit")
     if not isinstance(native_model, str) or not native_model.strip() or len(native_model) > 200:
-        raise invalid("Choose a native model name or inherit.")
+        raise invalid("Choose a single native model name or inherit.")
     if format == "claude":
         if "model" in meta:
             fields["model"] = native_model
     elif native_model != "inherit":
-        warnings.append("The canonical Claude file inherits its host model. BAT uses the configured connection binding.")
+        warnings.append("BAT resolves the source model through its configured connections.")
+    if source_info is not None:
+        source_info["display_name"] = display_name or role_id
     return fields, body, native_model, meta.get("x-bat-model-connection"), warnings
 
 
@@ -271,7 +328,7 @@ def export_profile(fields, body, runtime_tools, format, *, model_bound=False):
         if fields.get("skills"):
             warnings.append("Configure these Skills separately in Copilot: " + ", ".join(fields["skills"]) + ".")
         result = markdown({"name": name, "description": fields["description"], "tools": aliases}, body)
-        filename = name + ".agent.md"
+        filename = "agent.md"
     else:
         raise invalid("Choose claude, codex or copilot as the export format.")
     if format != "claude" and (model_bound or fields.get("model", "inherit") != "inherit"):

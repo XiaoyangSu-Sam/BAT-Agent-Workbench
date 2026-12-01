@@ -45,7 +45,7 @@ Keep deployment-specific prompts and working notes outside the release repositor
 
 From the repository root, start `scripts/workbench_fixture.py` with the project interpreter. In a second terminal at the same root, run `node scripts/workbench-smoke.cjs <path-to-installed-playwright-module>`. Use the existing Chromium installation for that Playwright version. The fixture uses loopback ports 18767 and 18768 and disposable data. Stop it with Ctrl+C after the check.
 
-Run `node scripts/agent-workbench-smoke.cjs <path-to-installed-playwright-module>` against a fresh fixture for role creation, native exports, team messaging and role-specific session history.
+Run `node scripts/agent-workbench-smoke.cjs <path-to-installed-playwright-module>` against a fresh fixture for role creation, native source inspection and editing, exports, team messaging and role-specific session history. The native routing tests send requests to a disposable loopback model endpoint to inspect the actual role instructions, tools and Skill content.
 
 The slash-command browser check starts BAT and a scripted HTTP model on disposable loopback ports. Run `node scripts/slash-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` to exercise keyboard and mouse selection, role scope, one-turn modes and creation from chat.
 

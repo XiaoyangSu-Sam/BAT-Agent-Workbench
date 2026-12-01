@@ -81,6 +81,9 @@ Errors use {error:{code,message,stage,retryable,...}}. Validation errors never e
 | GET /api/skills/{id} | Skill instructions and resource names |
 | POST /api/skills/refresh | Refresh catalog while idle |
 | GET/POST /api/projects | List project IDs and names in the active filesystem workspace or create one with `{name}`. |
+| GET /api/agents | List built-in roles and compatible native files in the active workspace, including role tools, Skills and discovery warnings. |
+| GET /api/agents/{id}/source | Open a role's original source, write destination and SHA256. Send the displayed workspace as a query parameter. |
+| POST /api/agents/{id}/source/preview or /api/agents/{id}/source | Preview or save original-format edits using the observed workspace, source path and SHA256. [Profile API](agent-profiles.md#local-api) |
 | GET/POST /api/sessions | List visible conversations, optionally filtering by `project_id` (empty selects ungrouped) or searching titles with `q`. Create with `{title,role_id?,approval_mode?,project_id?,workspace?}`. |
 | POST /api/sessions/{id}/project | Move a conversation into the supplied `project_id`. Send `null` to move it back to Ungrouped. |
 | GET /api/sessions/{id} | Messages and runs |

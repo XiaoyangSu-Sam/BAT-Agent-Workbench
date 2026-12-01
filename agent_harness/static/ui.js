@@ -224,15 +224,16 @@ function createDraftSession(title){
 }
 function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();requestedTools.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runStatus").textContent="Ready";contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
 function clearMessages(){for(const node of [...$("messages").children])if(node.id!=="welcome")node.remove();$("welcome").classList.remove("hidden");}
-async function loadSession(id, draftRoleId="general"){if(submitting)return;$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;openedSession=null;localStorage.setItem("bat.session",id||"");clearMessages();resetRun();setBusy(false);error("");
+async function loadSession(id, draftRoleId, refreshRoles=false){if(submitting)return;$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;openedSession=null;localStorage.setItem("bat.session",id||"");clearMessages();resetRun();setBusy(false);error("");
  hub.sessionChanged();goalUI.reset();if(id)goalUI.load(id);
  draftApprovalMode=null;
  selectedSkills.clear();updateContext();
- if(!id)$("rolePicker").value=draftRoleId;
+ if(!id && draftRoleId)agentWorkbench.showRole({role_id:draftRoleId});
+ if(refreshRoles){await agentWorkbench.refresh();if(mine!==generation)return;}
  renderSessions();loadSkills().catch(e=>error(e.message));if(!id){await listSessions();return;}
  const {messages,runs,...session}=await api("/sessions/"+id);
  if(mine!==generation)return;
- openedSession=session;
+ openedSession=session;agentWorkbench.showRole(session);
  for(const m of messages)if(!m._goal_continuation&&["user","assistant"].includes(m.role))addMessage(m.role,m.content,m._reasoning,m._model_elapsed_ms);
  await listSessions();
  if(mine===generation&&runs.length){runId=runs[0].id;await poll(++generation,true);}}

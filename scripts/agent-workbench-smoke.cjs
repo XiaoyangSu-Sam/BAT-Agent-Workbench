@@ -36,7 +36,7 @@ const {chromium} = require(path.resolve(process.argv[2]));
     await agents.getByRole("button", {name:"Save agent"}).click();
     await agents.getByText("Saved " + name, {exact:true}).waitFor();
     await agents.getByLabel("Workspace agent").selectOption(name);
-    for (const [format, filename] of [["claude", name+".md"], ["copilot", name+".agent.md"], ["codex", name+".toml"]]) {
+    for (const [format, filename] of [["claude", name+".md"], ["copilot", "agent.md"], ["codex", name+".toml"]]) {
       await agents.getByLabel("Export as").selectOption(format);
       await agents.getByRole("button", {name:"Preview export"}).click();
       await page.waitForFunction(name => document.querySelector('[aria-label="Exported definition"]')?.value.includes(name), name);
@@ -72,7 +72,8 @@ const {chromium} = require(path.resolve(process.argv[2]));
     assert.equal(await page.locator("#model").isEnabled(), true);
     await page.reload();
     await page.waitForFunction(() => document.querySelector("#rolePicker").value === "reviewer");
+    await require("./native-agent-workbench-smoke.cjs")(page);
     assert.deepEqual(failures, []);
-    console.log("Agent creation, three native exports, team handoff, role chat and reload passed.");
+    console.log("Agent creation, exports, team handoff, native source edits, Skill routing and chat reload passed.");
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; });

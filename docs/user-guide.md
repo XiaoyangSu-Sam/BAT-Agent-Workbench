@@ -24,6 +24,8 @@ BAT stores the transcript in `.harness/runs.sqlite3` under the BAT startup root.
 
 ## Conversation
 
+Open **New chat**, choose a role and select **Inspect agent** to see its local definition, configured tools and Skills. Compatible agents already in the open workspace appear alongside built-in roles. For example, open the folder containing `.github/agents/` to see its Copilot roles. Save an edit and send the next message to use the updated instructions. [Find and edit an agent](agent-profiles.md)
+
 Type a question or task, then Send or Ctrl+Enter. Examples:
 
 - Explain the current project before changing it.

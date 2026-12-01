@@ -4,6 +4,8 @@ General answers ordinary questions, translates text, summarizes material and dev
 
 ## Customize an installation
 
+Select a built-in role in the chat role picker and choose **Inspect agent**. Open its local instructions, edit the Markdown and preview and save the change. The editor identifies both the active source and the local destination under `config/prompts/`. A built-in role's tool policy is part of BAT. Use **Create custom copy** to build a workspace role with a different policy.
+
 The shipped English prompts are Markdown files under `agent_harness/prompts/`. To change one, copy it under the same name into `config/prompts/` in BAT's installation directory. Edit that copy in UTF-8. For example, a new Planner override can start with the shipped file.
 
 ```powershell
@@ -28,7 +30,7 @@ Add a preference such as “End the plan with the decisions the project owner st
 | Summarizing earlier records and interpreting the handoff | `context-handoff.md`, `compacted-history.md` |
 | A turn with no tools, and the JSON response format | `text-only.md`, `json-protocol.md`, `json-tools.md` |
 
-Keep the JSON action names, keys and envelope aligned with the protocol accepted by the server. For a specialist that belongs to a single workspace, save a Markdown role definition under `.claude/agents/` in that workspace. Its frontmatter selects its tool and Skill scope. Its body supplies its instructions. A specialist assigned to a team slot receives both the slot's instructions and its own. [Agent profile formats and examples](agent-profiles.md)
+Keep the JSON action names, keys and envelope aligned with the protocol accepted by the server. Workspace specialists can use Claude Code Markdown, Copilot Markdown or Codex TOML. Claude frontmatter can select named Skills to preload alongside the role's own instructions. A specialist assigned to a team slot receives both the slot's instructions and its own. [Agent profile formats and examples](agent-profiles.md)
 
 ## What reaches the model
 

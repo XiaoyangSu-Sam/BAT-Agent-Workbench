@@ -24,9 +24,21 @@ Request Writer and Request Auditor stand-alone chats belong to their original wo
 2. The model calls `preview_agent` with native source. The result shows the effective tools, Skills, model binding and canonical file content. A request to create the role can then use `save_agent`. Only the latest preview ticket from that run can be saved. The conversation’s normal write approval policy applies.
 3. Open the role picker in a new chat. BAT discovers the saved file in the active workspace. Existing role chats read the current definition at the beginning of the next run.
 
-The **Agents** dialog also accepts a file or pasted text. Choose its source format, preview the definition and save it. **Load profile** opens an existing definition for editing. Saving an update requires its current SHA256. To copy a built-in, give the copy a new name.
+For an existing role, choose **Inspect agent** beside the chat role picker. The inspector identifies the local file, allowed tools, named Skills and model binding. Preview and save to edit the original Markdown or TOML. Built-in roles can save an installation-local prompt override or be copied to a new workspace role. Saving uses the workspace, source path and file hash you opened. Reopen the source after an external edit. The next run in that role uses the saved instructions. Activity's `context_prepared` event records the actual tool names and preloaded Skill IDs for that run.
 
-New definitions go in `.claude/agents/<id>.md`. BAT also discovers definitions in subdirectories of that folder. The frontmatter name identifies the role. Conflicting names, reserved built-in names and invalid definitions appear in catalog warnings. The active workspace determines which custom roles are available. A standalone chat created with a custom role belongs to its original workspace. Reopen that workspace to resume the chat with its role definition and model binding.
+Open the folder containing the hidden directories as the BAT workspace. Compatible definitions appear together without an import.
+
+| Workspace file | How BAT identifies it |
+| --- | --- |
+| `.claude/agents/<file>.md` | Claude YAML frontmatter supplies the role id, tool list and optional named Skills. |
+| `.github/agents/<id>.md` | The filename supplies the id. A native display name appears in the picker when provided. A Markdown-only role can use its first nonempty line for its description. |
+| `.codex/agents/<file>.toml` | The native `name` and `developer_instructions` supply the role id and instructions. |
+| `.github/agent.md` | The project's single Copilot-format role has the id `agent`. Its optional frontmatter name appears in the picker. |
+| `.claude/agent.md` | BAT recognizes a single Claude definition directly under `.claude` using its frontmatter name. |
+
+BAT also scans subdirectories of the three agent directories. Files such as `AGENTS.md`, `CLAUDE.md` and `.github/copilot-instructions.md` describe project-wide instructions and stay out of the role picker. A duplicate role id disables its competing definitions and lists their paths. Reserved names and invalid or unsupported definitions produce a catalog warning. A custom-role chat belongs to its original workspace.
+
+**Agents** also accepts an imported file or pasted text. New definitions created or imported through BAT are saved as `.claude/agents/<id>.md`. Tools refer to capabilities registered by the runtime. Named Skills refer to existing Skill directories. Edit the role file to change these assignments. Registration and inspection run locally. Saving a definition does not commit or push files. To keep a new untracked personal role out of Git in a shared workspace, add its exact path to that checkout's `.git/info/exclude`. An already tracked file follows the project's normal review workflow.
 
 ```markdown
 ---
@@ -68,17 +80,17 @@ Use `skills: [my-skill]` to preload a Skill’s complete `SKILL.md` in the role 
 
 Custom roles get access to the named Skills. A role with an empty selection has an empty Skill catalog. Providing a Skill preloads its instructions even when the role lacks the `Skill` tool. Reading a resource additionally requires the relevant read tool. Invoking its script or notebook requires the corresponding execution tool. Built-in roles use the installed catalog. Tool schemas and dispatch both use the role’s effective permissions.
 
-Ordinary model-dispatched file writes protect the workspace’s `.claude/agents`, `.codex/agents` and `.github/agents` directories. Scoped file reads, searches and script lookups also check the selected Skill folders. An approved local program runs with the operating-system account’s access and can change files independently of those BAT file checks. The JupyterHub tools use the separately selected remote target and are available to General and Coding when connected. Read-only roles have no execution tool.
+Ordinary model-dispatched file writes protect the three agent directories and the recognized direct role files. Scoped file reads, searches and script lookups also check the selected Skill folders. An approved local program runs with the operating-system account’s access and can change files independently of those BAT file checks. The JupyterHub tools use the separately selected remote target and are available to General and Coding when connected.
 
 ## Models and export
 
-With `model: inherit` or an omitted model, the role uses the chat’s selected BAT connection. An explicit native model must match a configured BAT connection id or a unique served model name. For other models, select the intended connection in the preview. BAT saves an explicit local binding as `x-bat-model-connection` in the workspace definition. Exported files omit this field. The API returns the effective connection id separately. To clear a binding, load the profile, choose **Inherit session connection** and use `model: inherit` or remove the native model field before saving.
+With `model: inherit` or an omitted model, the role uses the chat’s selected BAT connection. An explicit native model must match a configured BAT connection id or a unique served model name. For a new import, the connection selector can write a local binding as `x-bat-model-connection` in its new Claude-format definition. Exported files omit this field. When editing an existing Claude source, remove that binding and use an omitted or inherited model to restore chat selection. Existing Copilot and Codex profiles retain the model setting from their native files.
 
 | Destination | Project file | Transfer behavior |
 | --- | --- | --- |
 | Claude Code | `.claude/agents/<id>.md` | Exports YAML frontmatter and a Markdown prompt with explicit native tools. Claude preloads selected Skills and the native `Skill` tool can discover additional Skills in that host. |
 | Codex | `.codex/agents/<id>.toml` | Exports the native name, description, developer instructions and supported feature reductions. The parent Codex session controls the sandbox and effective tools and Skills. Configure it to match the intended access before use. |
-| VS Code / GitHub Copilot | `.github/agents/<id>.agent.md` | Exports instructions and explicit native tool aliases. An alias is emitted when the BAT role grants its full group. For example, `search` requires both listing and text search. |
+| Copilot Markdown | `.github/agent.md` for BAT or `.github/agents/<id>.md` for a named GitHub role | **Export file** downloads `agent.md`. Use it directly in the BAT project’s `.github/` folder. To share several roles in GitHub, give each download its own filename under `.github/agents/`. An alias is emitted when the BAT role grants its full tool group. |
 
 Third-party Codex TOML imports default to workspace reads. An explicit `sandbox_mode = "workspace-write"` narrows to BAT’s workspace read and edit tools. A `read-only` declaration forces read-only operation. BAT’s own Codex downloads include a TOML comment carrying the portable tool list for re-import. Native Codex ignores this comment. Reasoning and verbosity preferences use the BAT connection defaults and produce a preview note. Unsupported native security or Skill configuration requires an adaptation before import.
 
@@ -94,8 +106,11 @@ Use the workbench’s existing same-origin token for these endpoints.
 | --- | --- |
 | List agents and discovery warnings | `GET /api/agents` |
 | Inspect a role and its bindings | `GET /api/agents/{id}` |
-| Validate and preview the canonical file | `POST /api/agents/preview` |
-| Save the canonical file | `POST /api/agents/save` |
+| Read active source, native format, write destination and SHA256 | `GET /api/agents/{id}/source?workspace=...` |
+| Preview an edit to that source | `POST /api/agents/{id}/source/preview` |
+| Save an edit at the same path | `POST /api/agents/{id}/source` |
+| Preview a new definition or import | `POST /api/agents/preview` |
+| Register a definition | `POST /api/agents/save` |
 | Export native source and compatibility notes | `GET /api/agents/{id}/export?format=claude\|codex\|copilot` |
 
-Preview and save accept `content`, `format`, optional `filename` and optional `model_id`. For existing files, include `expected_sha256` from the loaded profile when saving. The response contains `agent`, `content`, `filename` and `warnings`. A preview can also include `target_format` to receive an `export` object with the native destination file and its warnings before registration. Exports of saved profiles include the canonical source SHA256 for conflict checking.
+New-definition preview and save accept `content`, `format`, optional `filename`, `model_id` and `workspace`. A preview can also include `target_format` for a native export and compatibility notes. Source edits take `content`, `workspace`, `source_path` and `expected_sha256` from the opened source. The empty hash on a packaged built-in permits creation of its first private override. A stale edit returns HTTP 409.

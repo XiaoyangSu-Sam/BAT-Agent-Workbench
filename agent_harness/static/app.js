@@ -47,7 +47,7 @@ function initAppEvents(){
  slashCommands.init();goalUI.init();chatProjects.init();
  $("rolePicker").addEventListener("change",()=>loadSkills().catch(e=>error(e.message)));
  $("composer").onsubmit=send;$("prompt").onkeydown=e=>{if(!e.isComposing&&e.keyCode!==229&&(e.ctrlKey||e.metaKey)&&e.key==="Enter")send(e);};
- $("newSession").onclick=()=>loadSession(null).catch(e=>error(e.message));
+ $("newSession").onclick=()=>loadSession(null,undefined,true).catch(e=>error(e.message));
  $("model").onchange=()=>{activateModel($("model").value);loadSkills().catch(e=>error(e.message));};
  $("policy").onchange=changeApprovalMode;
  $("providerBadge").onclick=()=>checkSelectedModel(true);

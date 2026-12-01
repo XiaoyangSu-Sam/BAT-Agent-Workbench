@@ -41,7 +41,7 @@ def test_workspace_profile_save_reopen_conflict_and_exports(settings, skills):
     assert tomllib.loads(codex["content"])["developer_instructions"] == "Revised instructions."
     assert any("parent" in note.lower() for note in codex["warnings"])
     copilot = reopened.export("trace-reader", "copilot")
-    assert copilot["filename"] == "trace-reader.agent.md"
+    assert copilot["filename"] == "agent.md"
     parsed = reopened.preview(copilot["content"], format="copilot")["agent"]
     assert "write_file" not in parsed["tools"]
     assert parsed["instructions"] == "Revised instructions."

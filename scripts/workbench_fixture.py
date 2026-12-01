@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import threading
 import uuid
@@ -19,6 +20,26 @@ root = Path(tempfile.mkdtemp(prefix="bat-workbench-qa-"))
 (root/"workspace/long.py").write_text("\n".join("# line "+str(i)+" "+"x"*90 for i in range(500))+"\n")
 (root/"skills/local-coding").mkdir(parents=True)
 (root/"skills/local-coding/SKILL.md").write_text("---\nname: Local coding\ndescription: Read, edit and run local code.\n---\nRead the file before editing.\n")
+native_sources = {
+    ".github/agents/ledger-reader.md": (
+        "---\n# Keep this host comment.\nname: Ledger Reader\ndescription: Read ledger entries.\n"
+        "tools: [read]\ntarget: vscode\nmetadata:\n  owner: ledger-team\n---\nUse QA_PROFILE_LEDGER.\n"),
+    ".codex/agents/table-editor.toml": (
+        '# Keep this host comment.\nname = "table_editor"\ndescription = "Edit project tables."\n'
+        'sandbox_mode = "workspace-write"\nmodel_reasoning_effort = "low"\n'
+        'developer_instructions = "Use QA_PROFILE_TABLE."\n'),
+    ".claude/agents/field-guide.md": (
+        "---\nname: field-guide\ndescription: Review field notes.\ntools: [Read, Skill]\n"
+        "skills: [Field cards]\n---\nUse QA_PROFILE_GUIDE.\n"),
+    ".github/skills/reference-cards/SKILL.md": (
+        "---\nname: Field cards\ndescription: Verify field notes.\n---\nUse QA_PROFILE_NAMED_SKILL.\n"),
+    ".github/agent.md": (
+        "---\nname: agent\ndescription: Explain the inbox.\ntools: []\n---\nUse QA_PROFILE_INBOX.\n"),
+}
+for relative, content in native_sources.items():
+    target = root / "workspace" / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content.encode("utf-8"))
 metrics = {"requests":0,"anonymous":0,"authenticated":0,"secondary_probes":0,"secondary_runs":0,"searches":0}
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args): pass
@@ -58,6 +79,11 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("tools"):
                 metrics["secondary_runs"] += 1
         messages=body["messages"]
+        if messages[-1] == {"role": "user", "content": "Check the native instructions for this conversation."}:
+            instructions = "\n".join(m["content"] for m in messages if m["role"] == "system")
+            markers = sorted(re.findall(r"\bQA_PROFILE_[A-Z_]+\b", instructions))
+            reply = {"role": "assistant", "content": " ".join(markers) or "No native instructions."}
+            return self.respond(200, {"choices": [{"message": reply, "finish_reason": "stop"}]})
         if not body.get("tools"):
             reply={"role":"assistant","content":"OK"}
         else:

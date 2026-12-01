@@ -36,6 +36,8 @@ Use this guide when changing the BAT Agent Lab repository. Start with the user's
 
 Use the migration archive and its extracted files only to transfer changes. Merge required code, prompts, agent profiles, Skills and their resources, UI assets, configuration templates, dependency declarations and tests into tracked paths in the destination repository. Resolve imports, launch commands and asset paths from that checkout. Keep secrets and runtime data in the destination's usual stores. Record this rule in the receiving project's instructions and use its normal commit and review process.
 
+Ship the profile framework, shared defaults and fictional test fixtures. Treat each operator's own agent files, prompt overrides and private Skills as local data. Exercise automatic workspace discovery and in-place editing with disposable files. The operator decides which definitions to commit and share.
+
 Verify the destination commit from a fresh checkout where the archive, extracted files, merge directory and source checkout are unavailable. Use the destination's approved dependencies and configuration. Build if required, start BAT, run the tests and exercise the transferred feature. The operator can then delete the transfer materials and retain rollback backups separately.
 
 ## Publishing code and prompts
