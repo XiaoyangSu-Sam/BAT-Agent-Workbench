@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id), token=document.querySelector('meta[name
 let config,sessionId=null,runId=null,after=0,generation=0,approvalId,events=[],busy=false,selectedSkills=new Set();
 let skillsScope = "", skillsRequest = 0;
 let sessionRecords=[];
+let openedSession=null;
 let draftApprovalMode = null;
 let savingApprovalMode = false;
 const approvalDescriptions = {
@@ -113,16 +114,47 @@ async function showSkill(id) {
 function renderSessions(){
  const host=$("sessions"),query=$("sessionFilter").value.trim().toLowerCase();host.replaceChildren();
  const matches=sessionRecords.filter(s=>s.title.toLowerCase().includes(query));
- for(const s of matches){const button=el("button",undefined,"session-item"+(s.id===sessionId?" active":""));button.dataset.sessionId=s.id;button.title=s.title;
- button.setAttribute("aria-current",s.id===sessionId?"true":"false");button.append(el("span",s.title,"session-title"),el("span",new Date((s.updated||s.created)*1000).toLocaleDateString(undefined,{month:"short",day:"numeric"}),"session-date"));
- button.onclick=()=>loadSession(s.id).catch(e=>error(e.message));host.append(button);}
+ for(const s of matches){
+  const row=el("div",undefined,"session-row");
+  const button=el("button",undefined,"session-item"+(s.id===sessionId?" active":""));
+  button.dataset.sessionId=s.id;button.title=s.title;
+  button.setAttribute("aria-current",s.id===sessionId?"true":"false");
+  button.append(el("span",s.title,"session-title"),el("span",new Date((s.updated||s.created)*1000).toLocaleDateString(undefined,{month:"short",day:"numeric"}),"session-date"));
+  button.onclick=()=>loadSession(s.id).catch(e=>error(e.message));
+  const remove=el("button",s.team_id?"Clear":"Delete","session-remove");
+  remove.title=(s.team_id?"Clear chat history":"Delete conversation")+' “'+s.title+'”';
+  remove.setAttribute("aria-label",remove.title);
+  remove.onclick=()=>deleteConversation(s,remove).catch(e=>error(e.message));
+  row.append(button,remove);host.append(row);
+ }
  if(!matches.length)host.append(el("p",query?"No matching conversations.":"Your conversations will appear here.","session-empty"));
- const current=sessionRecords.find(s=>s.id===sessionId);$("conversationTitle").textContent=current?.title||"New conversation";
+ const current=sessionRecords.find(s=>s.id===sessionId)||openedSession;$("conversationTitle").textContent=current?.title||"New conversation";
  agentWorkbench.showRole(current);
  renderApprovalMode();
 }
+async function deleteConversation(session, button) {
+ if (session.id===sessionId && (busy || submitting)) {
+  error("Stop the current task before deleting its chat history.");
+  return;
+ }
+ const question=session.team_id
+  ? 'Clear the history of “'+session.title+'”? Shared tasks and reviews will stay on the team board.'
+  : 'Permanently delete “'+session.title+'” and its saved chat history?';
+ if (!window.confirm(question)) return;
+ button.disabled=true;
+ try {
+  await api("/sessions/"+encodeURIComponent(session.id),undefined,"DELETE");
+  if (sessionId===session.id) {
+   $("prompt").value="";
+   await loadSession(null);
+   $("prompt").focus();
+  } else {
+   await listSessions();
+  }
+ } finally { button.disabled=false; }
+}
 function renderApprovalMode() {
- const current = sessionRecords.find(s => s.id === sessionId);
+ const current = sessionRecords.find(s => s.id === sessionId) || openedSession;
  const mode = current?.approval_mode || draftApprovalMode || config.execution.approval_mode;
  const automatic = !!current?.allow_all_execution && mode !== "trusted";
  $("policy").value = mode;
@@ -160,16 +192,18 @@ async function changeApprovalMode() {
 async function listSessions(){sessionRecords=await api("/sessions");renderSessions();return sessionRecords;}
 function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();requestedTools.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runStatus").textContent="Ready";contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
 function clearMessages(){for(const node of [...$("messages").children])if(node.id!=="welcome")node.remove();$("welcome").classList.remove("hidden");}
-async function loadSession(id, draftRoleId="general"){if(submitting)return;$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;localStorage.setItem("bat.session",id||"");clearMessages();resetRun();setBusy(false);error("");
+async function loadSession(id, draftRoleId="general"){if(submitting)return;$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;openedSession=null;localStorage.setItem("bat.session",id||"");clearMessages();resetRun();setBusy(false);error("");
  hub.sessionChanged();goalUI.reset();if(id)goalUI.load(id);
  draftApprovalMode=null;
  selectedSkills.clear();updateContext();
  if(!id)$("rolePicker").value=draftRoleId;
- renderSessions();loadSkills().catch(e=>error(e.message));if(!id){await listSessions();return;}const s=await api("/sessions/"+id);
+ renderSessions();loadSkills().catch(e=>error(e.message));if(!id){await listSessions();return;}
+ const {messages,runs,...session}=await api("/sessions/"+id);
  if(mine!==generation)return;
- for(const m of s.messages)if(!m._goal_continuation&&["user","assistant"].includes(m.role))addMessage(m.role,m.content,m._reasoning,m._model_elapsed_ms);
+ openedSession=session;
+ for(const m of messages)if(!m._goal_continuation&&["user","assistant"].includes(m.role))addMessage(m.role,m.content,m._reasoning,m._model_elapsed_ms);
  await listSessions();
- if(mine===generation&&s.runs.length){runId=s.runs[0].id;await poll(++generation,true);}}
+ if(mine===generation&&runs.length){runId=runs[0].id;await poll(++generation,true);}}
 function searchSources(results) {
  const list = el("ol", undefined, "search-sources");
  for (const hit of results) {

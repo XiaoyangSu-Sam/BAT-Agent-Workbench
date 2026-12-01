@@ -264,6 +264,16 @@ def create_app(root=None, model_factory=None):
     async def session(session_id: str):
         return {**manager.session(session_id), "runs":store.runs(session_id)}
 
+    @app.delete("/api/sessions/{session_id}")
+    async def delete_session(session_id: str):
+        manager._check_session(store.session_scope(session_id))
+        if manager.hubs.changing:
+            raise HarnessError("workspace_busy", "Wait for the JupyterHub connection change to finish.")
+        if session_id in manager.hubs.active or session_id in manager.hubs.pending:
+            raise HarnessError("workspace_busy", "Disconnect this chat from JupyterHub before deleting its history.")
+        store.delete_session(session_id)
+        return {"id": session_id}
+
     @app.post("/api/sessions/{session_id}/approval-mode")
     async def set_approval_mode(session_id: str, value: ApprovalModeInput):
         manager.session(session_id)

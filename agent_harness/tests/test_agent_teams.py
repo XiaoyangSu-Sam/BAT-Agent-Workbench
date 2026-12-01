@@ -131,6 +131,7 @@ def test_team_api_keeps_member_history_and_controls_in_the_selected_project(sett
         assert pm["id"] not in [s["id"] for s in client.get("/api/sessions").json()]
         assert client.get(f"/api/sessions/{pm['id']}").json()["error"]["code"] == "team_workspace"
         assert client.get(f"/api/sessions/{pm['id']}/hub").json()["error"]["code"] == "team_workspace"
+        assert client.delete(f"/api/sessions/{pm['id']}").json()["error"]["code"] == "team_workspace"
         assert client.get(url).json()["error"]["code"] == "team_workspace"
         assert client.post("/api/workspace/open", json={"path": str(settings.workspace)}).status_code == 200
         assert {g["id"] for g in client.get("/api/teams").json()} == {team["id"], separate["id"]}

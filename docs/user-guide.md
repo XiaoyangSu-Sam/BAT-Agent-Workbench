@@ -32,6 +32,8 @@ Save open edits before starting a task that can change files. For a `/plan`, `/r
 
 Use the model dropdown for a saved, usable connection. Use New conversation to start with fresh context. History is local and survives page reload and server restart. An interrupted task is marked interrupted on restart, never automatically replayed.
 
+In the Conversations sidebar, choose **Delete** next to a standalone chat and confirm its title. This removes the conversation, its run activity, saved goal and context summary. Workspace files and deployment receipts are kept. For a team member, **Clear** removes its chat history from the sidebar. The member and shared board records stay available in Teams. Sending the member a new message starts fresh history. Stop related runs, pause an active goal and disconnect an attached JupyterHub kernel before clearing that chat.
+
 ## Responses and model reasoning
 
 Answers use paragraphs, headings, lists, tables and code blocks. Copy copies a code block as text; it does not run the code. HTML is sanitized, remote images are not loaded, and links are limited to HTTP(S) and mailto.

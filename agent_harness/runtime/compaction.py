@@ -203,9 +203,6 @@ class WorkingContext:
         self.provider_limit = None
         self.covered, self.summary = 0, ""
         with store.connect() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS context_checkpoints (
-                session_id TEXT PRIMARY KEY, covered INTEGER NOT NULL, fingerprint TEXT NOT NULL,
-                summary TEXT NOT NULL, method TEXT NOT NULL)""")
             row = db.execute("SELECT * FROM context_checkpoints WHERE session_id=?", (session_id,)).fetchone()
         if row and 0 < row["covered"] <= len(messages) and fingerprint(messages, row["covered"]) == row["fingerprint"]:
             self.covered, self.summary = row["covered"], row["summary"]

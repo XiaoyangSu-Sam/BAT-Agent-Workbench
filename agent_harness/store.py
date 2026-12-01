@@ -23,6 +23,9 @@ class Store:
                     time REAL NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS events_by_run ON events(run_id,seq);
                 CREATE INDEX IF NOT EXISTS runs_by_session ON runs(session_id,created);
+                CREATE TABLE IF NOT EXISTS context_checkpoints (
+                    session_id TEXT PRIMARY KEY, covered INTEGER NOT NULL, fingerprint TEXT NOT NULL,
+                    summary TEXT NOT NULL, method TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS goals (
                     id TEXT PRIMARY KEY, session_id TEXT UNIQUE NOT NULL, workspace TEXT NOT NULL,
                     model_id TEXT NOT NULL, objective TEXT NOT NULL, scope TEXT NOT NULL,
@@ -74,6 +77,10 @@ class Store:
                 db.execute("ALTER TABLE sessions ADD COLUMN role_workspace TEXT")
             if "profile_id" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN profile_id TEXT")
+            if "history_hidden" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN history_hidden INTEGER NOT NULL DEFAULT 0")
+            if "chat_cleared" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
+                db.execute("ALTER TABLE runs ADD COLUMN chat_cleared INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_member_role ON sessions(team_id,role_id)")
             db.execute("UPDATE sessions SET allow_all_execution=0 WHERE execution_target='jupyterhub'")
             db.execute("UPDATE runs SET status='interrupted' WHERE status IN ('running','awaiting_approval','cancelling')")
@@ -94,11 +101,46 @@ class Store:
         with self.connect() as db:
             return [dict(r) for r in db.execute("""SELECT s.id,s.title,s.created,s.allow_all_execution,s.approval_mode,
                 s.role_id,s.team_id,s.role_workspace,s.profile_id,
-                COALESCE((SELECT MAX(r.created) FROM runs r WHERE r.session_id=s.id),s.created) AS updated
+                COALESCE((SELECT MAX(r.created) FROM runs r WHERE r.session_id=s.id AND r.chat_cleared=0),s.created) AS updated
                 FROM sessions s LEFT JOIN teams t ON t.id=s.team_id
-                WHERE (:workspace IS NULL OR ((s.team_id IS NULL OR t.workspace=:workspace)
+                WHERE s.history_hidden=0 AND (:workspace IS NULL OR ((s.team_id IS NULL OR t.workspace=:workspace)
                     AND (s.role_workspace IS NULL OR s.role_workspace=:workspace)))
                 ORDER BY updated DESC LIMIT 200""", {"workspace": workspace})]
+
+    def delete_session(self, key):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            session = db.execute("SELECT team_id FROM sessions WHERE id=?", (key,)).fetchone()
+            if session is None:
+                raise KeyError(key)
+            # A parent can finish before its delegate. Check the whole handoff before removing its history.
+            active = db.execute("""WITH RECURSIVE family(id) AS (
+                SELECT id FROM runs WHERE session_id=?
+                UNION SELECT t.run_id FROM team_tasks t JOIN family f ON t.parent_run_id=f.id
+                UNION SELECT t.parent_run_id FROM team_tasks t JOIN family f ON t.run_id=f.id
+                    WHERE t.parent_run_id IS NOT NULL)
+                SELECT 1 FROM runs JOIN family USING(id) WHERE status IN (?,?,?)
+                UNION ALL SELECT 1 FROM goals WHERE status='active'
+                    AND (session_id=? OR run_id IN (SELECT id FROM family)) LIMIT 1""", (key, *ACTIVE, key)).fetchone()
+            if active:
+                raise HarnessError("workspace_busy", "Stop the related task or pause its goal before deleting this chat.")
+
+            runs = "SELECT id FROM runs WHERE session_id=?"
+            db.execute(f"DELETE FROM events WHERE run_id IN ({runs})", (key,))
+            db.execute("DELETE FROM context_checkpoints WHERE session_id=?", (key,))
+            db.execute("DELETE FROM goal_observations WHERE goal_id IN (SELECT id FROM goals WHERE session_id=?)", (key,))
+            db.execute(f"DELETE FROM goal_runs WHERE run_id IN ({runs})", (key,))
+            db.execute("DELETE FROM goals WHERE session_id=?", (key,))
+            if session["team_id"]:
+                # Shared board tasks and reviews use these run IDs, statuses and member identities.
+                db.execute("UPDATE runs SET chat_cleared=1,error=NULL WHERE session_id=?", (key,))
+                db.execute("""UPDATE sessions SET messages='[]',history_hidden=1,allow_all_execution=0,
+                    approval_mode=CASE WHEN approval_mode='trusted' THEN 'execution' ELSE approval_mode END,
+                    execution_target='local' WHERE id=?""", (key,))
+            else:
+                db.execute(f"UPDATE team_tasks SET parent_run_id=NULL WHERE parent_run_id IN ({runs})", (key,))
+                db.execute("DELETE FROM runs WHERE session_id=?", (key,))
+                db.execute("DELETE FROM sessions WHERE id=?", (key,))
 
     def set_approval_mode(self, key, mode):
         with self.connect() as db:
@@ -156,7 +198,10 @@ class Store:
     def create_run(self, session_id, model_id):
         key = uuid.uuid4().hex
         with self.connect() as db:
-            db.execute("INSERT INTO runs VALUES (?,?,?,?,?,NULL)", (key, session_id, model_id, "running", time.time()))
+            if not db.execute("UPDATE sessions SET history_hidden=0 WHERE id=?", (session_id,)).rowcount:
+                raise KeyError(session_id)
+            db.execute("INSERT INTO runs(id,session_id,model_id,status,created) VALUES (?,?,?,?,?)",
+                       (key, session_id, model_id, "running", time.time()))
         return key
 
     def begin_run(self, session_id, model_id, messages, handoff=None, *, bind_goal=None, recover_run=None):
@@ -170,14 +215,17 @@ class Store:
                 raise HarnessError("workspace_busy", "This conversation already has an active run.", "runtime")
             if bind_goal:
                 bind_goal(db, key, model_id)
-            db.execute("UPDATE sessions SET messages=? WHERE id=?", (json.dumps(messages), session_id))
+            if not db.execute("UPDATE sessions SET messages=?,history_hidden=0 WHERE id=?",
+                              (json.dumps(messages), session_id)).rowcount:
+                raise KeyError(session_id)
             if recover_run:
                 changed = db.execute("""UPDATE runs SET status='running',error=NULL
                     WHERE id=? AND session_id=? AND model_id=? AND status='interrupted'""", (key, session_id, model_id))
                 if changed.rowcount != 1:
                     raise HarnessError("goal_busy", "This checkpoint has already been recovered.", "goal")
             else:
-                db.execute("INSERT INTO runs VALUES (?,?,?,?,?,NULL)", (key, session_id, model_id, "running", time.time()))
+                db.execute("INSERT INTO runs(id,session_id,model_id,status,created) VALUES (?,?,?,?,?)",
+                           (key, session_id, model_id, "running", time.time()))
             if handoff and not recover_run:
                 db.execute("""INSERT INTO team_tasks
                     (id,team_id,from_session,to_session,run_id,parent_run_id,follow_up_of,prompt,plan_id)
@@ -225,5 +273,5 @@ class Store:
 
     def runs(self, session_id):
         with self.connect() as db:
-            return [dict(r) for r in db.execute("SELECT id,status,model_id,created FROM runs WHERE session_id=? ORDER BY created DESC",
+            return [dict(r) for r in db.execute("SELECT id,status,model_id,created FROM runs WHERE session_id=? AND chat_cleared=0 ORDER BY created DESC",
                                                (session_id,))]

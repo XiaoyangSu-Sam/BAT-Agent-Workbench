@@ -173,7 +173,7 @@ class Teams:
         team = self.access(team_id)
         with self.store.connect() as db:
             members = db.execute("""SELECT s.id,s.role_id,s.profile_id,s.title,
-                (SELECT id FROM runs r WHERE r.session_id=s.id ORDER BY r.created DESC LIMIT 1) AS latest_run_id
+                (SELECT id FROM runs r WHERE r.session_id=s.id AND r.chat_cleared=0 ORDER BY r.created DESC LIMIT 1) AS latest_run_id
                 FROM sessions s WHERE s.team_id=? ORDER BY s.rowid""", (team_id,)).fetchall()
             tasks = db.execute(TASKS + " WHERE t.team_id=? ORDER BY r.created DESC LIMIT 100", (team_id,)).fetchall()
             messages = db.execute("SELECT * FROM team_messages WHERE team_id=? ORDER BY id DESC LIMIT 100",

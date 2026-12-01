@@ -46,3 +46,72 @@ def test_api_host_origin_and_secrets(settings):
         assert "TEST_DO_NOT_PERSIST" not in response.text
         assert "TEST_DO_NOT_PERSIST" not in settings.root.joinpath("config/environment.yaml").read_text()
         assert client.get("/api/sessions/nonexistent").status_code==404
+
+
+def test_delete_one_chat_removes_its_history_and_keeps_other_work(settings):
+    app = create_app(settings.root)
+    store = app.state.store
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        client.headers["x-harness-token"] = app.state.token
+        chat = store.create_session("Trial A")["id"]
+        other = store.create_session("Trial B")["id"]
+        url = f"/api/sessions/{chat}"
+        run = store.begin_run(chat, "demo", [{"role": "user", "content": "Old question"}])
+        other_run = store.create_run(other, "demo")
+        store.event(run, "tool_result", {"content": "Old output"})
+        store.event(other_run, "tool_result", {"content": "Keep this output"})
+        witness = settings.workspace / "saved-result.txt"
+        witness.write_text("Keep this file", encoding="utf-8")
+        with store.connect() as db:
+            db.execute("INSERT INTO context_checkpoints VALUES (?,1,'digest','Old summary','local')", (chat,))
+            goal = {"action": "start", "id": "old-goal", "session_id": chat, "objective": "Old goal",
+                    "scope": "local", "workspace": str(settings.workspace)}
+            app.state.manager.goals.bind(db, goal, run, "demo")
+            db.execute("INSERT INTO goal_observations VALUES ('old-goal','observation')")
+        assert client.delete(url).status_code == 409
+        store.status(run, "completed")
+        assert client.delete(url).status_code == 409
+        app.state.manager.goals.stop(run, "Paused")
+        assert client.delete(url, headers={"origin": "https://wrong.example"}).status_code == 403
+        assert client.delete(url).status_code == 200
+        assert client.delete(url).status_code == 404
+        assert client.get(url).status_code == 404
+        assert client.get(f"/api/runs/{run}").status_code == 404
+        assert [s["id"] for s in client.get("/api/sessions").json()] == [other]
+        assert client.get(f"/api/runs/{other_run}").json()["events"][0]["data"]["content"] == "Keep this output"
+        assert witness.read_text(encoding="utf-8") == "Keep this file"
+        with store.connect() as db:
+            assert not db.execute("SELECT 1 FROM events WHERE run_id=?", (run,)).fetchone()
+            assert not db.execute("SELECT 1 FROM context_checkpoints WHERE session_id=?", (chat,)).fetchone()
+            assert not db.execute("SELECT 1 FROM goals WHERE session_id=?", (chat,)).fetchone()
+            assert not db.execute("SELECT 1 FROM goal_runs WHERE run_id=?", (run,)).fetchone()
+            assert not db.execute("SELECT 1 FROM goal_observations WHERE goal_id='old-goal'").fetchone()
+
+
+def test_clear_team_chat_preserves_shared_board_and_reopens_with_empty_history(settings):
+    app = create_app(settings.root)
+    manager, store = app.state.manager, app.state.store
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        client.headers["x-harness-token"] = app.state.token
+        team = manager.teams.create("Example", ["coding"])
+        lead, coder = (member["id"] for member in team["members"])
+        chat_url = f"/api/sessions/{coder}"
+        parent = store.create_run(lead, "demo")
+        handoff = manager.teams.assignment(team["id"], lead, "Shared task", parent)
+        run = store.begin_run(coder, "demo", [{"role": "assistant", "content": "Private text"}], handoff)
+        store.status(run, "completed")
+        store.event(run, "assistant", {"content": "Private event"})
+        assert client.delete(chat_url).status_code == 409
+        store.status(parent, "completed")
+        assert client.delete(chat_url).status_code == 200
+        assert coder not in {s["id"] for s in client.get("/api/sessions").json()}
+        chat = client.get(chat_url).json()
+        assert chat["role_id"] == "coding" and chat["messages"] == [] and chat["runs"] == []
+        board = manager.teams.board(team["id"])
+        assert board["tasks"][0]["prompt"] == "Shared task"
+        assert {m["id"] for m in board["members"]} == {lead, coder}
+        assert next(m for m in board["members"] if m["id"] == coder)["latest_run_id"] is None
+        assert client.get(f"/api/runs/{run}").json()["events"] == []
+        fresh = store.begin_run(coder, "demo", [{"role": "user", "content": "New task"}])
+        assert [r["id"] for r in client.get(chat_url).json()["runs"]] == [fresh]
+        assert coder in {s["id"] for s in client.get("/api/sessions").json()}
