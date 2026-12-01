@@ -4,7 +4,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 from pydantic import BaseModel, Field
 from fastapi.exceptions import RequestValidationError
@@ -17,6 +17,8 @@ from .runtime.skills import SkillRegistry
 from .runtime.manager import RunManager
 from .agent_routes import register_agent_routes
 from .request_routes import register_request_routes
+from .mcp_routes import register_mcp_routes
+from .mcp_oauth import register_mcp_oauth
 from .team_routes import register_team_routes
 from .hub_routes import register_hub_routes
 from .skill_import_routes import register_skill_import_routes
@@ -25,11 +27,12 @@ from .diagnostics import diagnose, diagnose_vision
 from .model_discovery import discover_models
 from .runtime.model import ModelClient
 from .runtime.files import FileTools
-from .workspace import read_document, save_document, open_workspace
+from .workspace import read_document, save_document, open_workspace, workspace_directory, workspace_folders
 
 class Prompt(BaseModel):
     prompt: str = Field(min_length=1, max_length=50000)
     model_id: str | None = None
+    expected_role_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 class Decision(BaseModel):
     approval_id: str
@@ -78,11 +81,19 @@ def create_app(root=None, model_factory=None):
         yield
         await manager.close()
 
-    app = FastAPI(title="BAT Agent Lab", version=__version__, lifespan=lifespan)
+    async def check_selection(request: Request):
+        revision = request.headers.get("x-bat-workspace-revision")
+        if (revision is not None and revision != settings.workspace_revision and request.url.path.startswith("/api/")
+                and request.url.path not in {"/api/config", "/api/workspace/state"}):
+            raise HarnessError("workspace_changed", "The active working directory changed. Reopen your selection in the current folder.", "workspace")
+
+    app = FastAPI(title="BAT Agent Lab", version=__version__, lifespan=lifespan, dependencies=[Depends(check_selection)])
     app.state.manager, app.state.store, app.state.settings = manager, store, settings
     app.state.token = token
     register_agent_routes(app, manager)
     register_request_routes(app, manager)
+    register_mcp_routes(app, manager.mcp)
+    register_mcp_oauth(app, manager.mcp)
     register_team_routes(app, manager)
     register_hub_routes(app, manager)
     register_skill_import_routes(app, manager)
@@ -117,7 +128,7 @@ def create_app(root=None, model_factory=None):
     @app.exception_handler(HarnessError)
     async def error_handler(request, error):
         status = 400
-        if error.code in ("workspace_busy", "approval_expired", "file_conflict"):
+        if error.code in ("workspace_busy", "workspace_changed", "session_workspace", "approval_expired", "file_conflict", "agent_changed"):
             status = 409
         elif error.code == "checklist_not_found":
             status = 404
@@ -135,7 +146,8 @@ def create_app(root=None, model_factory=None):
 
     @app.get("/static/{name}")
     async def asset(name: str):
-        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","hub.js","skill-import.js","agents.js","teams.js","agents.css","slash.js","slash.css","goals.js","goals.css","markdown.bundle.js","projects.js","requests.js","requests.css"):
+        if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","workspace.css","hub.js","skill-import.js","agents.js","teams.js","agents.css","slash.js","slash.css","goals.js","goals.css","markdown.bundle.js","projects.js","requests.js","requests.css",
+                        "turn-changes.js","turn-changes.css","mcp.js","mcp.css","mcp-oauth.js"):
             return JSONResponse({}, status_code=404)
         return FileResponse(static / name)
 
@@ -192,9 +204,22 @@ def create_app(root=None, model_factory=None):
         return await discover_models(connection_config(value, settings))
 
     @app.get("/api/workspace/tree")
-    async def tree():
+    async def tree(path: str = "."):
         settings.workspace.mkdir(parents=True, exist_ok=True)
-        return {"root": str(settings.workspace), **FileTools(settings.workspace, settings.state_dir).list_files()}
+        return {"root": str(settings.workspace), **FileTools(settings.workspace, settings.state_dir).list_files(path)}
+
+    @app.get("/api/workspace/state")
+    async def workspace_state():
+        return {"workspace": str(settings.workspace), "workspace_revision": settings.workspace_revision}
+
+    @app.get("/api/workspace/directory")
+    async def directory(path: str = ".", offset: int = Query(0, ge=0)):
+        settings.workspace.mkdir(parents=True, exist_ok=True)
+        return workspace_directory(settings.workspace, path, offset)
+
+    @app.get("/api/workspace/folders")
+    async def folders(path: str | None = None, offset: int = Query(0, ge=0)):
+        return workspace_folders(path if path is not None else str(settings.workspace), offset)
 
     @app.get("/api/workspace/file")
     async def document(path: str):
@@ -211,6 +236,7 @@ def create_app(root=None, model_factory=None):
             previous = settings.workspace
             result = open_workspace(settings, value.path)
             if settings.workspace != previous:
+                store.default_workspace = str(settings.workspace)
                 manager.imports.close()
                 store.reset_workspace_grants(settings.execution.approval_mode)
                 try:
@@ -251,7 +277,11 @@ def create_app(root=None, model_factory=None):
     @app.get("/api/commands")
     async def command_list(session_id: str | None = None, role_id: str = "general"):
         profile = manager.chat_profile(session_id, role_id)
-        return chat_commands.catalog(manager.profiles.scoped_skills(profile), profile)
+        catalog = chat_commands.catalog(manager.profiles.scoped_skills(profile), profile)
+        team = session_id and store.session_scope(session_id)["team_id"]
+        catalog["commands"].extend(chat_commands.agent_commands(manager.profiles.catalog()["agents"], team=team,
+                                                               personal=profile["source_format"] in {"claude", "yaml"}))
+        return catalog
 
     @app.get("/api/skills/{skill_id}")
     async def skill_detail(skill_id: str, session_id: str | None = None, role_id: str = "general"):
@@ -323,6 +353,12 @@ def create_app(root=None, model_factory=None):
 
     @app.post("/api/sessions/{session_id}/runs")
     async def run(session_id: str, value: Prompt):
+        if value.expected_role_id:
+            scope = manager._check_session(store.session_scope(session_id))
+            if (scope["profile_id"] or scope["role_id"]) != value.expected_role_id:
+                raise HarnessError("agent_changed", "The active agent changed. Check /agent status before sending.", "agents")
+        if chat_commands.is_agent_command(value.prompt):
+            return chat_commands.agent_control(manager, session_id, value.prompt)
         if chat_commands.is_goal_command(value.prompt):
             return await manager.goals.handle(session_id, value.prompt, value.model_id)
         return {"run_id":manager.start(session_id, value.prompt, value.model_id)}
@@ -330,6 +366,11 @@ def create_app(root=None, model_factory=None):
     @app.get("/api/runs/{run_id}")
     async def run_status(run_id: str, after: int=0):
         return manager.run(run_id, max(0, after))
+
+    @app.get("/api/runs/{run_id}/changes")
+    async def run_changes(run_id: str):
+        # Reuse the run access check while omitting its event history.
+        return manager.run(run_id, 2**63 - 1)["change_receipt"]
 
     @app.post("/api/runs/{run_id}/approval")
     async def approval(run_id: str, value: Decision):

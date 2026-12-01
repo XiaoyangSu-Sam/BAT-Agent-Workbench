@@ -12,6 +12,8 @@ New conversations inherit the project approval policy. An explicit selection app
 
 ## Verify a model connection
 
+For v0.11, follow the [implementation plan](implementation-plan-v0.11.md). In `scripts/`, run `workspace-navigation-smoke.cjs`, `slash-workbench-smoke.cjs`, `mcp-workbench-smoke.cjs` and `turn-changes-smoke.cjs` with the installed Playwright module path and project Python as arguments. The slash-command suite includes the specialist workflow. Each suite starts its own disposable server. Provider account access requires a separate operator sign-in.
+
 To check a model connection before developing a new mode, run **Test connection** and **Test model and tools**, then try a multi-turn text exchange. For Nemotron deployments, see the [compatibility contract](nemotron-compatibility.md).
 
 Long chats use automatic context compaction. A chat project groups conversations. The document library shares only deliberately learned material within the active workspace. [Compaction](context-compaction.md) · [Document retrieval and request audits](request-checklists.md)

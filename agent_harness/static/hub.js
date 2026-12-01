@@ -163,7 +163,7 @@ const hub = (() => {
       sessionId = created.id;
       openedSession = created;
       draftApprovalMode = null;
-      localStorage.setItem("bat.session", sessionId);
+      rememberSession(sessionId);
       sessionRecords.unshift(created);
       renderSessions();
     }

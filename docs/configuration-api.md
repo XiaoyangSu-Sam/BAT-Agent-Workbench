@@ -73,7 +73,10 @@ Errors use {error:{code,message,stage,retryable,...}}. Validation errors never e
 | POST /api/models | Save/add/update a named model and make it default |
 | POST /api/diagnostics/{id} | Chat + synthetic tool round-trip diagnostic |
 | POST /api/diagnostics/{id}/vision | Test a saved native model with a generated image and an echo tool. Returns `vision_tools` and a status message. |
-| GET /api/workspace/tree | Files and root |
+| GET /api/workspace/state | Current absolute working directory and opaque workspace revision. |
+| GET /api/workspace/directory | Immediate children under a workspace-relative `path`, paged with `offset`. |
+| GET /api/workspace/folders | Directory chooser on the BAT machine. Accepts an absolute `path` and `offset`. |
+| GET /api/workspace/tree | Recursive file search index and root, optionally under a workspace-relative `path`. |
 | GET /api/workspace/file?path=... | Full UTF-8 document, SHA256, BOM/EOL |
 | POST /api/workspace/file | Save {path,content,expected_sha256}; stale hash conflicts |
 | POST /api/workspace/open | Persist existing absolute directory {path} |

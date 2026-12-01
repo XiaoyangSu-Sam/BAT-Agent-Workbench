@@ -2,7 +2,7 @@
 let boardInitialized=false,submitting=false;
 async function enterWorkbench(){
  $("workbench").classList.remove("hidden");showConfig();await refreshFiles();await loadSkills();await agentWorkbench.refresh();
- if(!boardInitialized){boardInitialized=true;const sessions=await listSessions(),saved=localStorage.getItem("bat.session");
+ if(!boardInitialized){boardInitialized=true;const sessions=await listSessions(),saved=sessionStorage.getItem("bat.session."+config.workspace)??localStorage.getItem("bat.session");
  if(sessionRecords.some(s=>s.id===saved))await loadSession(saved);else if(sessions.length)await loadSession(sessions[0].id);
  }
  editor.readOnly(busy);
@@ -10,6 +10,7 @@ async function enterWorkbench(){
 }
 async function send(event){
  event?.preventDefault();const prompt=$("prompt").value.trim();if(!prompt)return;
+ if(/^\/agent(?:\s|$)/i.test(prompt)){await agentWorkbench.command(prompt,true);return;}
  const goalAction=goalUI.control(prompt);
  if(goalAction){await goalUI.command(goalAction,true);return;}
  if(busy||submitting||savingApprovalMode)return;
@@ -21,13 +22,15 @@ async function send(event){
  if(file)context.push("Current file: "+file);
  if(currentSkills&&selectedSkills.size)context.push("Selected Skills: "+[...selectedSkills].join(", "));
  const full=prompt+(context.length&&!/^\/goal(?:\s|$)/i.test(prompt)?"\n\n[Workspace context]\n"+context.join("\n"):"");
+ let submittedGeneration;
  error("");submitting=true;setBusy(true);communication("sending","Submitting your message…");
- try{if(!sessionId){const created=await createDraftSession(prompt.slice(0,60));sessionId=created.id;openedSession=created;draftApprovalMode=null;localStorage.setItem("bat.session",sessionId);loadSkills(currentSkills).catch(e=>error(e.message));}
- const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:modelId});
+ try{if(!sessionId){const created=await createDraftSession(prompt.slice(0,60));sessionId=created.id;openedSession=created;draftApprovalMode=null;rememberSession(sessionId);loadSkills(currentSkills).catch(e=>error(e.message));}
+ const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:modelId,expected_role_id:$("rolePicker").value});
  if("goal" in data)goalUI.render(data.goal);
- addMessage("user",prompt);$("prompt").value="";resetRun();runId=data.run_id;const mine=++generation;await listSessions();await poll(mine);
+ addMessage("user",prompt);$("prompt").value="";resetRun();runId=data.run_id;submittedGeneration=++generation;await listSessions();
  }catch(e){error(e.message);setBusy(false);communication("failed","Request failed · "+e.message);}
  finally{submitting=false;}
+ if(submittedGeneration!==undefined)await poll(submittedGeneration);
 }
 async function decide(approved,allowAll=false){
  const mine=generation, selectedRun=runId, selectedApproval=approvalId;
@@ -45,7 +48,7 @@ function initAppEvents(){
   $("contextGauge").setAttribute("aria-expanded", String(!closed));
  };
  slashCommands.init();goalUI.init();chatProjects.init();
- $("rolePicker").addEventListener("change",()=>loadSkills().catch(e=>error(e.message)));
+ $("rolePicker").addEventListener("change",()=>{if(!sessionId)loadSkills().catch(e=>error(e.message));});
  $("composer").onsubmit=send;$("prompt").onkeydown=e=>{if(!e.isComposing&&e.keyCode!==229&&(e.ctrlKey||e.metaKey)&&e.key==="Enter")send(e);};
  $("newSession").onclick=()=>loadSession(null,undefined,true).catch(e=>error(e.message));
  $("model").onchange=()=>{activateModel($("model").value);loadSkills().catch(e=>error(e.message));};

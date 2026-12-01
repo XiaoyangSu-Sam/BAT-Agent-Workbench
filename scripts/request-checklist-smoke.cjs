@@ -24,7 +24,7 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
     assert.equal(await picker.inputValue(), "request-writer");
     await input.fill("/draft-request I need read-only access to the demo dashboard. The owner is the Reporting Team.");
     await input.press("Control+Enter");
-    await result("Request checklist saved.").waitFor();
+    await result("Request checklist saved.").waitFor({timeout: 45000});
     const writer = await page.evaluate(() => localStorage.getItem("bat.session"));
     await open.click();
     const record = page.locator("#requestList li").filter({hasText: "Example request for dashboard access"});
@@ -32,7 +32,7 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
     await page.waitForFunction(() => document.querySelector("#prompt").value.startsWith("/audit-request "));
     assert.equal(await picker.inputValue(), "request-auditor");
     await input.press("Control+Enter");
-    await result("Audit saved. Written approval is missing.").waitFor();
+    await result("Audit saved. Written approval is missing.").waitFor({timeout: 45000});
     assert.notEqual(await page.evaluate(() => localStorage.getItem("bat.session")), writer);
     assert.equal(await page.locator(".message.user").count(), 1);
     await open.click();

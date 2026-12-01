@@ -106,7 +106,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 entry = tools.validate(name, args)
                 await emit("tool_requested", {"call_id":call["id"],"name":name,"arguments":args})
                 kind = entry["kind"]
-                needs = kind == "deployment" or (execution.approval_mode == "all" and kind != "read")
+                needs = kind in {"deployment", "mcp_write"} or (execution.approval_mode == "all" and kind != "read")
                 if execution.approval_mode == "execution" and kind in {"execute", "preauthorized_deployment"}:
                     needs = not (execution_allowed and execution_allowed())
                 if needs and not await approve(call["id"], name, args):
@@ -131,6 +131,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 raise HarnessError("approval_denied", "Operation declined; run stopped.", "approval")
             if not output["ok"] and output["error"]["code"] == "approval_timeout":
                 raise HarnessError("approval_timeout", "Approval expired; run stopped.", "approval")
+            if not output["ok"] and output["error"]["code"] == "mcp_outcome_unknown":
+                raise HarnessError("mcp_outcome_unknown", output["error"]["message"], "mcp")
             if not output["ok"] and output["error"]["code"] in {"hub_execution_unknown", "hub_output_not_saved"}:
                 raise HarnessError(output["error"]["code"], output["error"]["message"], "jupyterhub")
     raise HarnessError("step_limit", "Maximum model steps reached. Review results before continuing.", "runtime")

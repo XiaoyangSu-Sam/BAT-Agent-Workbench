@@ -66,7 +66,8 @@ def test_project_membership_and_direct_access_respect_the_workspace(settings):
         store.status(run, "completed")
         assert client.post("/api/workspace/open", json={"path": str(second)}).status_code == 200
         assert client.get("/api/projects").json() == []
-        assert [s["id"] for s in client.get("/api/sessions").json()] == [standalone]
+        assert client.get("/api/sessions").json() == []
+        assert client.get(f"/api/sessions/{standalone}").status_code == 409
         second_project = client.post("/api/projects", json={"name": "Example"}).json()["id"]
         assert second_project != project
         assert client.get("/api/sessions", params={"project_id": project}).status_code >= 400
@@ -77,8 +78,9 @@ def test_project_membership_and_direct_access_respect_the_workspace(settings):
         assert client.get(f"/api/sessions/{first_chat}").status_code >= 400
         assert client.get(f"/api/runs/{run}").status_code >= 400
         assert client.delete(f"/api/sessions/{first_chat}").status_code >= 400
-        assert [s["id"] for s in client.get("/api/sessions").json()] == [standalone]
+        assert client.get("/api/sessions").json() == []
         assert client.post("/api/workspace/open", json={"path": str(settings.workspace)}).status_code == 200
+        assert client.get(f"/api/sessions/{standalone}").is_success
         assert client.get(f"/api/sessions/{first_chat}").json()["project_id"] == project
         assert client.post(f"/api/sessions/{member}/project", json={"project_id": project}).status_code == 200
         assert client.delete(f"/api/sessions/{member}").status_code == 200
@@ -92,8 +94,8 @@ def test_project_filter_finds_members_older_than_the_recent_history_limit(settin
         archived = client.post("/api/sessions", json={"title": "Retained", "project_id": project}).json()["id"]
         legacy = client.post("/api/sessions", json={"title": "Résumé notes"}).json()["id"]
         with client.app.state.store.connect() as db:
-            db.executemany("INSERT INTO sessions (id,title,created,messages) VALUES (?, 'Recent', 9000000000, '[]')",
-                           [(str(i),) for i in range(200)])
+            db.executemany("INSERT INTO sessions (id,title,created,messages,workspace) VALUES (?, 'Recent', 9000000000, '[]', ?)",
+                           [(str(i), str(settings.workspace)) for i in range(200)])
         assert archived not in {s["id"] for s in client.get("/api/sessions").json()}
         assert [s["id"] for s in client.get("/api/sessions", params={"project_id": project}).json()] == [archived]
         found = client.get("/api/sessions", params={"project_id": "", "q": "RÉSUMÉ"}).json()

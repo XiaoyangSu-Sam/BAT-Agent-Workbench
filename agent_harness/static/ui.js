@@ -17,8 +17,18 @@ const statuses={running:"Running",awaiting_approval:"Awaiting approval",complete
 const toolLabels={list_available_skills:"List importable Skills",install_skills:"Install Skills",write_skill_file:"Write Skill file",list_files:"Explore files",read_file:"Read file",search_files:"Search code",web_search:"Search the web",write_file:"Write file",edit_file:"Edit code",run_command:"Run command",run_python_script:"Run Python",run_notebook:"Run notebook",list_skills:"List Skills",read_skill:"Read Skill",read_skill_resource:"Read Skill resource"};
 async function api(path,body,method=body===undefined?"GET":"POST"){
  const upload=body instanceof File;
- const r=await fetch("/api"+path,{method,headers:{"Content-Type":upload?"application/zip":"application/json","X-Harness-Token":token},body:upload?body:JSON.stringify(body)});
- const data=await r.json();if(!r.ok){const e=new Error(data.error?.message||JSON.stringify(data.detail||data));e.details=data.error;e.code=data.error?.code;e.status=r.status;throw e;}return data;
+ const revision=path==="/config"||path==="/workspace/state"?null:config?.workspace_revision;
+ const headers={"Content-Type":upload?"application/zip":"application/json","X-Harness-Token":token};
+ if(revision)headers["X-BAT-Workspace-Revision"]=revision;
+ const r=await fetch("/api"+path,{method,headers,body:upload?body:JSON.stringify(body)});
+ const data=await r.json();
+ if(revision&&revision!==config?.workspace_revision)throw new Error("The working directory changed while this request was in progress.");
+ if(!r.ok){
+  const e=new Error(data.error?.message||JSON.stringify(data.detail||data));e.details=data.error;e.code=data.error?.code;e.status=r.status;
+  if(e.code==="workspace_changed")checkWorkspace().catch(err=>error(err.message));
+  throw e;
+ }
+ return data;
 }
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
 function error(message){$("error").textContent=message;$("error").classList.toggle("hidden",!message);}
@@ -37,7 +47,7 @@ function setBusy(value){
  const changed = busy !== value;
  if (changed) hub.runChanged(value);
  busy=value;if(!value&&modelTimer){modelTimer.node.textContent="Model request ended · timing unavailable";stopModelTimer();}for(const id of ["send","model","settingsButton","newFile","openFolder","folderActivity","emptyOpenFolder","refreshSkills","diagnose"])$(id).disabled=value;
- $("rolePicker").disabled = Boolean(sessionId) || value;
+ $("rolePicker").disabled = agentWorkbench.pickerLocked();
  if ($("model").dataset.bound) $("model").disabled = true;
  $("policy").disabled = value || savingApprovalMode;
  if (savingApprovalMode) $("send").disabled = true;
@@ -57,6 +67,7 @@ function showConfig(){
  $("model").value=wanted?.id||"";$("modelNotice").classList.toggle("hidden",!!wanted);$("diagnose").disabled=busy||!wanted;
  const project=config.workspace.split(/[\\/]/).filter(Boolean).pop()||"workspace";
  $("projectName").textContent=project;$("workspaceLabel").textContent=project;$("workspaceLabel").title=config.workspace;
+ $("workspacePath").textContent=config.workspace;$("projectName").title=config.workspace;
  renderApprovalMode();
  showProvider();
 }
@@ -65,7 +76,7 @@ function chatScopeQuery() {
   : "role_id=" + encodeURIComponent($("rolePicker").value || "general");
 }
 function textOnlyModel(id = $("model").value) { return config?.models.some(m => m.id === id && m.tool_mode === "disabled"); }
-function chatScopeKey() { return JSON.stringify([config?.workspace, chatScopeQuery(), textOnlyModel()]); }
+function chatScopeKey() { return JSON.stringify([config?.workspace_revision, chatScopeQuery(), $("rolePicker").value, textOnlyModel()]); }
 async function loadSkills(keepDraftSelection = false){
  const scope = chatScopeKey(), mine = ++skillsRequest;
  if (skillsScope !== scope) {
@@ -224,7 +235,7 @@ function createDraftSession(title){
 }
 function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();requestedTools.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runStatus").textContent="Ready";contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
 function clearMessages(){for(const node of [...$("messages").children])if(node.id!=="welcome")node.remove();$("welcome").classList.remove("hidden");}
-async function loadSession(id, draftRoleId, refreshRoles=false){if(submitting)return;$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;openedSession=null;localStorage.setItem("bat.session",id||"");clearMessages();resetRun();setBusy(false);error("");
+async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged=false){if(submitting&&!workspaceChanged)return;$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;openedSession=null;rememberSession(id);clearMessages();resetRun();setBusy(false);error("");
  hub.sessionChanged();goalUI.reset();if(id)goalUI.load(id);
  draftApprovalMode=null;
  selectedSkills.clear();updateContext();
@@ -234,7 +245,7 @@ async function loadSession(id, draftRoleId, refreshRoles=false){if(submitting)re
  const {messages,runs,...session}=await api("/sessions/"+id);
  if(mine!==generation)return;
  openedSession=session;agentWorkbench.showRole(session);
- for(const m of messages)if(!m._goal_continuation&&["user","assistant"].includes(m.role))addMessage(m.role,m.content,m._reasoning,m._model_elapsed_ms);
+ renderTranscriptWithChanges(messages, runs);
  await listSessions();
  if(mine===generation&&runs.length){runId=runs[0].id;await poll(++generation,true);}}
 function searchSources(results) {
@@ -282,7 +293,7 @@ function renderEvent(event,initial,modelId){
  if(event.type==="completed")communication("idle","Ready · Last task completed");
  if(event.type==="cancelled")communication("idle","Stopped · No request in progress");
  if(event.type==="model_retry")communication("retrying","Retrying connection…");
- if(event.type==="tool_requested"){requestedTools.set(d.call_id,d);const card=el("details",undefined,"tool-card");card.append(el("summary",(toolLabels[d.name]||d.name)+(d.arguments.path?" · "+d.arguments.path:"")),el("pre",JSON.stringify(d.arguments,null,2)));toolCards.set(d.call_id,card);$("messages").append(card);$("thinkingText").textContent=toolLabels[d.name]||d.name;scrollChat();}
+ if(event.type==="tool_requested"){requestedTools.set(d.call_id,d);const card=el("details",undefined,"tool-card");card.append(el("summary",(toolLabels[d.name]||d.name)+(d.arguments.path?" · "+d.arguments.path:"")),el("pre",JSON.stringify(d.arguments,null,2)));toolCards.set(d.call_id,card);if(!initial)$("messages").append(card);$("thinkingText").textContent=toolLabels[d.name]||d.name;scrollChat();}
  if(event.type==="tool_result"){
  const card=toolCards.get(d.call_id);if(card){const passed=d.ok&&d.result?.ok!==false;card.classList.add(passed?"done":"failed");card.querySelector("summary").textContent=(passed?"✓ ":"× ")+card.querySelector("summary").textContent;
  if(d.ok && d.name==="web_search" && Array.isArray(d.result?.results)) card.append(searchSources(d.result.results));
@@ -320,7 +331,7 @@ async function poll(mine,initial=false){
   $("approvalCommand").hidden=true;$("approvalCommand").textContent="";
  }
  const active=["running","awaiting_approval","cancelling"].includes(data.status);setBusy(active);$("runStatus").textContent=statuses[data.status]||data.status;
- if(!active){$("approval").classList.add("hidden");await refreshFiles();await syncOpenFiles();}
+ if(!active){$("approval").classList.add("hidden");if(data.events.length<200){showTurnChanges(data,true);scrollChat();}await refreshFiles();await syncOpenFiles();}
  if(data.error)error(data.error.message+(data.error.suggestions?" "+data.error.suggestions.join(" "):""));
  if(active||data.events.length===200)setTimeout(()=>poll(mine,initial&&data.events.length===200),data.events.length===200?20:700);
  }catch(e){if(mine===generation){error("Unable to read task status: "+e.message);setTimeout(()=>poll(mine,initial),2200);}}

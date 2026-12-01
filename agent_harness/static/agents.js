@@ -44,8 +44,14 @@ function selectOptions(rows, selected) {
 
 const agentWorkbench = (() => {
   let catalog = [], catalogWarnings = [], catalogWorkspace = "", freeModel = "", latestRefresh;
+  let commandPending = false;
   const formats = [["claude", "Claude Code"], ["codex", "Codex"], ["copilot", "VS Code Copilot"]];
-  const formatNames = {claude: "Claude Code Markdown", codex: "Codex TOML", copilot: "GitHub Copilot Markdown", prompt: "Built-in Markdown prompt"};
+  const formatNames = {claude: "Claude Code Markdown", codex: "Codex TOML", copilot: "GitHub Copilot Markdown",
+    yaml: "Agent YAML", prompt: "Built-in Markdown prompt"};
+
+  function pickerLocked(session = openedSession || sessionRecords.find(s => s.id === sessionId)) {
+    return busy || commandPending || Boolean(sessionId && (!session || session.team_id));
+  }
 
   function showRole(session) {
     const picker = $("rolePicker");
@@ -56,7 +62,10 @@ const agentWorkbench = (() => {
       picker.append(unavailable);
     }
     picker.value = id;
-    picker.disabled = Boolean(sessionId) || busy;
+    picker.dataset.activeId = id;
+    picker.disabled = pickerLocked(session);
+    picker.title = session?.team_id ? "Active team profile: " + id + " · Seat: " + session.role_id
+      : sessionId ? "Active agent: " + id + ". Choose an agent for future turns in this chat." : "Choose an agent for a new conversation";
     const model = $("model");
     const binding = catalog.find(agent => agent.id === id)?.model_id || "";
     if (binding && !model.dataset.bound) freeModel = model.value;
@@ -110,6 +119,44 @@ const agentWorkbench = (() => {
     if (agent.skills === null) return "Installed Skill catalog. Instructions load on demand.";
     const skills = agent.skills || [];
     return skills.length ? "Preloaded Skills: " + skills.join(", ") : "No Skills configured.";
+  }
+
+  async function command(prompt, fromComposer = false) {
+    if (submitting || busy || savingApprovalMode) return;
+    const revision = config.workspace_revision, draft = $("prompt").value;
+    submitting = commandPending = true;
+    $("rolePicker").disabled = true;
+    try {
+      if (!sessionId) {
+        const created = await createDraftSession("New task");
+        if (revision !== config.workspace_revision || sessionId) return;
+        openedSession = created;
+        sessionId = created.id;
+        rememberSession(sessionId);
+        draftApprovalMode = null;
+      }
+      const id = sessionId, previous = $("rolePicker").value;
+      const statusOnly = /^\/agent(?:\s+(?:status|list))?$/i.test(prompt.trim());
+      const data = await api("/sessions/" + id + "/runs",
+        {prompt, expected_role_id: statusOnly ? undefined : previous});
+      if (id !== sessionId || revision !== config.workspace_revision) return;
+      if (fromComposer && $("prompt").value === draft) $("prompt").value = "";
+      if (!data.team_id && openedSession) openedSession.role_id = data.agent.id;
+      if (previous !== data.agent.id) selectedSkills.clear();
+      await listSessions();
+      await refresh();
+      await loadSkills();
+      if (id !== sessionId || revision !== config.workspace_revision) return;
+      error("");
+      addMessage("user", prompt);
+      addMessage("assistant", data.message);
+      slashCommands.update();
+    } catch (err) {
+      if (revision === config.workspace_revision) error(err.message);
+    } finally {
+      submitting = commandPending = false;
+      $("rolePicker").disabled = pickerLocked();
+    }
   }
 
   function notes(title, warnings) {
@@ -178,9 +225,9 @@ const agentWorkbench = (() => {
     facts.id = "agentDetails";
     facts.setAttribute("aria-label", "Agent configuration");
     roleOptions(role, $("rolePicker").value, true);
-    const format = selectOptions(formats, "claude");
+    const format = selectOptions([...formats, ["yaml", "Standalone agent YAML"]], "claude");
     const file = el("input");
-    file.type = "file"; file.accept = ".md,.toml,text/plain";
+    file.type = "file"; file.accept = ".md,.toml,.yaml,.yml,text/plain";
     const connection = selectOptions([["", "Inherit session connection"], ...config.models.map(m => [m.id, m.id])]);
     const source = el("textarea"); source.id = "profileSource";
     source.rows = 10; source.maxLength = 80000; source.spellcheck = false;
@@ -229,6 +276,11 @@ const agentWorkbench = (() => {
       const id = selectedId;
       dialog.close(); await loadSession(null, id); $("prompt").focus();
     }, false, () => Boolean(entry()));
+    const switchChat = workbenchButton("Use in this chat", async () => {
+      if (!mayDiscard() || busy || submitting) return;
+      dialog.close(); await command("/agent use " + selectedId); $("prompt").focus();
+    });
+    switchChat.hidden = !sessionId || Boolean(openedSession?.team_id) || busy;
 
     function syncControls() {
       preview.disabled = !ready(); save.disabled = !canSave();
@@ -349,13 +401,14 @@ const agentWorkbench = (() => {
       source.value = text; baseline = ""; filename = selected.name;
       const name = filename.toLowerCase();
       if (name.endsWith(".toml")) format.value = "codex";
+      else if (/\.ya?ml$/.test(name)) format.value = "yaml";
       else format.value = chosenFormat || (name === "agent.md" ? "copilot" : "claude");
       invalidate(); status.textContent = "";
     };
     exportFormat.onchange = clearExport;
     header.querySelector("button").onclick = () => { if (mayDiscard()) dialog.close(); };
     dialog.oncancel = event => { if (!mayDiscard()) event.preventDefault(); };
-    const actions = el("div", undefined, "agent-actions"); actions.append(chat, load, copy, fresh);
+    const actions = el("div", undefined, "agent-actions"); actions.append(chat, switchChat, load, copy, fresh);
     const controls = el("div", undefined, "agent-actions"); controls.append(preview, save);
     definition.append(editorTitle, imports, promptHint, sourceLabel, connectionField, controls, previewText);
     const exports = el("div", undefined, "agent-actions"); exports.append(labeledControl("Export as", exportFormat), previewExport, exportFile);
@@ -368,9 +421,16 @@ const agentWorkbench = (() => {
   }
 
   function init() {
-    $("rolePicker").onchange = () => showRole();
+    const picker = $("rolePicker");
+    picker.onchange = () => {
+      if (!sessionId) { showRole(); return; }
+      const target = picker.value;
+      picker.value = picker.dataset.activeId;
+      if (target !== picker.value) command("/agent use " + target);
+    };
     $("agentsButton").onclick = () => open().catch(e => error(e.message));
     $("inspectAgentButton").onclick = () => open(true).catch(e => error(e.message));
   }
-  return {init, refresh, showRole, current: () => catalog.find(a => a.id === $("rolePicker").value), all: () => catalog};
+  return {init, refresh, showRole, command, pickerLocked,
+    current: () => catalog.find(a => a.id === $("rolePicker").value), all: () => catalog};
 })();

@@ -25,6 +25,21 @@ def markdown(name="trace-reader", fields=None, body="Trace the flow and cite the
     return "---\n" + yaml.safe_dump(meta, sort_keys=False) + "---\n\n" + body + "\n"
 
 
+def test_workspace_mcp_grants_are_explicit_and_scoped_to_bat(settings, skills):
+    profiles = registry(settings, skills)
+    source = markdown(fields={"tools": ["Read"], "x-bat-mcp": "write"})
+    profile = profiles.save(source)["agent"]
+    assert {"mcp_read", "mcp_write", "mcp_list_tools"} <= set(profile["tools"])
+    for host in ("claude", "copilot", "codex"):
+        exported = profiles.export(profile["id"], host)
+        assert "x-bat-mcp" not in exported["content"] and "mcp_write" not in exported["content"]
+    plan = profiles.preview(markdown("planner-copy", {"tools": ["Read"], "permissionMode": "plan",
+                                                     "x-bat-mcp": "write"}))["agent"]
+    assert "mcp_read" in plan["tools"] and "mcp_write" not in plan["tools"]
+    plain = profiles.preview(markdown("ordinary", {"tools": ["Read"]}))["agent"]
+    assert "mcp_read" not in plain["tools"]
+
+
 def test_workspace_profile_save_reopen_conflict_and_exports(settings, skills):
     profiles = registry(settings, skills)
     source = markdown(fields={"tools": ["Read", "Glob", "Grep"], "model": "inherit"})

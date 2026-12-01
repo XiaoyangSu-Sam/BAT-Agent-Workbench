@@ -17,7 +17,8 @@ READ_TOOLS = {"list_files", "read_file", "read_document", "list_knowledge", "sea
               "list_request_checklists", "get_request_checklist", "search_files", "read_diff", "list_skills", "read_skill",
               "read_skill_resource", "team_board", "read_team_chat", "inspect_changes"}
 SIMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
-RESERVED = {"create", "creat", "skill", "goal", *MODES, *CREATORS}
+RESERVED = {"create", "creat", "skill", "goal", "agent", *MODES, *CREATORS}
+AGENT_ACTIONS = {"status", "list", "use", "bind", "unbind"}
 
 
 def skill_available(skill_id, tool_names):
@@ -63,6 +64,80 @@ def begins(prompt, spelling):
 
 def is_goal_command(prompt):
     return begins(prompt.lstrip().casefold(), "/goal")
+
+
+def is_agent_command(prompt):
+    return begins(prompt.lstrip().casefold(), "/agent")
+
+
+def agent_commands(agents, *, team, personal):
+    entries = [("/agent status", "Show the active role, team seat and preloaded Skills."),
+               ("/agent list", "List the agents in this workspace.")]
+    if not team:
+        for agent in agents:
+            role_id = agent["id"]
+            spelling = "/agent use " if role_id in AGENT_ACTIONS else "/agent "
+            entries.append((spelling + role_id, "Use " + agent["name"] + " for future turns in this chat."))
+        if personal:
+            entries.extend([("/agent bind", "Preload a Skill on this workspace agent for future chats."),
+                            ("/agent unbind", "Remove a preloaded Skill from this workspace agent.")])
+    return [{"command": spelling, "kind": "agent", "aliases": [], "description": description}
+            for spelling, description in entries]
+
+
+def agent_control(manager, session_id, prompt):
+    """User control, resolved locally before the model or delegation can receive the text."""
+    scope = manager._check_session(manager.store.session_scope(session_id))
+    parts = prompt.strip().split(None, 2)
+    action = parts[1].lower() if len(parts) >= 2 else "status"
+    argument = parts[2] if len(parts) == 3 else ""
+    role_id = scope["profile_id"] or scope["role_id"]
+    listing = manager.profiles.catalog()
+    by_id = {a["id"]: a for a in listing["agents"]}
+    if action in {"list", "status"} and argument:
+        raise HarnessError("invalid_agent_command", "Send /agent list or /agent status on its own.", "agents")
+    if action in {"bind", "unbind"}:
+        if not argument:
+            raise HarnessError("invalid_agent_command", f"Supply a Skill id after /agent {action}.", "agents")
+        if manager.busy():
+            raise HarnessError("workspace_busy", "Wait for current work to finish before editing a workspace agent.", "agents")
+        with manager.store.connect() as db:
+            manager.store.require_agent_edit(db, session_id)
+        if argument.startswith('"'):
+            try:
+                argument = json.loads(argument)
+            except ValueError as exc:
+                raise HarnessError("invalid_agent_command", "Use a Skill id or a double-quoted Skill name.", "agents") from exc
+        if not isinstance(argument, str) or not argument.strip() or len(argument) > 160:
+            raise HarnessError("invalid_agent_command", "Supply a Skill id or name of up to 160 characters.", "agents")
+        by_id[role_id] = manager.profiles.bind_skill(role_id, argument, remove=action == "unbind")
+    elif action not in {"list", "status"}:
+        target = argument if action == "use" else action
+        if (action != "use" and argument) or not target or any(c.isspace() for c in target):
+            raise HarnessError("invalid_agent_command", "Send /agent <id> on its own, then send your task.", "agents")
+        profile = manager.profiles.get(target)
+        if target != role_id or scope["team_id"]:
+            manager.store.set_session_agent(session_id, target, manager.role_workspace(profile))
+        role_id = target
+    role = by_id.get(role_id)
+    summary = {"id": role_id, "name": role["name"] if role else role_id,
+               "available": role is not None, "skills": role["skills"] if role else [],
+               "model_id": role["model_id"] if role else None}
+    message = "Active agent: " + role_id
+    if scope["team_id"]:
+        message += " · Team seat: " + scope["role_id"]
+    if not role:
+        message += " (definition unavailable)"
+    result = {"run_id": None, "session_id": session_id, "agent": summary, "team_id": scope["team_id"]}
+    if action == "list":
+        result["agents"] = [{k: a[k] for k in ("id", "name", "description")} for a in listing["agents"]]
+        message += "\n\n" + "\n".join("- " + a["id"] + " — " + a["description"] for a in result["agents"])
+    else:
+        skills = summary["skills"]
+        message += "\n\n" + ("Skills load on demand." if skills is None else "Preloaded Skills: " + (", ".join(skills) or "none"))
+        if action in {"bind", "unbind"}:
+            message += "\n\nSaved for future turns and new chats using this workspace agent."
+    return {**result, "message": message}
 
 
 def select(prompt, skills, profile):

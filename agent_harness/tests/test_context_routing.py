@@ -152,14 +152,16 @@ def test_old_general_chat_keeps_its_own_history_when_the_active_workspace_change
         assert requests[-1][1]["messages"][1:-1] == original
         assert next(e["data"] for e in run["events"] if e["type"] == "context_prepared")["role_id"] == "general"
         assert client.post("/api/workspace/open", json={"path": str(other)}).is_success
-        assert any(s["id"] == "old" for s in client.get("/api/sessions").json())
+        assert not any(s["id"] == "old" for s in client.get("/api/sessions").json())
         assert not client.get(f"/api/sessions/{custom}").is_success
-        start(client, "old", "Continue this conversation.")
-        assert requests[-1][1]["messages"][1:3] == original
+        assert client.post("/api/sessions/old/runs", json={"prompt": "Continue this conversation."}).status_code == 409
         fresh = client.post("/api/sessions", json={}).json()["id"]
         start(client, fresh, "Start a different discussion.")
         assert len(requests[-1][1]["messages"]) == 2
         assert "first draft" not in json.dumps(requests[-1][1]["messages"])
+        assert client.post("/api/workspace/open", json={"path": str(settings.workspace)}).is_success
+        start(client, "old", "Continue this conversation.")
+        assert requests[-1][1]["messages"][1:3] == original
 
 
 def test_coding_file_tools_preserve_running_prompts_and_can_edit_a_separate_checkout(settings):

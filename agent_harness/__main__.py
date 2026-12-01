@@ -6,7 +6,12 @@ def main():
     parser.add_argument("--root", default=".", help="Project config/skills root")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--demo", action="store_true", help="Explicit offline scripted model")
+    from . import agent_cli
+    commands = parser.add_subparsers(dest="command")
+    agent_cli.arguments(commands.add_parser("agent", help="Use agents on the running local workbench"))
     args = parser.parse_args()
+    if args.command == "agent":
+        return agent_cli.main(args)
     os.environ["AGENT_HARNESS_ROOT"] = os.path.abspath(args.root)
     if args.demo:
         os.environ["AGENT_HARNESS_MODEL_PROVIDER"] = "fake"

@@ -40,7 +40,8 @@ def register_builder_tools(add, profiles):
     text = {"type": "string", "minLength": 1, "maxLength": MAX_SOURCE}
     formats = {"type": "string", "enum": ["claude", "codex", "copilot"]}
     identifier = {"type": "string", "minLength": 1, "maxLength": 64}
-    inputs = {"content": text, "format": formats, "target_format": formats, "filename": {"type": "string", "maxLength": 255},
+    inputs = {"content": text, "format": {"type": "string", "enum": [*formats["enum"], "yaml"]},
+              "target_format": formats, "filename": {"type": "string", "maxLength": 255},
               "model_id": {"type": "string", "maxLength": 200},
               "expected_sha256": {"type": "string", "pattern": "^(|[a-f0-9]{64})$"}}
 

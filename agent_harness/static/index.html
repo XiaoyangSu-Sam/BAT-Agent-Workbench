@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/static/requests.css">
+<link rel="stylesheet" href="/static/turn-changes.css"><link rel="stylesheet" href="/static/mcp.css">
+<link rel="stylesheet" href="/static/workspace.css">
 <meta name="harness-token" content="__HARNESS_TOKEN__"><title>BAT Agent Lab</title>
 <link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/chat-layout.css"><link rel="stylesheet" href="/static/agents.css"><link rel="stylesheet" href="/static/slash.css"><link rel="stylesheet" href="/static/goals.css"></head><body>
 <div id="boot">Opening BAT Agent Lab…</div>
@@ -34,12 +36,12 @@
  <div id="workArea" class="work-area">
   <aside id="sidebar" class="sidebar" aria-label="Conversations">
    <button id="newSession" class="new-conversation"><span>＋</span> New conversation</button>
-   <button id="folderActivity" class="project-card" title="Open another workspace"><span class="section-label">WORKSPACE</span><span id="workspaceLabel">workspace</span><span class="project-action">Change folder ↗</span></button>
+   <button id="folderActivity" class="project-card" title="Open another workspace"><span class="section-label">WORKSPACE</span><span id="workspaceLabel">workspace</span><span id="workspacePath"></span><span class="project-action">Change folder ↗</span></button>
    <div class="chat-project-controls"><label for="chatProjectFilter" class="section-label">CHAT PROJECTS</label><button id="createChatProject" class="text-btn" type="button" aria-label="Create project">+ Create</button>
     <select id="chatProjectFilter" class="session-filter" aria-label="Filter conversations by project"><option value="all">All conversations</option><option value="">Ungrouped</option></select></div>
    <label class="sr-only" for="sessionFilter">Search conversations</label><input id="sessionFilter" class="session-filter" placeholder="Search conversations…" type="search">
    <div class="section-label history-heading">CONVERSATIONS</div><nav id="sessions" class="session-list" aria-label="Conversation history"></nav>
-   <div class="sidebar-footer"><div class="workspace-actions"><button id="agentsButton" class="sidebar-action" type="button">Agents</button><button id="teamsButton" class="sidebar-action" type="button">Teams</button></div><button id="checklistsButton" type="button" class="sidebar-action">Request checklists</button><button id="skillsToggle" class="sidebar-action">✧ <span>Skills</span></button><div class="execution-policy"><span id="executionPolicyLabel">Execution approval required</span><button id="resetExecution" class="text-btn hidden" title="Require approval for future executions; use Stop to cancel the current task">Require approval again</button></div></div>
+   <div class="sidebar-footer"><div class="workspace-actions"><button id="agentsButton" class="sidebar-action" type="button">Agents</button><button id="teamsButton" class="sidebar-action" type="button">Teams</button></div><button id="mcpSettings" type="button" class="sidebar-action" aria-haspopup="dialog" aria-controls="mcpDialog">MCP servers</button><button id="checklistsButton" type="button" class="sidebar-action">Request checklists</button><button id="skillsToggle" class="sidebar-action">✧ <span>Skills</span></button><div class="execution-policy"><span id="executionPolicyLabel">Execution approval required</span><button id="resetExecution" class="text-btn hidden" title="Require approval for future executions; use Stop to cancel the current task">Require approval again</button></div></div>
   </aside>
   <main id="chatPanel" class="chat-panel" aria-label="Chat">
    <div class="conversation-heading"><div><span class="section-label">BAT AGENT LAB</span><h1 id="conversationTitle">New conversation</h1></div>
@@ -74,7 +76,11 @@
   <div id="editorResize" class="vertical-resize hidden" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize editor"></div>
   <aside id="editorPanel" class="editor-panel hidden" aria-label="Files and editor">
    <div class="editor-toolbar"><strong>Coding space</strong><div><button id="expandEditor" class="text-btn" aria-label="Expand editor" aria-pressed="false">Expand</button><button id="closeEditor" class="icon-btn" aria-label="Close coding space" title="Close coding space; keep drafts">×</button></div></div>
-   <details id="fileExplorer" class="explorer" open><summary>Workspace files</summary><div class="explorer-actions"><button id="newFile" class="text-btn">＋ New file</button><button id="refreshFiles" class="icon-btn" aria-label="Refresh files" title="Refresh files">↻</button><button id="openFolder" class="icon-btn" aria-label="Open workspace" title="Open workspace">…</button></div><input id="fileFilter" class="file-filter" placeholder="Find a file…" aria-label="Find a file"><div id="fileTree" class="file-tree"></div><div id="fileLimit" class="small-note hidden">Showing the first 500 files</div></details>
+   <details id="fileExplorer" class="explorer" open><summary>Workspace files</summary>
+    <div class="explorer-actions"><button id="newFile" class="text-btn">＋ New file</button><button id="refreshFiles" class="icon-btn" aria-label="Refresh files" title="Refresh files">↻</button><button id="openFolder" class="text-btn" title="Change working directory">Change folder</button></div>
+    <div class="file-navigation"><button id="fileBack" class="icon-btn" aria-label="Back to previous folder" title="Back">←</button><button id="fileUp" class="icon-btn" aria-label="Up one folder" title="Up one folder">↑</button><nav id="fileLocation" aria-label="Current file browser location"></nav></div>
+    <input id="fileFilter" class="file-filter" placeholder="Find a file in this folder…" aria-label="Find a file"><div id="fileTree" class="file-tree"></div><div id="fileLimit" class="small-note hidden">Search covers the first 500 files in this folder. Open a subfolder to narrow the search.</div>
+   </details>
    <div class="editor-header"><div id="editorTabs" class="editor-tabs" role="tablist"><span class="empty-tab">No file open</span></div><button id="saveFile" class="text-btn" disabled>Save <kbd>Ctrl S</kbd></button></div><div class="breadcrumbs"><span id="breadcrumbs">workspace</span><span id="editorHint"></span></div><div id="fileConflict" class="file-conflict hidden"><span>This file changed on disk. Your unsaved draft is preserved.</span><button id="reloadFile" class="text-btn">Reload from disk</button></div><div id="editorEmpty" class="editor-empty"><div class="editor-glyph">⌘</div><h2>A place for your files</h2><p>Open a file above, or ask the agent to create one.</p><button id="emptyOpenFolder" class="secondary">Open folder</button></div><div id="editorHost" class="editor-host hidden"></div>
   </aside>
   <aside id="skillsPanel" class="skills-panel hidden"><div class="panel-heading"><span>✧ Skills <span id="skillCount" class="count">0</span></span><div><button id="refreshSkills" class="icon-btn" aria-label="Refresh Skills">↻</button><button id="closeSkills" class="icon-btn" aria-label="Close Skills">×</button></div></div><div class="skills-intro"><p>Read a Skill or add it to your conversation.</p><button type="button" id="openSkillImport" class="secondary" aria-haspopup="dialog" aria-controls="skillImportDialog">Import Skills</button></div><p id="skillPanelStatus" role="status"></p><div id="skills"></div></aside>
@@ -85,7 +91,11 @@
  <option value="trusted" title="Allow edits and execution in this conversation">Full access</option>
  </select><div class="rail-spacer"></div><span id="cursorStatus">Ln 1, Col 1</span><span id="encodingStatus">UTF-8</span><span id="languageStatus">Plain Text</span></footer>
 </div>
-<dialog id="textDialog"><form id="textDialogForm"><div class="dialog-head"><h3 id="textDialogTitle"></h3><button type="button" id="textDialogClose" class="icon-btn" aria-label="Close">×</button></div><p id="textDialogHint" class="muted"></p><input id="textDialogInput" required autocomplete="off"><div id="textDialogError" class="inline-error hidden"></div><button class="primary">Confirm</button></form></dialog>
+<dialog id="textDialog" aria-labelledby="textDialogTitle"><form id="textDialogForm"><div class="dialog-head"><h3 id="textDialogTitle"></h3><button type="button" id="textDialogClose" class="icon-btn" aria-label="Close">×</button></div><p id="textDialogHint" class="muted"></p><input id="textDialogInput" required autocomplete="off" aria-labelledby="textDialogTitle">
+ <div id="folderPicker" hidden>
+  <div class="folder-picker-tools"><button type="button" id="pickerBack" class="secondary">Back</button><button type="button" id="pickerUp" class="secondary" aria-label="Parent directory">Up</button><select id="pickerDrive" aria-label="Drive" hidden></select><button type="button" id="pickerGo" class="secondary">Browse path</button></div>
+  <div id="pickerLocation" role="status"></div><div id="pickerList" aria-label="Local folders"></div>
+ </div><div id="textDialogError" class="inline-error hidden"></div><button class="primary">Confirm</button></form></dialog>
 <dialog id="skillDialog"><div class="dialog-head"><h3 id="skillTitle"></h3><button id="closeSkill" class="icon-btn" aria-label="Close Skill instructions">×</button></div><pre id="skillInstructions"></pre></dialog>
 <dialog id="moveChatDialog" aria-labelledby="moveChatHeading"><form id="moveChatForm">
  <div class="dialog-head"><h3 id="moveChatHeading">Move conversation</h3><button id="closeMoveChat" type="button" class="icon-btn" aria-label="Close">×</button></div>
@@ -98,6 +108,7 @@
 <dialog id="agentsDialog" class="agents-dialog" aria-labelledby="agentsHeading"></dialog>
 <dialog id="teamsDialog" class="agents-dialog" aria-labelledby="teamsHeading"></dialog>
 <dialog id="hubDialog" aria-labelledby="hubHeading"></dialog>
+<dialog id="mcpDialog" aria-labelledby="mcpHeading"></dialog>
 <dialog id="requestDialog" class="agents-dialog" aria-labelledby="requestHeading">
  <div class="dialog-head"><h2 id="requestHeading">Request checklists</h2><button type="button" id="requestClose" class="secondary">Close</button></div>
  <section aria-labelledby="sourcesHeading"><h3 id="sourcesHeading">Reference documents</h3>
@@ -110,5 +121,6 @@
  <p id="requestStatus" class="agent-status" role="status"></p>
 </dialog>
 <script src="/static/requests.js"></script>
+<script src="/static/turn-changes.js"></script><script src="/static/mcp-oauth.js"></script><script src="/static/mcp.js"></script>
 <script src="/static/editor.bundle.js"></script><script src="/static/markdown.bundle.js"></script><script src="/static/ui.js"></script><script src="/static/workspace.js"></script><script src="/static/connection.js"></script><script src="/static/layout.js"></script><script src="/static/skill-import.js"></script><script src="/static/hub.js"></script><script src="/static/agents.js"></script><script src="/static/teams.js"></script><script src="/static/slash.js"></script><script src="/static/goals.js"></script><script src="/static/app.js"></script>
 </body></html>

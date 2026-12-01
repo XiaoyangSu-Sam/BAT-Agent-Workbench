@@ -9,7 +9,7 @@ ACTIVE = ("running", "awaiting_approval", "cancelling")
 VISIBLE_SESSIONS = """FROM sessions s
     LEFT JOIN teams t ON t.id=s.team_id LEFT JOIN chat_projects p ON p.id=s.project_id
     WHERE s.history_hidden=0 AND (:workspace IS NULL OR (
-        (s.team_id IS NULL OR t.workspace=:workspace)
+        s.workspace=:workspace AND (s.team_id IS NULL OR t.workspace=:workspace)
         AND (s.role_workspace IS NULL OR s.role_workspace=:workspace)
         AND (s.project_id IS NULL OR p.workspace=:workspace)))"""
 
@@ -17,6 +17,7 @@ class Store:
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
+        self.default_workspace = None
         with self.connect() as db:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
@@ -91,8 +92,15 @@ class Store:
                 db.execute("ALTER TABLE sessions ADD COLUMN history_hidden INTEGER NOT NULL DEFAULT 0")
             if "project_id" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN project_id TEXT REFERENCES chat_projects(id)")
+            if "workspace" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN workspace TEXT")
+            db.execute("CREATE INDEX IF NOT EXISTS sessions_by_workspace ON sessions(workspace)")
             if "chat_cleared" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN chat_cleared INTEGER NOT NULL DEFAULT 0")
+            if "change_receipt" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
+                db.execute("ALTER TABLE runs ADD COLUMN change_receipt TEXT")
+            if "user_turn" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
+                db.execute("ALTER TABLE runs ADD COLUMN user_turn INTEGER")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_member_role ON sessions(team_id,role_id)")
             db.execute("UPDATE sessions SET allow_all_execution=0 WHERE execution_target='jupyterhub'")
             db.execute("UPDATE runs SET status='interrupted' WHERE status IN ('running','awaiting_approval','cancelling')")
@@ -101,6 +109,19 @@ class Store:
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
         return db
+
+    def bind_legacy_workspaces(self, default):
+        self.default_workspace = str(default)
+        with self.connect() as db:
+            db.execute("""UPDATE sessions AS s SET workspace=COALESCE(
+                (SELECT workspace FROM teams WHERE id=s.team_id),
+                (SELECT workspace FROM chat_projects WHERE id=s.project_id), s.role_workspace,
+                (SELECT workspace FROM goals WHERE session_id=s.id),
+                (SELECT json_extract(e.data,'$.workspace') FROM runs r JOIN events e ON e.run_id=r.id
+                    WHERE r.session_id=s.id AND e.type='run_started' AND json_valid(e.data)
+                    AND json_type(e.data,'$.workspace')='text' AND json_extract(e.data,'$.workspace')!=''
+                    ORDER BY e.seq DESC LIMIT 1), ?)
+                WHERE s.workspace IS NULL""", (self.default_workspace,))
 
     def projects(self, workspace):
         with self.connect() as db:
@@ -129,8 +150,9 @@ class Store:
         key = uuid.uuid4().hex
         with self.connect() as db:
             self._require_project(db, project_id, workspace)
-            db.execute("""INSERT INTO sessions (id,title,created,messages,approval_mode,role_id,role_workspace,project_id)
-                VALUES (?,?,?,?,?,?,?,?)""", (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace, project_id))
+            db.execute("""INSERT INTO sessions (id,title,created,messages,approval_mode,role_id,role_workspace,project_id,workspace)
+                VALUES (?,?,?,?,?,?,?,?,?)""", (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace,
+                                               project_id, workspace or role_workspace or self.default_workspace))
         return self.session(key)
 
     def sessions(self, workspace=None, project_id=None, query=""):
@@ -139,7 +161,7 @@ class Store:
                 self._require_project(db, project_id, workspace)
             db.create_function("lower_title", 1, str.lower, deterministic=True)
             return [dict(r) for r in db.execute(f"""SELECT s.id,s.title,s.created,s.allow_all_execution,s.approval_mode,
-                s.role_id,s.team_id,s.role_workspace,s.profile_id,s.project_id,
+                s.role_id,s.team_id,s.role_workspace,s.profile_id,s.project_id,s.workspace,
                 COALESCE((SELECT MAX(r.created) FROM runs r WHERE r.session_id=s.id AND r.chat_cleared=0),s.created) AS updated
                 {VISIBLE_SESSIONS} AND (:project_id IS NULL OR COALESCE(s.project_id,'')=:project_id)
                 AND (:query='' OR instr(lower_title(s.title),:query)>0)
@@ -181,7 +203,7 @@ class Store:
             db.execute("DELETE FROM goals WHERE session_id=?", (key,))
             if session["team_id"]:
                 # Shared board tasks and reviews use these run IDs, statuses and member identities.
-                db.execute("UPDATE runs SET chat_cleared=1,error=NULL WHERE session_id=?", (key,))
+                db.execute("UPDATE runs SET chat_cleared=1,error=NULL,change_receipt=NULL WHERE session_id=?", (key,))
                 db.execute("""UPDATE sessions SET messages='[]',history_hidden=1,allow_all_execution=0,
                     approval_mode=CASE WHEN approval_mode='trusted' THEN 'execution' ELSE approval_mode END,
                     execution_target='local' WHERE id=?""", (key,))
@@ -195,6 +217,30 @@ class Store:
             changed = db.execute("UPDATE sessions SET approval_mode=?, allow_all_execution=0 WHERE id=?", (mode, key))
             if changed.rowcount != 1:
                 raise KeyError(key)
+
+    def set_session_agent(self, key, role_id, role_workspace):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.require_agent_edit(db, key)
+            db.execute("""UPDATE sessions SET role_id=?,role_workspace=?,allow_all_execution=0 WHERE id=?""",
+                       (role_id, role_workspace, key))
+
+    @staticmethod
+    def require_agent_edit(db, key):
+        session = db.execute("SELECT team_id FROM sessions WHERE id=?", (key,)).fetchone()
+        if not session:
+            raise KeyError(key)
+        if session["team_id"]:
+            raise HarnessError("team_role", "This chat holds a team seat. Open a standalone chat to select another agent.", "agents")
+        active = db.execute("""WITH RECURSIVE family(id) AS (
+                SELECT id FROM runs WHERE session_id=?
+                UNION SELECT t.run_id FROM team_tasks t JOIN family f ON t.parent_run_id=f.id)
+            SELECT 1 FROM runs JOIN family USING(id) WHERE status IN (?,?,?)
+            UNION ALL SELECT 1 FROM goals WHERE session_id=? AND status!='complete' LIMIT 1""",
+                            (key, *ACTIVE, key)).fetchone()
+        if active:
+            raise HarnessError("workspace_busy", "Finish the active work and complete or clear any unfinished goal "
+                               "before changing this conversation's agent.", "agents")
 
     def set_execution_approval(self, key, allow_all):
         with self.connect() as db:
@@ -235,7 +281,7 @@ class Store:
 
     def session_scope(self, key):
         with self.connect() as db:
-            row = db.execute("""SELECT s.id,s.role_id,s.role_workspace,s.team_id,s.profile_id,s.project_id,
+            row = db.execute("""SELECT s.id,s.role_id,s.role_workspace,s.team_id,s.profile_id,s.project_id,s.workspace,
                 p.workspace AS project_workspace FROM sessions s LEFT JOIN chat_projects p ON p.id=s.project_id
                 WHERE s.id=?""", (key,)).fetchone()
         if row is None:
@@ -275,8 +321,9 @@ class Store:
                 if changed.rowcount != 1:
                     raise HarnessError("goal_busy", "This checkpoint has already been recovered.", "goal")
             else:
-                db.execute("INSERT INTO runs(id,session_id,model_id,status,created) VALUES (?,?,?,?,?)",
-                           (key, session_id, model_id, "running", time.time()))
+                user_turn = sum(m.get("role") == "user" and not m.get("_goal_continuation") for m in messages)
+                db.execute("INSERT INTO runs(id,session_id,model_id,status,created,user_turn) VALUES (?,?,?,?,?,?)",
+                           (key, session_id, model_id, "running", time.time(), user_turn or None))
             if handoff and not recover_run:
                 db.execute("""INSERT INTO team_tasks
                     (id,team_id,from_session,to_session,run_id,parent_run_id,follow_up_of,prompt,plan_id)
@@ -295,6 +342,16 @@ class Store:
     def status(self, key, status, error=None):
         with self.connect() as db:
             db.execute("UPDATE runs SET status=?,error=? WHERE id=?", (status, json.dumps(error) if error else None, key))
+
+    def save_receipt(self, key, receipt):
+        with self.connect() as db:
+            db.execute("UPDATE runs SET change_receipt=? WHERE id=? AND chat_cleared=0",
+                       (json.dumps(receipt, ensure_ascii=False), key))
+
+    def receipt(self, key):
+        with self.connect() as db:
+            row = db.execute("SELECT change_receipt FROM runs WHERE id=? AND chat_cleared=0", (key,)).fetchone()
+        return json.loads(row[0]) if row and row[0] else None
 
     def event(self, key, kind, data):
         with self.connect() as db:
@@ -318,11 +375,20 @@ class Store:
         if not row:
             raise KeyError(key)
         value = dict(row)
+        value["change_receipt"] = json.loads(value["change_receipt"]) if value["change_receipt"] else None
         value["error"] = json.loads(value["error"]) if value["error"] else None
         value["events"] = [{**dict(e), "data":json.loads(e["data"])} for e in events]
         return value
 
     def runs(self, session_id):
         with self.connect() as db:
-            return [dict(r) for r in db.execute("SELECT id,status,model_id,created FROM runs WHERE session_id=? AND chat_cleared=0 ORDER BY created DESC",
-                                               (session_id,))]
+            result = []
+            for row in db.execute("SELECT id,status,model_id,created,user_turn,change_receipt FROM runs WHERE session_id=? AND chat_cleared=0 ORDER BY created DESC", (session_id,)):
+                item = dict(row)
+                value = json.loads(item.pop("change_receipt") or "null")
+                if value is not None:
+                    for file in value["files"]:
+                        file.pop("diff", None)
+                    item["change_receipt"] = value
+                result.append(item)
+            return result

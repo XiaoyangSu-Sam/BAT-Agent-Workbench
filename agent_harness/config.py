@@ -1,6 +1,7 @@
 import os
 import re
 import sys
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 import yaml
@@ -96,6 +97,7 @@ class Settings:
         self.models = {}
         self.default_model = None
         self.execution = ExecutionConfig()
+        self.workspace_revision = uuid.uuid4().hex
         self.reload()
 
     def reload(self):
@@ -155,4 +157,5 @@ class Settings:
                 "default_model": self.default_model,
                 "web_search_provider": configured_search_provider(),
                 "setup_required": not any(ready(m) for m in self.models.values()),
-                "workspace": str(self.workspace), "execution": self.execution.model_dump()}
+                "workspace": str(self.workspace), "workspace_revision": self.workspace_revision,
+                "execution": self.execution.model_dump()}

@@ -100,11 +100,14 @@ const requestWorkbench = (() => {
     ++previewGeneration; nextStart = null; previewPath = "";
     $("requestSourcePath").value = path || "";
     $("requestPreviewPanel").hidden = true;
-    $("requestFileOptions").replaceChildren(...filePaths.filter(name => supported.test(name)).map(name => {
+    $("requestFileOptions").replaceChildren();
+    if (!dialog.open) dialog.showModal();
+    const workspace = panelWorkspace;
+    const [tree] = await Promise.all([api("/workspace/tree"), refresh()]);
+    if (!dialog.open || workspace !== panelWorkspace) return;
+    $("requestFileOptions").replaceChildren(...tree.files.filter(name => supported.test(name)).map(name => {
       const option = el("option"); option.value = name; return option;
     }));
-    if (!dialog.open) dialog.showModal();
-    await refresh();
     if (path) await preview(path);
   }
   document.addEventListener("DOMContentLoaded", () => {

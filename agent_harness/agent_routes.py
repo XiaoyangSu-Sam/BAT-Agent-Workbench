@@ -8,12 +8,13 @@ from .errors import HarnessError
 
 
 AgentFormat = Literal["claude", "codex", "copilot"]
+AgentInputFormat = Literal["claude", "codex", "copilot", "yaml"]
 
 
 class AgentInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     content: str = Field(min_length=1, max_length=MAX_SOURCE)
-    format: AgentFormat = "claude"
+    format: AgentInputFormat = "claude"
     filename: str = Field(default="", max_length=255)
     model_id: str | None = Field(default=None, max_length=200)
     expected_sha256: str = Field(default="", pattern=r"^(|[a-f0-9]{64})$")

@@ -6,7 +6,7 @@ Place the migration ZIP in the destination BAT root. Give Copilot the following 
 
 ```text
 Open this BAT checkout as the destination. Use the migration package at
-.\BAT-Agent-migration-v0.10.1.zip as your source. Extract it into a fresh
+.\BAT-Agent-migration-v0.11.0.zip as your source. Extract it into a fresh
 sibling directory, read START-HERE.md there, and verify its local index
 using the project's existing approved Python. Work entirely from the
 supplied package and the destination files.
@@ -32,6 +32,13 @@ Use temporary Claude, Codex and .github/agent.md profiles to check the chat pick
 inspect its tool and Skill settings, edit an original file and verify the
 next model request. Keep personal agent definitions and Skills private.
 
+For v0.10.1 start at M7. Apply M7 for pinned chat workspaces, the Files
+tree, per-turn change receipts, agent switching, YAML imports, Skill binding
+and MCP. Check a direct edit and a command edit after reopening a chat.
+Exercise GitHub, Jira and Confluence with the packaged protocol fixtures.
+Use only destination-approved accounts for live provider checks. Record which
+checks used fixtures and which used the destination services.
+
 Merge this transfer rule into the destination repository's AGENTS.md.
 Commit the reviewed instructions and all required code, prompts, agent
 profiles, Skills and resources, UI assets, configuration templates,
@@ -44,7 +51,7 @@ Report the destination revision, applied stages, conflicts, results and
 remaining destination checks.
 ```
 
-The package includes the complete [local migration procedure](docs/updates/v0.10.1.md), change indexes, merge tools and rollback instructions.
+The package includes the complete [local migration procedure](docs/updates/v0.11.0.md), change indexes, merge tools and rollback instructions.
 
 ## First setup
 

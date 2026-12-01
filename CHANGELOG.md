@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 — workspace changes, MCP connections and chat roles
+
+- Connect GitHub, Atlassian Jira and Confluence, or a custom HTTP MCP server. Choose the exposed tools. Hosted connections support browser sign-in or operator-supplied credentials. BAT requests approval for every external write.
+- Pin conversations to their working directory and browse nested folders from Files. Completed turns record paths, textual additions and deletions and expandable diffs from file tools and local commands.
+- Switch an existing standalone conversation to a specialist from chat or the terminal. Import YAML profiles, create personal roles with General, and bind installed Skills to a reusable role.
+- The cumulative migration contains M7 for v0.10.1 destinations and all earlier supported stages. See the [offline update guide](docs/updates/v0.11.0.md).
+
 ## 0.10.1 — local agent discovery and editing
 
 - Open a workspace containing Claude Code, GitHub Copilot or Codex agent files to select them alongside built-in roles. Use `.github/agent.md` or `.claude/agent.md` for a single local role. Copilot Markdown downloads use the filename `agent.md`.
