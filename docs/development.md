@@ -31,7 +31,7 @@ Compaction keeps an individual conversation useful as it grows. Cross-conversati
 
 ## Build the local migration ZIP
 
-After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder reads pinned public source revisions from the maintainer checkout, verifies their manifests, and produces a reproducible ZIP and SHA256. The receiver follows the [local-package guide](updates/v0.8.1.md). It includes the changed-file lists and uses local files for verification, merge, apply and rollback.
+After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder reads pinned public source revisions from the maintainer checkout, verifies their manifests, and produces a reproducible ZIP and SHA256. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) points the receiver to the matching migration procedure and the acceptance check from a clean destination checkout.
 
 ## Release workflow
 

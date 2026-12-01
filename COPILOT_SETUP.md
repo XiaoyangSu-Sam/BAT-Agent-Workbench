@@ -13,15 +13,25 @@ supplied package and the destination files.
 
 Identify the installed baseline and apply the relevant stages in order.
 Stop BAT before applying. Preview each stage, create a separate backup,
-and merge customized source in a staging directory. Inspect any local
-changes to context.py and move installation-specific prompt policy into
-config/prompts/ as appropriate. Preserve configuration and secrets,
-private Skills, workspace files, Python and saved conversations.
+and merge customized source in a staging directory. Move shared prompt
+policy from context.py into tracked prompt files. Use config/prompts/ for
+optional local overrides. Preserve private configuration, secrets, Skills,
+workspace files, Python and saved conversations.
 Exercise General, a specialist, slash creation, one-turn read-only modes,
 and an existing chat. Include M4 for persistent goals and automatic context
 handoff. Test a local goal and the delivery workflow on a disposable target.
-Keep production deployment configuration under operator control. Report the
-applied stages, conflicts, test results and remaining destination checks.
+Keep production deployment configuration under operator control.
+
+Merge this transfer rule into the destination repository's AGENTS.md.
+Commit the reviewed instructions and all required code, prompts, agent
+profiles, Skills and resources, UI assets, configuration templates,
+dependency declarations and tests through its normal review process.
+Verify that commit in a fresh checkout with the ZIP, extracted package,
+merge directory and source checkout unavailable.
+Build if needed, start BAT, run the tests and exercise the migrated feature
+using the destination's approved environment. Keep rollback backups separate.
+Report the destination revision, applied stages, conflicts, results and
+remaining destination checks.
 ```
 
 The package includes the complete [local migration procedure](docs/updates/v0.9.0.md), change indexes, merge tools and rollback instructions.

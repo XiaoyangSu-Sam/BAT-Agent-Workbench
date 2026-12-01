@@ -31,6 +31,12 @@ Use this guide when changing the BAT Agent repository. Start with the user's req
 3. Use disposable workspace data for tests. Keep credentials, real configuration, conversations and private Skills out of diffs and reports. Keep public documentation and UI text in English.
 4. Report the changed paths, the commands that actually ran, their results, and what still needs a live endpoint or user review. A mock tool round trip and a successful live model request establish different things.
 
+## Porting BAT to another repository
+
+Use the migration archive and its extracted files only to transfer changes. Merge required code, prompts, agent profiles, Skills and their resources, UI assets, configuration templates, dependency declarations and tests into tracked paths in the destination repository. Resolve imports, launch commands and asset paths from that checkout. Keep secrets and runtime data in the destination's usual stores. Record this rule in the receiving project's instructions and use its normal commit and review process.
+
+Verify the destination commit from a fresh checkout where the archive, extracted files, merge directory and source checkout are unavailable. Use the destination's approved dependencies and configuration. Build if required, start BAT, run the tests and exercise the transferred feature. The operator can then delete the transfer materials and retain rollback backups separately.
+
 ## Publishing code and prompts
 
 Use fictional values and repository-relative paths in public code, tests, examples, screenshots and instructions. Review Git authorship, commit messages and tag annotations before publishing. Keep identifying details, real workflows and machine settings in a private handoff outside every repository. Refer to credentials through environment variables or a local secret store.

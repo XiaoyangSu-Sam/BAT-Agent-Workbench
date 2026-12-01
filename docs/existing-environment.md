@@ -4,6 +4,8 @@ To move from v0.7.7 to v0.8.0, use the [three fixed milestones and text transfer
 
 For a supplied v0.9.0 migration ZIP, open the [local-package guide](updates/v0.9.0.md) and give Copilot the path to the archive in this checkout.
 
+A source clone or downloaded source tree can also supply files for the full-source update below. Merge the changes into the destination repository and commit them there. Run the final checks from a fresh checkout of that commit with the source tree, archive and staging directories unavailable.
+
 ## Before the update
 
 Stop BAT Agent and save your edits. Back up the installation and local data outside the repository. Include `config/*.yaml`, custom Skills, workspace files and the complete stopped `.harness/` directory. SQLite may keep recent writes in files alongside the database. Check the release guide for schema changes before starting the new version.
