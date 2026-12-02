@@ -24,7 +24,7 @@ def release(tmp_path):
         "scripts/check_environment.py": "# checker",
         "pyproject.toml": "# new metadata",
         "docs/setup.md": "new instructions",
-        "AGENTS.md": "public BAT instructions",
+        "AGENTS.md": "public Agentlab instructions",
         ".gitignore": ".harness/\nconfig/*.yaml\n",
         ".gitattributes": "* text=auto\n",
         "skills/local-coding/SKILL.md": "# sample",

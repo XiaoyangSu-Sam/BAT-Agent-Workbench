@@ -1,22 +1,48 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="/static/layout.js"></script>
 <link rel="stylesheet" href="/static/requests.css">
 <link rel="stylesheet" href="/static/turn-changes.css"><link rel="stylesheet" href="/static/mcp.css">
 <link rel="stylesheet" href="/static/workspace.css">
-<meta name="harness-token" content="__HARNESS_TOKEN__"><title>BAT Agent Lab</title>
+<meta name="harness-token" content="__HARNESS_TOKEN__"><title>Agentlab</title>
 <link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/chat-layout.css"><link rel="stylesheet" href="/static/agents.css"><link rel="stylesheet" href="/static/slash.css"><link rel="stylesheet" href="/static/goals.css"></head><body>
-<div id="boot">Opening BAT Agent Lab…</div>
+<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+ <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+ <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.7 13A8.8 8.8 0 0 1 11 3.3 8.8 8.8 0 1 0 20.7 13Z"/></symbol>
+ <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+ <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h8m4 0h4M4 17h3m4 0h9"/><circle cx="14" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+ <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.1"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm0 1h18"/></symbol>
+ <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-14-2 18"/></symbol>
+ <symbol id="i-note" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></symbol>
+ <symbol id="i-agent" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="4"/><path d="M12 4v3m-4 6h1m6 0h1m-6 4h4"/></symbol>
+ <symbol id="i-team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5"/></symbol>
+ <symbol id="i-skills" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5m-18 5 9 5 9-5"/></symbol>
+ <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+</svg>
+<div id="boot">Opening Agentlab…</div>
+<header class="titlebar">
+ <div class="wordmark connect-brand"><button id="chatActivity" class="icon-btn workspace-only" type="button" aria-label="Toggle conversations" aria-controls="sidebar" title="Toggle conversations"><svg class="icon" aria-hidden="true"><use href="#i-sidebar"/></svg></button><span class="brand-mark" aria-hidden="true">A</span><h1>Agentlab</h1><span class="release-version connection-only">v__VERSION__</span><span class="project-crumb workspace-only"><span aria-hidden="true">/</span> <span id="projectName">workspace</span></span></div>
+ <div class="title-actions"><button id="teamActivityButton" class="workspace-only" type="button" aria-live="polite" aria-atomic="true" aria-haspopup="dialog" aria-controls="teamsDialog" hidden><span></span></button><button id="providerBadge" class="provider-badge workspace-only" type="button"><span id="providerText" role="status"></span></button>
+  <button id="themeToggle" class="theme-toggle" type="button" aria-label="Switch to dark mode"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg><span>Dark mode</span></button>
+  <button id="settingsButton" class="icon-btn workspace-only" type="button" title="Model connection settings" aria-label="Model connection settings"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button>
+  <button id="connectionClose" class="icon-btn connection-only hidden" type="button" title="Close model settings" aria-label="Close model settings">×</button>
+ </div>
+</header>
 <section id="connectionScreen" class="connection hidden" aria-label="Model connection">
- <div class="connect-brand"><div class="wordmark"><span class="bat-mark">B</span> BAT Agent Lab</div><div class="brand-copy"><h1>BAT Agent Lab</h1><p class="release-version">v__VERSION__</p><ul class="basic-features"><li>Chat with your model</li><li>Browse and edit files</li><li>Read, write and run Skills</li></ul></div></div>
- <div class="connect-main"><button id="connectionClose" class="icon-btn close-connect hidden" aria-label="Close model settings">×</button><form id="connectionForm" class="connect-form">
-  <div class="compact-brand">BAT Agent Lab <small>v__VERSION__</small></div><div class="eyebrow">MODEL CONNECTION</div><h2 id="connectionTitle">Connect your model</h2><p class="muted">Connect for AI chat, or open the workspace to explore first.</p>
+ <div class="connection-layout">
+ <div class="connection-intro"><h2 id="connectionTitle">Connect your model</h2><p>Choose a saved connection or enter the endpoint and model you want to use for chat.</p>
+  <div class="preview-note"><button id="previewWorkspace" type="button" class="preview-workspace">Open workspace without a model <span aria-hidden="true">→</span></button><p>Browse files, edit code and explore Skills.</p></div>
+ </div>
+ <form id="connectionForm" class="connect-form">
   <label for="savedConnection">Saved models</label>
   <div class="saved-model-row"><select id="savedConnection"><option value="">New connection…</option></select><button id="addModel" type="button" class="secondary">Add model</button></div>
   <div id="visionDiagnostic" class="discovery-row hidden"><button id="testVision" type="button" class="secondary">Test image and tools</button><span id="visionStatus" class="muted" role="status"></span></div>
-  <label>Connection name<input id="connectionId" value="default" pattern="[A-Za-z0-9_-]{1,60}" required></label>
-  <label>Endpoint <span class="required">*</span><input id="endpoint" type="url" required placeholder="Enter your endpoint" spellcheck="false" autocomplete="off"></label>
-  <label>Endpoint type<select id="endpointMode"><option value="auto">API base URL or standard chat URL</option><option value="exact">Exact request URL</option></select></label>
-  <p class="muted">For a working curl URL with a custom path, choose Exact request URL.</p>
+  <div class="connection-pair"><label>Connection name<input id="connectionId" value="default" pattern="[A-Za-z0-9_-]{1,60}" required></label>
+  <label>Endpoint type<select id="endpointMode"><option value="auto">API base URL or standard chat URL</option><option value="exact">Exact request URL</option></select></label></div>
+  <label>Endpoint <span class="required">*</span><input id="endpoint" type="url" required placeholder="Enter your endpoint" spellcheck="false" autocomplete="off" aria-describedby="endpointHelp"></label>
+  <p class="field-help" id="endpointHelp">For a curl URL with a custom path, choose Exact request URL.</p>
   <label>API Key <span class="optional">optional</span><input id="apiKey" type="password" placeholder="Leave blank if your service needs no key" autocomplete="off"></label>
   <label id="reuseKeyLabel" class="context-check hidden"><input id="reuseKey" type="checkbox"> Use the key already saved for this connection</label>
   <div class="discovery-row"><button id="findModels" type="button" class="secondary">Find models</button><span id="discoveryHelp" class="muted">Choose from your service’s available models.</span></div>
@@ -26,54 +52,76 @@
   <details class="advanced"><summary>Web search</summary><p id="webSearchStatus" class="muted"></p></details>
   <div id="connectionResult" class="connection-result hidden" role="status"></div>
   <div class="connect-actions"><button id="useSavedModel" type="button" class="secondary hidden">Use saved model</button><button id="testConnection" type="button" class="secondary">Test connection</button><button id="enterWorkspace" type="submit" class="primary" disabled>Open workspace <span>→</span></button></div>
-  <button id="previewWorkspace" type="button" class="preview-workspace">Open workspace without a model <span>→</span></button>
-  <p class="preview-note">Browse files, edit code and explore registered Skills. Connect a model whenever you are ready to chat.</p>
   <p class="connect-footnote">This sends a real request to your endpoint. No key means no Authorization header.</p>
  </form></div>
 </section>
 <div id="workbench" class="workbench hidden">
- <header class="titlebar"><div class="wordmark"><button id="chatActivity" class="icon-btn" aria-label="Toggle conversations" title="Toggle conversations">☰</button><span class="bat-mark">B</span> BAT Agent Lab <span class="quiet">/</span><span id="projectName">workspace</span></div><div class="title-actions"><button id="providerBadge" class="provider-badge" type="button"><span id="providerText" role="status"></span></button><button id="settingsButton" class="icon-btn" title="Model connection settings" aria-label="Model connection settings">⚙</button></div></header>
  <div id="workArea" class="work-area">
   <aside id="sidebar" class="sidebar" aria-label="Conversations">
-   <button id="newSession" class="new-conversation"><span>＋</span> New conversation</button>
-   <button id="folderActivity" class="project-card" title="Open another workspace"><span class="section-label">WORKSPACE</span><span id="workspaceLabel">workspace</span><span id="workspacePath"></span><span class="project-action">Change folder ↗</span></button>
-   <div class="chat-project-controls"><label for="chatProjectFilter" class="section-label">CHAT PROJECTS</label><button id="createChatProject" class="text-btn" type="button" aria-label="Create project">+ Create</button>
+   <div id="historyResize" class="resize-grip" role="separator" tabindex="0" aria-label="Resize conversations sidebar" aria-controls="sidebar" aria-orientation="vertical" title="Drag to resize conversations · Double-click to reset"></div>
+   <button id="folderActivity" class="project-card" title="Change workspace folder"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span><span class="section-label">Workspace</span><span id="workspaceLabel">workspace</span><span id="workspacePath"></span></span><span class="project-action" aria-hidden="true">⌄</span></button>
+   <button id="newSession" class="new-conversation"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>New conversation</button>
+   <div class="chat-project-controls"><label for="chatProjectFilter" class="section-label">Chat projects</label><button id="createChatProject" class="text-btn" type="button" aria-label="Create project">+ Create</button>
     <select id="chatProjectFilter" class="session-filter" aria-label="Filter conversations by project"><option value="all">All conversations</option><option value="">Ungrouped</option></select></div>
    <label class="sr-only" for="sessionFilter">Search conversations</label><input id="sessionFilter" class="session-filter" placeholder="Search conversations…" type="search">
-   <div class="section-label history-heading">CONVERSATIONS</div><nav id="sessions" class="session-list" aria-label="Conversation history"></nav>
-   <div class="sidebar-footer"><div class="workspace-actions"><button id="agentsButton" class="sidebar-action" type="button">Agents</button><button id="teamsButton" class="sidebar-action" type="button">Teams</button></div><button id="mcpSettings" type="button" class="sidebar-action" aria-haspopup="dialog" aria-controls="mcpDialog">MCP servers</button><button id="checklistsButton" type="button" class="sidebar-action">Request checklists</button><button id="skillsToggle" class="sidebar-action">✧ <span>Skills</span></button><div class="execution-policy"><span id="executionPolicyLabel">Execution approval required</span><button id="resetExecution" class="text-btn hidden" title="Require approval for future executions; use Stop to cancel the current task">Require approval again</button></div></div>
+   <div class="section-label history-heading">Conversations</div><nav id="sessions" class="session-list" aria-label="Conversation history"></nav>
+   <nav class="sidebar-footer" aria-label="Workspace tools"><span class="section-label">Tools</span>
+    <button id="agentsButton" class="sidebar-action" type="button"><svg class="icon" aria-hidden="true"><use href="#i-agent"/></svg>Agents</button>
+    <button id="teamsButton" class="sidebar-action" type="button"><svg class="icon" aria-hidden="true"><use href="#i-team"/></svg>Teams</button>
+    <button id="skillsToggle" class="sidebar-action" type="button" aria-expanded="false" aria-controls="skillsPanel"><svg class="icon" aria-hidden="true"><use href="#i-skills"/></svg>Skills</button>
+    <button id="mcpSettings" class="sidebar-action" type="button" aria-haspopup="dialog" aria-controls="mcpDialog"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>MCP servers</button>
+   </nav>
   </aside>
   <main id="chatPanel" class="chat-panel" aria-label="Chat">
-   <div class="conversation-heading"><div><span class="section-label">BAT AGENT LAB</span><h1 id="conversationTitle">New conversation</h1></div>
-    <div class="hub-heading-actions"><div class="conversation-agent"><select id="rolePicker" aria-label="Conversation agent" title="Choose an agent for a new conversation"><option value="general">General</option></select><button id="inspectAgentButton" class="secondary" type="button" aria-haspopup="dialog" aria-controls="agentsDialog">Inspect agent</button></div><button id="hubTarget" class="secondary" type="button" aria-haspopup="dialog" aria-controls="hubDialog">Run on Local ▾</button><button id="filesActivity" class="secondary" aria-expanded="false" aria-controls="editorPanel">Files <span>↗</span></button></div></div>
+   <div class="conversation-heading"><h1 id="conversationTitle">New conversation</h1>
+    <div class="hub-heading-actions"><button id="hubTarget" class="secondary" type="button" aria-haspopup="dialog" aria-controls="hubDialog">Run on Local ▾</button><button id="filesActivity" class="secondary" aria-expanded="false" aria-controls="editorPanel"><svg class="icon" aria-hidden="true"><use href="#i-sidebar"/></svg>Files</button></div></div>
    <section id="goalPanel" aria-label="Conversation goal" hidden>
     <div class="goal-heading"><strong>Goal</strong><span id="goalState" role="status"></span><div class="goal-actions"><button type="button" id="goalPause" class="text-btn" hidden>Pause</button><button type="button" id="goalResume" class="text-btn" hidden>Resume</button><button type="button" id="goalClear" class="text-btn" hidden>Clear</button></div></div>
     <div id="goalObjective"></div><div id="goalProgress"></div>
    </section>
-   <div id="messages" class="messages" aria-live="polite"><div id="welcome" class="chat-welcome"><span class="welcome-icon">✧</span><p class="eyebrow">YOUR LOCAL WORKSPACE</p><h2>What would you like to work on?</h2><p>Start a conversation, create something, or put a Skill to work.</p><div class="suggestion-grid"><button class="suggestion" data-prompt="Help me understand this project’s structure before changing any files."><strong>Explore this project</strong><span>Understand the files and how they fit together ↗</span></button><button id="pythonSuggestion" class="suggestion" data-prompt="Create a Python file in the workspace that prints a greeting. Use write_file, then run_python_script and report the real output."><strong>Write and run Python</strong><span>Create a real file and verify its output ↗</span></button><button class="suggestion" data-prompt="Summarize the following note in three bullets.&#10;&#10;"><strong>Summarize a note</strong><span>Paste your notes and pull out the main points ↗</span></button></div></div></div>
-   <div class="chat-controls">
+   <div id="messages" class="messages" aria-live="polite"></div>
+   <div class="chat-controls" id="chatControls">
+    <div id="composerHeightResize" class="resize-grip" role="separator" tabindex="0" aria-label="Resize composer height" aria-controls="chatControls" aria-orientation="horizontal" title="Drag to resize the writing area · Double-click to reset"></div>
+    <div id="composerWidthResize" class="resize-grip" role="separator" tabindex="0" aria-label="Resize composer width" aria-controls="chatControls" aria-orientation="vertical" title="Drag to resize conversation width · Double-click to reset"></div>
+    <div id="welcome" class="chat-welcome"><h2>What would you like to work on?</h2></div>
     <div id="thinking" class="thinking hidden"><i></i><span id="thinkingText">Waiting for the model…</span></div>
     <div id="approval" class="approval hidden"><strong>Your approval is needed</strong><pre id="approvalText"></pre><pre id="approvalCommand" hidden></pre><div><button id="deny" class="secondary">Decline</button><button id="approve" class="primary">Approve once</button><button id="allowAll" class="secondary">Allow all for this conversation</button></div></div>
-    <div id="modelNotice" class="model-notice hidden"><span>No model connected. You can still work with files and inspect Skills.</span><button id="connectFromWorkspace" type="button">Connect to chat →</button></div>
     <div id="error" class="inline-error hidden" role="alert"></div>
     <details id="activityPanel" class="activity-panel"><summary>Task output &amp; changes <span id="activityCount"></span></summary><section id="bottomPanel" class="bottom-panel"><div class="bottom-tabs"><button data-panel="output" class="active">Output</button><button data-panel="changes">Changes <span id="changeCount">0</span></button><button data-panel="events">Activity</button><div class="rail-spacer"></div><button id="export" class="icon-btn" aria-label="Export activity" title="Export activity">↓</button></div><pre id="output" class="output">Process output will appear here.</pre><div id="changes" class="changes hidden"></div><div id="events" class="events hidden"></div></section></details>
     <form id="composer" class="composer">
-     <div id="slashPalette" hidden>
-      <div class="slash-heading"><strong>Commands</strong><span>↑ ↓ to browse · Tab or Enter to insert · Esc to close</span></div>
+     <div id="slashPalette" popover="manual" hidden>
+      <div class="slash-heading"><strong id="slashHeading">Commands</strong><span id="slashHint">↑ ↓ to browse · Enter to choose · Esc to close</span></div>
       <ul id="slashList" role="listbox" aria-label="Chat commands"></ul>
+      <div id="slashHelp" role="status" hidden></div>
      </div>
      <div id="slashStatus" class="sr-only" role="status"></div>
-     <div id="slashHelp" role="status" hidden></div>
      <div id="contextChips" class="context-chips"></div>
-     <span id="composerHelp" class="sr-only">Type a slash at the start of a message to browse commands. Press Control or Command and Enter to send.</span>
-     <textarea id="prompt" rows="2" placeholder="Message the agent, or type / for commands…" aria-label="Message to the agent" aria-describedby="composerHelp" aria-autocomplete="list" aria-controls="slashList" aria-haspopup="listbox"></textarea>
-     <div class="composer-footer"><label class="context-check"><input id="attachFile" type="checkbox" checked> Current file</label><span class="key-hint">Ctrl ↵</span><button id="cancel" type="button" class="stop-btn hidden">Stop</button><button id="send" class="send-btn" aria-label="Send message" title="Send message">↑</button></div>
+     <span id="composerHelp" class="sr-only">Type / to choose an agent, Skill or command. Press Control or Command and Enter to send.</span>
+     <textarea id="prompt" rows="2" placeholder="Message the agent, or type / for agents and Skills…" aria-label="Message to the agent" aria-describedby="composerHelp" aria-autocomplete="list" aria-controls="slashList" aria-haspopup="listbox"></textarea>
+     <div class="composer-footer"><label class="context-check" title="Include the open file’s path with your message"><input id="attachFile" type="checkbox">Current file</label><span id="runStatus" class="agent-run-state" data-state="ready" role="status">Ready</span><span class="key-hint">Ctrl ↵</span><button id="cancel" type="button" class="stop-btn hidden">Stop</button><button id="send" class="send-btn" aria-label="Send message" title="Send message"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button></div>
     </form>
-    <div class="chat-meta"><div class="model-row"><span>◈</span><select id="model" aria-label="Choose model"></select><button id="diagnose" class="icon-btn" aria-label="Test current model" title="Test model and tools">⏻</button></div><div class="chat-options"><label class="context-check"><input id="showReasoning" type="checkbox"> Reasoning</label><span id="contextBasis" class="context-basis hidden">Local</span><button id="contextGauge" class="context-gauge" data-level="unknown" type="button" aria-label="Context usage" aria-controls="contextDetails" aria-expanded="false"><span>—</span></button></div></div>
-    <div id="contextDetails" class="context-details hidden"></div><div class="communication-row"><span id="communicationDot"></span><span id="communicationStatus">Ready · No request in progress</span></div>
+    <div class="chat-meta">
+     <div class="model-and-policy">
+      <div id="modelNotice" class="model-notice hidden"><button id="connectFromWorkspace" type="button">Connect a model to chat <span aria-hidden="true">→</span></button></div>
+      <div id="modelControls" class="model-row"><select id="model" aria-label="Choose model"></select><button id="diagnose" class="icon-btn" aria-label="Test current model" title="Test the model connection and tools">⏻</button></div>
+      <div class="policy-controls"><select id="policy" aria-label="Conversation approval mode" aria-describedby="executionPolicyLabel">
+       <option value="all">Ask for approval</option><option value="execution">Ask before running</option><option value="trusted">Full access</option>
+      </select><button id="policyHelp" class="policy-help" type="button" aria-label="About this approval mode" aria-describedby="executionPolicyLabel"><span aria-hidden="true">!</span></button></div>
+      <button id="resetExecution" class="text-btn hidden" type="button">Require approval again</button>
+     </div>
+     <div class="conversation-agent"><button id="rolePicker" type="button" value="general" aria-label="Conversation agent" aria-describedby="agentName" aria-haspopup="listbox" aria-controls="slashList" title="Choose an agent with /agent"><svg class="icon" aria-hidden="true"><use href="#i-agent"/></svg><span id="agentName">General</span><span aria-hidden="true">▾</span></button>
+      <button id="inspectAgentButton" class="icon-btn" type="button" title="Inspect agent" aria-label="Inspect agent" aria-haspopup="dialog" aria-controls="agentsDialog"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg></button></div>
+     <div class="chat-options"><label class="context-check"><input id="showReasoning" type="checkbox"> Reasoning</label><span id="contextBasis" class="context-basis hidden">Local</span><button id="contextGauge" class="context-gauge" data-level="unknown" type="button" aria-label="Context usage" aria-controls="contextDetails" aria-expanded="false"><span>—</span></button></div></div>
+    <div id="contextDetails" class="context-details hidden"></div>
+    <div class="suggestion-grid" role="group" aria-label="Suggested prompts">
+     <button class="suggestion" data-prompt="Help me understand this project’s structure before changing any files."><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>Explore this project</button>
+     <button id="pythonSuggestion" class="suggestion" data-prompt="Create a Python file in the workspace that prints a greeting. Use write_file, then run_python_script and report the real output."><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>Write and run Python</button>
+     <button class="suggestion" data-prompt="Summarize the following note in three bullets.&#10;&#10;"><svg class="icon" aria-hidden="true"><use href="#i-note"/></svg>Summarize a note</button>
+    </div>
+    <div class="communication-row"><span id="communicationDot" class="phase-idle"></span><span id="communicationStatus">Ready · No request in progress</span></div>
    </div>
   </main>
-  <div id="editorResize" class="vertical-resize hidden" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize editor"></div>
+  <div id="editorResize" class="vertical-resize resize-grip hidden" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize editor" aria-controls="editorPanel" title="Drag to resize coding space · Double-click to reset"></div>
   <aside id="editorPanel" class="editor-panel hidden" aria-label="Files and editor">
    <div class="editor-toolbar"><strong>Coding space</strong><div><button id="expandEditor" class="text-btn" aria-label="Expand editor" aria-pressed="false">Expand</button><button id="closeEditor" class="icon-btn" aria-label="Close coding space" title="Close coding space; keep drafts">×</button></div></div>
    <details id="fileExplorer" class="explorer" open><summary>Workspace files</summary>
@@ -81,16 +129,14 @@
     <div class="file-navigation"><button id="fileBack" class="icon-btn" aria-label="Back to previous folder" title="Back">←</button><button id="fileUp" class="icon-btn" aria-label="Up one folder" title="Up one folder">↑</button><nav id="fileLocation" aria-label="Current file browser location"></nav></div>
     <input id="fileFilter" class="file-filter" placeholder="Find a file in this folder…" aria-label="Find a file"><div id="fileTree" class="file-tree"></div><div id="fileLimit" class="small-note hidden">Search covers the first 500 files in this folder. Open a subfolder to narrow the search.</div>
    </details>
+   <div id="explorerResize" class="resize-grip" role="separator" tabindex="0" aria-label="Resize workspace file tree" aria-controls="fileExplorer" aria-orientation="horizontal" title="Drag to resize workspace files · Double-click to reset"></div>
    <div class="editor-header"><div id="editorTabs" class="editor-tabs" role="tablist"><span class="empty-tab">No file open</span></div><button id="saveFile" class="text-btn" disabled>Save <kbd>Ctrl S</kbd></button></div><div class="breadcrumbs"><span id="breadcrumbs">workspace</span><span id="editorHint"></span></div><div id="fileConflict" class="file-conflict hidden"><span>This file changed on disk. Your unsaved draft is preserved.</span><button id="reloadFile" class="text-btn">Reload from disk</button></div><div id="editorEmpty" class="editor-empty"><div class="editor-glyph">⌘</div><h2>A place for your files</h2><p>Open a file above, or ask the agent to create one.</p><button id="emptyOpenFolder" class="secondary">Open folder</button></div><div id="editorHost" class="editor-host hidden"></div>
   </aside>
   <aside id="skillsPanel" class="skills-panel hidden"><div class="panel-heading"><span>✧ Skills <span id="skillCount" class="count">0</span></span><div><button id="refreshSkills" class="icon-btn" aria-label="Refresh Skills">↻</button><button id="closeSkills" class="icon-btn" aria-label="Close Skills">×</button></div></div><div class="skills-intro"><p>Read a Skill or add it to your conversation.</p><button type="button" id="openSkillImport" class="secondary" aria-haspopup="dialog" aria-controls="skillImportDialog">Import Skills</button></div><p id="skillPanelStatus" role="status"></p><div id="skills"></div></aside>
  </div>
- <footer class="statusbar"><span class="status-brand">BAT Agent Lab</span><span class="status-version">v__VERSION__</span><span id="runStatus">Ready</span><select id="policy" aria-label="Conversation approval mode">
- <option value="all" title="Ask before writing files or running code">Ask for approval</option>
- <option value="execution" title="Allow workspace edits and ask before running code">Approval for me</option>
- <option value="trusted" title="Allow edits and execution in this conversation">Full access</option>
- </select><div class="rail-spacer"></div><span id="cursorStatus">Ln 1, Col 1</span><span id="encodingStatus">UTF-8</span><span id="languageStatus">Plain Text</span></footer>
+ <footer class="statusbar"><span class="status-version">v__VERSION__</span><div class="rail-spacer"></div><span id="cursorStatus">Ln 1, Col 1</span><span id="encodingStatus">UTF-8</span><span id="languageStatus">Plain Text</span></footer>
 </div>
+<div id="executionPolicyLabel" class="policy-tooltip" role="tooltip" popover="auto">Ask before editing files or running code.</div>
 <dialog id="textDialog" aria-labelledby="textDialogTitle"><form id="textDialogForm"><div class="dialog-head"><h3 id="textDialogTitle"></h3><button type="button" id="textDialogClose" class="icon-btn" aria-label="Close">×</button></div><p id="textDialogHint" class="muted"></p><input id="textDialogInput" required autocomplete="off" aria-labelledby="textDialogTitle">
  <div id="folderPicker" hidden>
   <div class="folder-picker-tools"><button type="button" id="pickerBack" class="secondary">Back</button><button type="button" id="pickerUp" class="secondary" aria-label="Parent directory">Up</button><select id="pickerDrive" aria-label="Drive" hidden></select><button type="button" id="pickerGo" class="secondary">Browse path</button></div>
@@ -122,5 +168,5 @@
 </dialog>
 <script src="/static/requests.js"></script>
 <script src="/static/turn-changes.js"></script><script src="/static/mcp-oauth.js"></script><script src="/static/mcp.js"></script>
-<script src="/static/editor.bundle.js"></script><script src="/static/markdown.bundle.js"></script><script src="/static/ui.js"></script><script src="/static/workspace.js"></script><script src="/static/connection.js"></script><script src="/static/layout.js"></script><script src="/static/skill-import.js"></script><script src="/static/hub.js"></script><script src="/static/agents.js"></script><script src="/static/teams.js"></script><script src="/static/slash.js"></script><script src="/static/goals.js"></script><script src="/static/app.js"></script>
+<script src="/static/editor.bundle.js"></script><script src="/static/markdown.bundle.js"></script><script src="/static/ui.js"></script><script src="/static/workspace.js"></script><script src="/static/connection.js"></script><script src="/static/skill-import.js"></script><script src="/static/hub.js"></script><script src="/static/agents.js"></script><script src="/static/teams.js"></script><script src="/static/slash.js"></script><script src="/static/goals.js"></script><script src="/static/app.js"></script>
 </body></html>

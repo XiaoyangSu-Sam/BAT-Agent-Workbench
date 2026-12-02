@@ -47,6 +47,10 @@ def register_team_routes(app, manager):
     async def create_team(value: TeamInput):
         return teams.create(value.name, value.role_ids, value.role_profiles)
 
+    @app.get("/api/teams/activity")
+    def team_activity(workspace: str | None = None):
+        return teams.activity(workspace)
+
     @app.get("/api/teams/{team_id}")
     async def team(team_id: str):
         return teams.board(team_id)

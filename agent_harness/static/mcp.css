@@ -2,17 +2,17 @@
 #mcpDialog [hidden] { display: none; }
 #mcpDialog h3 { margin: 0 0 .65rem; }
 .mcp-layout { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(0, 2.8fr); gap: 20px; }
-.mcp-layout aside { border-right: 1px solid var(--line, #40444c); padding-right: 12px; }
+.mcp-layout aside { border-right: 1px solid var(--border); padding-right: 12px; }
 #mcpSaved { display: grid; gap: 5px; margin-top: 12px; }
 .mcp-server { display: grid; gap: 3px; text-align: left; padding: .6rem; border: 1px solid transparent; border-radius: 5px; color: inherit; background: transparent; overflow-wrap: anywhere; }
-.mcp-server[aria-pressed="true"] { border-color: var(--line, #737b89); background: var(--panel, #22252a); }
+.mcp-server[aria-pressed="true"] { border-color: var(--accent-border); background: var(--accent-subtle); }
 .mcp-server small, .mcp-tool small { opacity: .77; }
 .mcp-content { min-width: 0; }
 .mcp-content label:not(.mcp-tool):not(.mcp-check) { display: grid; gap: 4px; margin: 9px 0; }
 .mcp-content input:not([type="checkbox"]), .mcp-content select { width: 100%; min-width: 0; }
 .mcp-url { overflow-wrap: anywhere; font-family: var(--mono, monospace); }
 .mcp-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 14px 0; }
-.mcp-manage, #mcpToolSection { border-top: 1px solid var(--line, #40444c); padding-top: 14px; margin-top: 16px; }
+.mcp-manage, #mcpToolSection { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 16px; }
 #mcpToolList { max-height: 250px; overflow-y: auto; margin: 10px 0; }
 .mcp-tool { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 7px 0; }
 .mcp-tool span { display: grid; overflow-wrap: anywhere; }

@@ -18,7 +18,7 @@ def prompt_path(name, root=None):
 
 
 def prompt_text(name, root=None):
-    """Load a named Markdown prompt from the BAT installation or its packaged defaults."""
+    """Load a named Markdown prompt from the Agentlab installation or its packaged defaults."""
     try:
         _, body = text_file(prompt_path(name, root))
         return body.strip()

@@ -34,7 +34,7 @@ If a working curl request uses a custom path, select **Exact request URL** on th
 | context_window | null | Optional confirmed model capacity, 1,024–10,000,000 tokens |
 | preserve_tool_reasoning | null | Auto for the canonical Nemotron 3.5 Super VL model ID. Set true or false to override native tool continuation per connection. |
 
-A configured `context_window` also guides automatic compaction. BAT estimates the input budget and reserves room for `max_tokens`. The endpoint's tokenizer can produce a different count. An explicit context overflow triggers one tighter handoff and model request. Transport retries for transient failures retain their own limit. [Context compaction](context-compaction.md)
+A configured `context_window` also guides automatic compaction. Agentlab estimates the input budget and reserves room for `max_tokens`. The endpoint's tokenizer can produce a different count. An explicit context overflow triggers one tighter handoff and model request. Transport retries for transient failures retain their own limit. [Context compaction](context-compaction.md)
 
 ### Execution fields
 
@@ -75,7 +75,7 @@ Errors use {error:{code,message,stage,retryable,...}}. Validation errors never e
 | POST /api/diagnostics/{id}/vision | Test a saved native model with a generated image and an echo tool. Returns `vision_tools` and a status message. |
 | GET /api/workspace/state | Current absolute working directory and opaque workspace revision. |
 | GET /api/workspace/directory | Immediate children under a workspace-relative `path`, paged with `offset`. |
-| GET /api/workspace/folders | Directory chooser on the BAT machine. Accepts an absolute `path` and `offset`. |
+| GET /api/workspace/folders | Directory chooser on the Agentlab machine. Accepts an absolute `path` and `offset`. |
 | GET /api/workspace/tree | Recursive file search index and root, optionally under a workspace-relative `path`. |
 | GET /api/workspace/file?path=... | Full UTF-8 document, SHA256, BOM/EOL |
 | POST /api/workspace/file | Save {path,content,expected_sha256}; stale hash conflicts |
@@ -119,7 +119,7 @@ Events include run_started, context_prepared, context_usage, step, model_wait_st
 
 The first model step records `context_prepared` with `system_prompt_sha256`, `role_id`, `tool_mode`, `tool_names`, `tool_count`, `history_message_count`, `preloaded_skill_ids` and `requested_skill_id`. This event contains request metadata. The character limit is checked before model dispatch. [Inspect a run's role and system prompt](role-prompts.md#inspect-a-run)
 
-Session lists include approval_mode (null means inherit the project default), allow_all_execution (0/1), and updated (latest run creation time or session creation time). Modes are all for Ask for approval, execution for Approval for me, and trusted for Full access. An explicit all selection requires approval for each protected operation. The upgrade adds a nullable approval_mode column and preserves prior conversation grants. Lists are ordered newest first and retain the 200-session limit.
+Session lists include approval_mode (null means inherit the project default), allow_all_execution (0/1), and updated (latest run creation time or session creation time). Modes are all for Ask for approval, execution for Ask before running, and trusted for Full access. An explicit all selection requires approval for each protected operation. The upgrade adds a nullable approval_mode column and preserves prior conversation grants. Lists are ordered newest first and retain the 200-session limit.
 
 Communication phases reflect HTTP transport observations; they do not prove remote compute activity. reasoning carries only endpoint-supplied text. token_usage is the most recent request’s reported usage, not a cumulative sum. Unknown metadata stays unknown.
 
@@ -127,8 +127,8 @@ model_wait_started includes step and started_at (Unix seconds); model_wait_finis
 
 Session messages store reasoning and model timing as private local metadata. It is stripped from subsequent wire messages, as is usage metadata, to preserve Chat Completions compatibility. Reasoning is not used as executable tool input.
 
-SQLite WAL state and pre-edit snapshots live in `.harness/`. Persisted data can contain user text, source, tool output and reasoning. Events redact known model credentials. On restart BAT marks unfinished runs interrupted. An active goal at a recoverable boundary can continue under its previous run ID. When a tool outcome or approval is uncertain, the goal pauses for reconciliation. Missing native tool results receive a recorded unknown-outcome placeholder.
+SQLite WAL state and pre-edit snapshots live in `.harness/`. Persisted data can contain user text, source, tool output and reasoning. Events redact known model credentials. On restart Agentlab marks unfinished runs interrupted. An active goal at a recoverable boundary can continue under its previous run ID. When a tool outcome or approval is uncertain, the goal pauses for reconciliation. Missing native tool results receive a recorded unknown-outcome placeholder.
 
 During a pending goal stage approval, the run response includes `pending_delivery_approval` with the approval ID, working directory and configured argument list. This live preview expires with the decision. The recorded approval event identifies the target, stage and revision.
 
-`goal_round` and `goal_updated` expose durable progress to polling clients. `context_compacted` reports when BAT shortened the model's working history. The full conversation remains available through the session route. [Goals and controls](goals.md) · [Context compaction](context-compaction.md)
+`goal_round` and `goal_updated` expose durable progress to polling clients. `context_compacted` reports when Agentlab shortened the model's working history. The full conversation remains available through the session route. [Goals and controls](goals.md) · [Context compaction](context-compaction.md)

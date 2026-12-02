@@ -2,10 +2,13 @@ import hashlib
 import json
 import shutil
 import subprocess
+import tomllib
 import zipfile
 
 import pytest
 
+from agent_harness import __version__
+from scripts import package_migration as migration
 from scripts import package_release as release
 
 
@@ -64,3 +67,25 @@ def test_refresh_uses_staged_bytes_and_only_named_additions(source):
     assert "config/model.yaml" not in manifest
     with pytest.raises(ValueError, match="integrity"):
         release.package(source)
+
+
+def test_migration_stages_include_the_public_v0110_baseline():
+    stages = {name: (start, end) for name, start, end in migration.BASES}
+    assert stages["M7"] == ("v0.10.1", "v0.11.0")
+    assert stages["M8"][0] == "v0.11.0"
+    for previous, following in zip(migration.BASES, migration.BASES[1:]):
+        assert previous[2] == following[1]
+    assert migration.BASES[-1][2] is None
+
+
+def test_release_metadata_points_to_the_same_local_package():
+    root = release.ROOT
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
+    locked = next(package for package in lock["package"] if package["name"] == project["name"])
+    assert project["version"] == locked["version"] == __version__ == migration.VERSION
+    guide = root / "docs" / "updates" / f"v{migration.VERSION}.md"
+    prompt = (guide.parent / "local-copilot.txt").read_text(encoding="utf-8").strip()
+    assert migration.ARCHIVE_NAME in guide.read_text(encoding="utf-8")
+    assert migration.ARCHIVE_NAME in prompt
+    assert prompt in (root / "COPILOT_SETUP.md").read_text(encoding="utf-8")

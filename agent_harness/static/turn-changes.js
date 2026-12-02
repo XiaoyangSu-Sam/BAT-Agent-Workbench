@@ -67,9 +67,25 @@ function renderTranscriptWithChanges(messages, runs) {
     if (message.role === "user") {
       if (current) showTurnChanges(current);
       current = byTurn.get(++number);
+      toolCards.clear();
     }
     if (["user", "assistant"].includes(message.role)) {
-      addMessage(message.role, message.content, message._reasoning, message._model_elapsed_ms);
+      addMessage(message.role, message.content, message._reasoning, message._model_elapsed_ms,
+        authorName(current?.agent_name, current?.agent_id));
+    }
+    for (const call of message.tool_calls || []) {
+      if (!call.function) continue;
+      let args = call.function.arguments;
+      if (typeof args === "string") {
+        try { args = JSON.parse(args); } catch { /* Preserve the provider's original arguments. */ }
+      }
+      addToolCard(call.id, call.function.name, args);
+    }
+    if (message.role === "tool" && message.tool_call_id) {
+      let output;
+      try { output = JSON.parse(message.content); } catch { output = null; }
+      showToolResult(message.tool_call_id, output && typeof output.ok === "boolean"
+        ? output : {ok: true, result: message.content});
     }
   }
   if (current) showTurnChanges(current);

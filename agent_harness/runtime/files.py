@@ -104,7 +104,7 @@ class FileTools:
     def read_diff(self, path, change_id):
         p = self.target(path, True)
         if not isinstance(change_id, str) or not re.fullmatch(r"[0-9a-f]{32}", change_id):
-            raise HarnessError("unknown_change", "Use a change ID returned by a BAT file edit.", "tool")
+            raise HarnessError("unknown_change", "Use a change ID returned by an Agentlab file edit.", "tool")
         record = self.state / "changes" / (change_id + ".json")
         if not record.is_file():
             raise HarnessError("unknown_change", "This change is unavailable.", "tool")

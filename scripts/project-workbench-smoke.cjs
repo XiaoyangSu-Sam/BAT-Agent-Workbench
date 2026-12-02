@@ -44,7 +44,13 @@ const {chromium} = require(path.resolve(process.argv[2]));
       await page.locator("#runStatus").getByText("Completed", {exact: true}).waitFor();
     }
     async function move(title, destination) {
-      await row(title).getByRole("button", {name: /Move/}).click();
+      const actions = row(title).getByRole("button", {name: /^Actions for/});
+      await actions.click();
+      const moveAction = row(title).getByRole("menuitem", {name: /^Move/});
+      await moveAction.press("Escape");
+      assert.ok(await moveAction.isHidden());
+      await actions.press("Enter");
+      await moveAction.click();
       const dialog = page.getByRole("dialog", {name: "Move conversation"});
       await dialog.getByLabel("Destination project").selectOption({label: destination});
       await dialog.getByRole("button", {name: "Move", exact: true}).click();
@@ -112,7 +118,11 @@ const {chromium} = require(path.resolve(process.argv[2]));
     await policy.selectOption("all");
     assert.equal((await saved).status(), 200);
     releaseHistory();
+    await page.locator("#policyHelp").hover();
     await page.getByText("Ask before editing files or running code", {exact: true}).waitFor();
+    await page.locator("#policyHelp").focus();
+    await page.keyboard.press("Escape");
+    assert.ok(await page.getByRole("tooltip").isHidden());
     await page.waitForLoadState("networkidle");
     assert.equal(await policy.inputValue(), "all");
     await page.unroute(ungroupedUrl);

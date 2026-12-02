@@ -1,6 +1,6 @@
-# Working on BAT Agent Lab
+# Working on Agentlab
 
-Use this guide when changing the BAT Agent Lab repository. Start with the user's requested outcome and the applicable instructions in the destination checkout. The [README](README.md) covers everyday use.
+Use this guide when changing the Agentlab repository. Start with the user's requested outcome and the applicable instructions in the destination checkout. The [README](README.md) covers everyday use.
 
 ## Find the implementation
 
@@ -9,6 +9,7 @@ Use this guide when changing the BAT Agent Lab repository. Start with the user's
 | Chat Completions, tool calls, model settings | `agent_harness/runtime/model.py`, `agent_harness/runtime/context.py`, `agent_harness/config.py`. For NVIDIA, read the [Nemotron contract](docs/nemotron-compatibility.md). |
 | Tool definitions, approvals or process execution | `agent_harness/runtime/tools.py`, `turn.py`, `manager.py` and `processes.py` in the same directory. The runtime owns approval decisions. |
 | API, conversation storage or UI | `agent_harness/server.py`, `agent_harness/store.py`, `agent_harness/static/`. Editor and Markdown bundle sources live in `web/`. |
+| Themes, workbench layout and team activity | `agent_harness/static/layout.js`, `chat-layout.css` and `teams.js` in the same directory. Use the [layout and team browser checks](docs/development.md#browser-smoke-check) for these controls. |
 | MCP access and hosted sign-in | [MCP settings](docs/mcp.md), [browser sign-in](docs/mcp-oauth.md) and the MCP client, connections and routes in `agent_harness/`. External writes require a per-call approval. |
 | Workspace and turn changes | [Workspace navigation](docs/workspace-navigation.md), [per-turn receipts](docs/turn-changes.md) and `agent_harness/runtime/change_receipts.py`. |
 | Agent definitions, model bindings and role capabilities | `agent_harness/agent_profiles.py`, `agent_formats.py`, `agent_tools.py` and [agent profiles](docs/agent-profiles.md). |
@@ -21,7 +22,7 @@ Use this guide when changing the BAT Agent Lab repository. Start with the user's
 
 ## Make and verify a change
 
-1. Check the active workspace and `git status --short --branch`. Read relevant files and nearby tests. Preserve unrelated edits. For BAT's file tools, use the SHA256 from the latest read when changing an existing file.
+1. Check the active workspace and `git status --short --branch`. Read relevant files and nearby tests. Preserve unrelated edits. For Agentlab's file tools, use the SHA256 from the latest read when changing an existing file.
 2. Use the project's existing approved Python 3.11+ interpreter. Keep its environment in place. From the checkout root, run the following in PowerShell, using the full interpreter path for both commands.
 
    ```powershell
@@ -34,20 +35,20 @@ Use this guide when changing the BAT Agent Lab repository. Start with the user's
 3. Use disposable workspace data for tests. Keep credentials, real configuration, conversations and private Skills out of diffs and reports. Keep public documentation and UI text in English.
 4. Report the changed paths, the commands that actually ran, their results, and what still needs a live endpoint or user review. A mock tool round trip and a successful live model request establish different things.
 
-## Porting BAT to another repository
+## Porting Agentlab to another repository
 
 Use the migration archive and its extracted files only to transfer changes. Merge required code, prompts, agent profiles, Skills and their resources, UI assets, configuration templates, dependency declarations and tests into tracked paths in the destination repository. Resolve imports, launch commands and asset paths from that checkout. Keep secrets and runtime data in the destination's usual stores. Record this rule in the receiving project's instructions and use its normal commit and review process.
 
 Ship the profile framework, shared defaults and fictional test fixtures. Treat each operator's own agent files, prompt overrides and private Skills as local data. Exercise automatic workspace discovery and in-place editing with disposable files. The operator decides which definitions to commit and share.
 
-Verify the destination commit from a fresh checkout where the archive, extracted files, merge directory and source checkout are unavailable. Use the destination's approved dependencies and configuration. Build if required, start BAT, run the tests and exercise the transferred feature. The operator can then delete the transfer materials and retain rollback backups separately.
+Verify the destination commit from a fresh checkout where the archive, extracted files, merge directory and source checkout are unavailable. Use the destination's approved dependencies and configuration. Build if required, start Agentlab, run the tests and exercise the transferred feature. The operator can then delete the transfer materials and retain rollback backups separately.
 
 ## Publishing code and prompts
 
 Use fictional values and repository-relative paths in public code, tests, examples, screenshots and instructions. Review Git authorship, commit messages and tag annotations before publishing. Keep identifying details, real workflows and machine settings in a private handoff outside every repository. Refer to credentials through environment variables or a local secret store.
 
-For updates, publish the changed-file list and a reusable prompt with placeholders. Prepare the filled-in operator prompt separately and share it only through the intended private channel. Follow the [release workflow](docs/development.md#release-workflow) to build and verify the exact files in the archive.
+Publish the cumulative migration ZIP on the versioned GitHub release. The archive includes the per-stage file list and a reusable English `COPILOT.txt` that uses only local inputs on the receiving computer. Keep the GitHub repository, `bat-agent` package, `agent_harness` entry points, `BAT_` environment variables and `BAT-Agent-migration-v<version>.zip` filename compatible with existing installations. Follow the [release workflow](docs/development.md#release-workflow).
 
-## When BAT is editing BAT
+## Edit Agentlab from a running instance
 
-Select a separate BAT source checkout as the workspace and start a new conversation. In BAT v0.7.3, explicitly ask the assistant to read this file with `read_file`. The runtime does not automatically load repository instructions. Keep the original server running for the editing session and use a separate process to test the candidate. The [local iteration guide](docs/harness-development.md) gives a first task, a prompt to paste, and a proposed Computer Use implementation.
+Select a separate Agentlab source checkout as the workspace and start a new conversation. In Agentlab v0.7.3, explicitly ask the assistant to read this file with `read_file`. The runtime does not automatically load repository instructions. Keep the original server running for the editing session and use a separate process to test the candidate. The [local iteration guide](docs/harness-development.md) gives a first task, a prompt to paste, and a proposed Computer Use implementation.

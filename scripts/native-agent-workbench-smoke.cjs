@@ -3,9 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-module.exports = async function exerciseNativeAgents(page) {
-  const root = (await (await page.request.get("http://127.0.0.1:18768/metrics")).json()).root;
-  const picker = page.getByLabel("Conversation agent");
+module.exports = async function exerciseNativeAgents(page, root) {
+  const picker = page.getByRole("button", {name: "Conversation agent", exact: true});
   const dialog = page.locator("#agentsDialog");
   const source = dialog.locator("#profileSource");
   const inspect = page.getByRole("button", {name: "Inspect agent", exact: true});
@@ -14,7 +13,7 @@ module.exports = async function exerciseNativeAgents(page) {
   async function selectNew(role) {
     await page.getByRole("button", {name: "New conversation"}).click();
     await page.locator("#rolePicker:enabled").waitFor();
-    await picker.selectOption(role);
+    await require("./choose-workbench-agent.cjs")(page, role);
   }
 
   async function openSource(relative, details) {

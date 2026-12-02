@@ -12,7 +12,8 @@ def test_api_and_real_demo(settings, monkeypatch):
         assert client.get("/health").json()["status"]=="ok"
         html=client.get("/").text
         from agent_harness import __version__
-        assert "<h1>BAT Agent Lab</h1>" in html
+        assert app.title == "Agentlab"
+        assert "<h1>Agentlab</h1>" in html
         assert __version__ in html and "__VERSION__" not in html and "__HARNESS_TOKEN__" not in html
         assert client.get("/static/app.js").status_code==200
         assert client.get("/api/config").json()["models"][0]["provider"]=="fake"

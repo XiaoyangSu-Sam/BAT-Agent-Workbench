@@ -5,15 +5,22 @@ const {pathToFileURL} = require("node:url");
 
 module.exports = async function checkRequest(browser, origin, exampleOutput) {
   const page = await browser.newPage();
+  const errors = [];
+  page.on("pageerror", err => errors.push(err.message));
   try {
     page.setDefaultTimeout(12000);
     await page.goto(origin);
-    const open = page.getByRole("button", {name: "Request checklists", exact: true});
+    async function open() {
+      await page.locator("#agentsButton").click();
+      const agents = page.locator("#agentsDialog");
+      await agents.getByLabel("Workspace agent").selectOption("request-writer");
+      await agents.getByRole("button", {name: "Request checklists", exact: true}).click();
+    }
     const dialog = page.getByRole("dialog", {name: "Request checklists"});
     const input = page.getByRole("textbox", {name: "Message to the agent"});
-    const picker = page.getByLabel("Conversation agent");
+    const picker = page.getByRole("button", {name: "Conversation agent", exact: true});
     const result = value => page.locator(".message.assistant .message-body").getByText(value, {exact: true});
-    await open.click();
+    await open();
     await dialog.getByLabel("File in this workspace").fill("access-policy.csv");
     await dialog.getByRole("button", {name: "Preview", exact: true}).click();
     await page.locator("#requestPreviewText").getByText("row 3", {exact: true}).waitFor();
@@ -21,21 +28,25 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
     await page.locator("#requestSources").getByText(/access-policy.csv · current/).waitFor();
     await dialog.getByRole("button", {name: "Draft a request"}).click();
     await page.waitForFunction(() => document.querySelector("#prompt").value === "/draft-request ");
-    assert.equal(await picker.inputValue(), "request-writer");
+    assert.equal(await picker.getAttribute("value"), "request-writer");
     await input.fill("/draft-request I need read-only access to the demo dashboard. The owner is the Reporting Team.");
     await input.press("Control+Enter");
     await result("Request checklist saved.").waitFor({timeout: 45000});
-    const writer = await page.evaluate(() => localStorage.getItem("bat.session"));
-    await open.click();
+    const writer = await page.locator(".session-item.active").getAttribute("data-session-id");
+    assert.ok(writer);
+    await open();
     const record = page.locator("#requestList li").filter({hasText: "Example request for dashboard access"});
     await record.getByRole("button", {name: "Audit"}).click();
     await page.waitForFunction(() => document.querySelector("#prompt").value.startsWith("/audit-request "));
-    assert.equal(await picker.inputValue(), "request-auditor");
+    assert.equal(await picker.getAttribute("value"), "request-auditor");
     await input.press("Control+Enter");
-    await result("Audit saved. Written approval is missing.").waitFor({timeout: 45000});
-    assert.notEqual(await page.evaluate(() => localStorage.getItem("bat.session")), writer);
+    await result("Audit saved. Written approval is missing.").waitFor({timeout: 45000}).catch(async err => {
+      const state = await page.locator("#runStatus, #error, #approvalText, .message.assistant .message-body").allTextContents();
+      throw new Error(err.message + "\nAudit state: " + JSON.stringify(state));
+    });
+    assert.notEqual(await page.locator(".session-item.active").getAttribute("data-session-id"), writer);
     assert.equal(await page.locator(".message.user").count(), 1);
-    await open.click();
+    await open();
     await record.getByText(/ · missing$/).waitFor();
     const [download] = await Promise.all([page.waitForEvent("download"), record.getByRole("button", {name: "Download"}).click()]);
     assert.match(download.suggestedFilename(), /^request-.+\.html$/);
@@ -47,6 +58,7 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
     await page.getByRole("heading", {name: "Required items missing from the draft"}).waitFor();
     assert.match(await page.locator("main").innerText(), /access-policy\.csv · row 3/);
     assert.match(await page.locator("main").innerText(), /Approval.*Attach written approval/s);
+    assert.deepEqual(errors, []);
     if (exampleOutput) await fs.copyFile(downloaded, exampleOutput, fs.constants.COPYFILE_EXCL);
     console.log("PASS: learned a CSV, saved a draft, independently found an omitted requirement and opened the cited HTML offline.");
   } finally {

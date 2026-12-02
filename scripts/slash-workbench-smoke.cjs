@@ -35,14 +35,15 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     });
     await page.goto("http://127.0.0.1:" + port);
     const input = page.getByRole("textbox", {name: "Message to the agent"});
-    const picker = page.getByLabel("Conversation agent");
+    const picker = page.getByRole("button", {name: "Conversation agent", exact: true});
     const menu = page.getByRole("listbox", {name: "Chat commands"});
     const command = name => menu.getByText(name, {exact: true});
     const option = menu.getByRole("option", {selected: true});
     const waitForAnswer = text => page.locator(".message.assistant .message-body")
       .getByText(text, {exact: true}).last().waitFor({timeout: 45000});
     const status = page.locator("#runStatus");
-    await picker.locator('option[value="brief-reader"]').waitFor({state: "attached"});
+    await page.locator("#rolePicker[data-ready=true]").waitFor();
+    const choose = id => require("./choose-workbench-agent.cjs")(page, id);
     await page.getByRole("button", {name: /Summarize a note/i}).click();
     assert.match(await input.inputValue(), /summarize/i);
     assert.ok(await menu.isHidden());
@@ -52,7 +53,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await skillCard("local-coding").getByText("Add to chat", {exact: true}).click();
     await page.locator("#contextChips button").filter({hasText: "local-coding"}).waitFor();
     await page.locator("#closeSkills").click();
-    await picker.selectOption("brief-reader");
+    await choose("brief-reader");
     assert.equal(await page.locator("#contextChips button").count(), 0);
     await page.locator("#skillsToggle").click();
     await skillCard("project-brief").getByText("View instructions", {exact: true}).click();
@@ -60,7 +61,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await page.locator("#closeSkill").click();
     assert.ok(await skillCard("local-coding").isHidden());
     await page.locator("#closeSkills").click();
-    await picker.selectOption("general");
+    await choose("general");
     await input.fill("/");
     await menu.waitFor();
     assert.equal(await input.getAttribute("aria-controls"), await menu.getAttribute("id"));
@@ -70,7 +71,8 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await command("/review").waitFor();
     await command("/brief-notes").waitFor();
     const firstCommands = await menu.getByRole("option").locator("code").allTextContents();
-    assert.deepEqual(new Set(firstCommands.slice(0, 2)), new Set(["/create agent", "/create skill"]));
+    assert.equal(firstCommands[0], "/agent");
+    assert.deepEqual(new Set(firstCommands.slice(1, 3)), new Set(["/create agent", "/create skill"]));
     const first = await option.getAttribute("id");
     assert.equal(await input.getAttribute("aria-activedescendant"), first);
     await input.press("ArrowDown");
@@ -111,7 +113,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
       assert.equal(await input.inputValue(), value);
     }
     assert.deepEqual(requests, []);
-    await picker.selectOption("agent-builder");
+    await choose("agent-builder");
     await input.fill("/");
     await command("/create agent").waitFor();
     assert.ok(await command("/create skill").isHidden());
@@ -123,7 +125,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await page.locator("#skillInstructions").waitFor();
     await page.locator("#closeSkill").click();
     await page.locator("#closeSkills").click();
-    await picker.selectOption("brief-reader");
+    await choose("brief-reader");
     await input.focus();
     await command("/brief-notes").waitFor();
     assert.ok(await command("/local-coding").isHidden());
@@ -141,16 +143,16 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     }, {times: 1});
     try {
       const pending = page.waitForRequest("**/api/commands?role_id=general");
-      await picker.selectOption("general");
+      await choose("general");
       await input.focus();
       await pending;
-      await picker.selectOption("brief-reader");
+      await choose("brief-reader");
       await input.focus();
       await command("/brief-notes").waitFor();
     } finally { release(); }
     await arrived;
     assert.ok(await command("/create skill").isHidden());
-    await picker.selectOption("general");
+    await choose("general");
     await input.focus();
     await command("/create skill").waitFor();
 
@@ -164,7 +166,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     assert.deepEqual(requests, ["/brief-notes check the brief tag"]);
     const session = await page.locator(".session-item.active").getAttribute("data-session-id");
     assert.ok(session);
-    assert.equal(await picker.inputValue(), "general");
+    assert.equal(await picker.getAttribute("value"), "general");
     await input.fill("check the brief tag");
     await page.getByRole("button", {name: "Send message", exact: true}).click();
     await waitForAnswer("Brief tag absent.");
@@ -174,7 +176,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await waitForAnswer("Fixture reply.");
     assert.equal(requests.at(-1), "/create agent");
     assert.equal(await page.locator(".session-item.active").getAttribute("data-session-id"), session);
-    assert.equal(await picker.inputValue(), "general");
+    assert.equal(await picker.getAttribute("value"), "general");
 
     await page.getByLabel("Conversation approval mode").selectOption("all");
     await page.locator("#send:enabled").waitFor();
@@ -199,12 +201,31 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await command("/release-notes-qa").waitFor();
     assert.equal(await page.locator(".session-item.active").getAttribute("data-session-id"), session);
 
+    await input.fill("/agent general");
+    await input.press("Control+Enter");
+    await page.locator(".message.assistant").getByText("Active agent: general").waitFor();
+    assert.equal(await page.locator(".session-item.active").getAttribute("data-session-id"), session);
+    const sentBeforeSwitch = requests.length;
+    await input.fill("/agent brief");
+    const roles = page.getByRole("listbox", {name: "Conversation agents"});
+    await roles.locator('[data-agent-id="brief-reader"]').click();
+    assert.equal(await picker.getAttribute("value"), "brief-reader");
+    assert.equal(await page.locator(".message").count(), 0);
+    assert.equal(requests.length, sentBeforeSwitch);
+    await input.fill("Read the new request.");
+    await input.press("Control+Enter");
+    await status.getByText("Completed", {exact:true}).waitFor();
+    assert.notEqual(await page.locator(".session-item.active").getAttribute("data-session-id"), session);
+    await page.locator('[data-session-id="' + session + '"]').click();
+    await waitForAnswer("Skill saved.");
+    assert.equal(await picker.getAttribute("value"), "general");
+
     await page.locator("#teamsButton").click();
     const team = page.locator("#teamsDialog");
     await team.getByLabel("Team name", {exact: true}).fill("Documentation team");
     await team.getByLabel("Reviewer profile", {exact: true}).selectOption("brief-reader");
     await team.getByRole("button", {name: "Create team", exact: true}).click();
-    await team.getByRole("button", {name: "reviewer · brief-reader", exact: true}).click();
+    await team.getByRole("button", {name: "brief-reader · Reviewer", exact: true}).click();
     await page.waitForFunction(() => document.querySelector("#rolePicker").value === "brief-reader");
     const member = await page.locator(".session-item.active").getAttribute("data-session-id");
     assert.notEqual(member, session);
@@ -221,6 +242,9 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await page.keyboard.insertText("Unpublished edit.\n");
     await page.locator("#editorHint").filter({hasText: "Unsaved"}).waitFor();
     await page.locator("#closeEditor").click();
+    assert.ok(!(await page.locator("#attachFile").isChecked()));
+    assert.ok(await page.locator("#contextChips").getByText(/notes\.txt/i).isHidden());
+    await page.locator("#attachFile").check();
     await page.locator("#contextChips").getByText(/notes\.txt.*last saved/i).waitFor();
     await page.locator("#skillsToggle").click();
     await skillCard("project-brief").getByText("Add to chat", {exact: true}).click();
@@ -260,7 +284,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await page.locator("#closeEditor").click();
 
     await page.getByRole("button", {name: "New conversation"}).click();
-    await picker.selectOption("general");
+    await choose("general");
     await page.locator("#skillsToggle").click();
     await skillCard("create-agent").waitFor();
     assert.ok(await skillCard("create-agent").getByRole("button", {name: "Add to chat"}).isDisabled());
@@ -276,7 +300,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await input.press("Control+Enter");
     await waitForAnswer("Brief tag present.");
     await page.getByRole("button", {name: "New conversation"}).click();
-    await picker.selectOption("brief-reader");
+    await choose("brief-reader");
     await input.fill("/");
     await command("/brief-notes").waitFor();
     assert.ok(await command("/release-notes-qa").isHidden());
@@ -284,7 +308,7 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     await page.locator("#textDialogInput").fill(path.join(scratch, "other"));
     await page.getByRole("button", {name: "Confirm", exact: true}).click();
     await page.locator("#textDialog").waitFor({state: "hidden"});
-    await picker.selectOption("brief-reader");
+    await choose("brief-reader");
     await page.setViewportSize({width: 390, height: 700});
     await input.fill("/");
     await command("/local-coding").waitFor();

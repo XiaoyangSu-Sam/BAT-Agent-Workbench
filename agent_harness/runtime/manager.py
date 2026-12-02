@@ -220,6 +220,7 @@ class RunManager:
         try:
             self.settings.workspace.mkdir(parents=True, exist_ok=True)
             await emit("run_started", {"provider":config.provider,"model":config.model,"role_id":profile["id"],
+                       "role_name": profile.get("display_name") or profile["name"],
                        "profile_id": session["profile_id"], "profile_sha256": profile.get("sha256") or None,
                        "team_id":session["team_id"],"shared_step_limit":budget.limit,
                        "tool_mode":config.tool_mode,"workspace":str(self.settings.workspace)})

@@ -229,7 +229,7 @@ class HubClient:
             from tornado.httpclient import HTTPRequest
             from tornado.websocket import websocket_connect
         except ImportError:
-            raise HubError("Remote kernels require tornado in the existing BAT Python environment.") from None
+            raise HubError("Remote kernels require tornado in the existing Agentlab Python environment.") from None
         url = self._kernel_url() + "/channels?session_id=" + self._session_id
         headers = self._request_for("GET", url).headers
         handshake = {key: headers[key] for key in ("Cookie", "Authorization", "X-XSRFToken") if key in headers}

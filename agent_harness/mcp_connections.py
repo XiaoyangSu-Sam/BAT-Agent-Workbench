@@ -205,7 +205,7 @@ class McpConnections:
         if auth != "none":
             token, email = self.credential(item)
             if not token or (auth == "basic" and not email):
-                raise error("auth", "Provide the configured credential in MCP servers or in BAT's environment.")
+                raise error("auth", "Provide the configured credential in MCP servers or in Agentlab's environment.")
             validate_credentials(token, email)
             if auth == "basic":
                 encoded = base64.b64encode(f"{email}:{token}".encode()).decode("ascii")

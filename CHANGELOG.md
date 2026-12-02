@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.1 — Agentlab workbench
+
+- Agentlab opens in light mode and remembers the chosen theme, sidebar width, editor and explorer sizes, conversation width and writing-area height in the browser.
+- Select another specialist from the composer to open a separate conversation. Send `/agent <id>` to switch the role of an idle standalone chat and keep its transcript. The composer shows the active role, run state and approval controls.
+- Open the team activity indicator in the header to find working members, act on approvals and see completed tasks. Each chat has an actions menu. **Current file** is opt-in, and request checklists open from eligible profiles under **Agents**.
+- The cumulative migration adds M8 for v0.11.0 installations. [Local update and M8 file list](docs/updates/v0.11.1.md#m8-file-list)
+
 ## 0.11.0 — workspace changes, MCP connections and chat roles
 
 - Connect GitHub, Atlassian Jira and Confluence, or a custom HTTP MCP server. Choose the exposed tools. Hosted connections support browser sign-in or operator-supplied credentials. BAT requests approval for every external write.
@@ -13,7 +20,7 @@
 - Inspect a role's instructions, allowed tools and Skill scope at the chat role picker. Edit its original Markdown or TOML with conflict detection. Built-in prompt edits are private installation overrides.
 - The offline package adds M6 for installations already on v0.10.0. [Local migration and verification](docs/updates/v0.10.1.md)
 
-## 0.10.0 — BAT Agent Lab, chat projects and request checklists
+## 0.10.0 — chat projects and request checklists
 
 - Group new and existing conversations into projects. Each chat has its own role, history and context. Delete a standalone chat or clear a team member's conversation from the sidebar.
 - Preview and read DOCX, PDF, CSV and XLSX with source locations. Learn selected workspace documents once and look up their requirements from later chats.
@@ -62,7 +69,7 @@
 
 ## 0.7.3 — repository guides
 - Added a human-facing README and a root AGENTS.md for coding agents. Source deployment seeds missing agent instructions and preserves an existing root guide.
-- Documented how to use the running workbench to edit and verify a separate BAT checkout. Included an implementation proposal for browser and Windows Computer Use.
+- Documented how to use the running workbench to edit and verify a separate Agentlab checkout. Included an implementation proposal for browser and Windows Computer Use.
 
 ## 0.7.2 — Nemotron transport compatibility
 - Documented the NVIDIA Nemotron 3.5 Super VL Chat Completions contract and live verification.

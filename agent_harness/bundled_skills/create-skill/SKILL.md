@@ -1,6 +1,6 @@
 ---
 name: create-skill
-description: Turn a repeatable task into a local reusable Skill and register it in BAT.
+description: Turn a repeatable task into a local reusable Skill and register it in Agentlab.
 ---
 
 # Create a Skill

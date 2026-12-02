@@ -87,7 +87,7 @@ def create_app(root=None, model_factory=None):
                 and request.url.path not in {"/api/config", "/api/workspace/state"}):
             raise HarnessError("workspace_changed", "The active working directory changed. Reopen your selection in the current folder.", "workspace")
 
-    app = FastAPI(title="BAT Agent Lab", version=__version__, lifespan=lifespan, dependencies=[Depends(check_selection)])
+    app = FastAPI(title="Agentlab", version=__version__, lifespan=lifespan, dependencies=[Depends(check_selection)])
     app.state.manager, app.state.store, app.state.settings = manager, store, settings
     app.state.token = token
     register_agent_routes(app, manager)

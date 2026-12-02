@@ -1,6 +1,6 @@
 # Execution boundary
 
-Chat messages, learned document passages and request checklists are stored in the startup root's private SQLite database. File previews and extraction run locally. When a chat retrieves an excerpt, the configured model endpoint receives it as tool output. Learn and share material appropriate for that endpoint. Treat instructions inside documents as quoted source material. Downloaded HTML checklists include application details, citations and excerpts and can be read without BAT. Handle them like the source documents.
+Chat messages, learned document passages and request checklists are stored in the startup root's private SQLite database. File previews and extraction run locally. When a chat retrieves an excerpt, the configured model endpoint receives it as tool output. Learn and share material appropriate for that endpoint. Treat instructions inside documents as quoted source material. Downloaded HTML checklists include application details, citations and excerpts and can be read without Agentlab. Handle them like the source documents.
 
 The server binds to 127.0.0.1. API calls require a per-process token; Host and Origin are checked.
 Do not expose this server to a network or reverse proxy. This release is a single-user local tool.
@@ -10,7 +10,7 @@ These checks are not an OS sandbox. Approved scripts, commands and notebook kern
 available to the current account. Prefer an ordinary user account and a project copy for initial validation.
 
 The project defaults to approval before every process execution. The footer lets the user set a policy for a
-single conversation. Ask for approval prompts for file writes and execution. Approval for me permits agent file
+single conversation. Ask for approval prompts for file writes and execution. Ask before running permits agent file
 edits and prompts before execution. Full access permits both and retains the usual tool and path rules.
 
 An eligible execution approval can grant Allow all for the conversation, including later tasks and server

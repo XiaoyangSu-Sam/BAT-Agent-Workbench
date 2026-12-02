@@ -59,7 +59,7 @@ def reply(messages, schemas, mode):
     elif step == 3 and results[2].get("result", {}).get("ok"):
         name, args = "read_file", {"path": "demo_result.json"}
     elif step == 4 and results[3].get("ok"):
-        return finish("Offline demo completed. BAT wrote demo_hello.py, executed local Python and read "
+        return finish("Offline demo completed. Agentlab wrote demo_hello.py, executed local Python and read "
                       "demo_result.json. The calculated sum is 15.")
     else:
         return finish("The offline example could not complete. Inspect the tool results for the failed operation.")

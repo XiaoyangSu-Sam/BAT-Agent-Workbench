@@ -65,6 +65,7 @@ class Store:
                     id TEXT PRIMARY KEY, team_id TEXT NOT NULL, content TEXT NOT NULL, scope TEXT NOT NULL,
                     acceptance TEXT NOT NULL, author TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL,
                     approved_by TEXT, baseline TEXT);
+                CREATE INDEX IF NOT EXISTS plans_by_team ON team_plans(team_id);
                 CREATE TABLE IF NOT EXISTS team_reviews (
                     id TEXT PRIMARY KEY, team_id TEXT NOT NULL, task_id TEXT NOT NULL, plan_id TEXT NOT NULL,
                     run_id TEXT UNIQUE NOT NULL, role_id TEXT NOT NULL, revision TEXT NOT NULL, verdict TEXT NOT NULL,
@@ -383,8 +384,13 @@ class Store:
     def runs(self, session_id):
         with self.connect() as db:
             result = []
-            for row in db.execute("SELECT id,status,model_id,created,user_turn,change_receipt FROM runs WHERE session_id=? AND chat_cleared=0 ORDER BY created DESC", (session_id,)):
+            for row in db.execute("""SELECT r.id,r.status,r.model_id,r.created,r.user_turn,r.change_receipt,
+                    (SELECT data FROM events WHERE run_id=r.id AND type='run_started' ORDER BY seq LIMIT 1) AS started
+                    FROM runs r WHERE r.session_id=? AND r.chat_cleared=0 ORDER BY r.created DESC""", (session_id,)):
                 item = dict(row)
+                started = json.loads(item.pop("started") or "{}")
+                item["agent_id"] = started.get("profile_id") or started.get("role_id")
+                item["agent_name"] = started.get("role_name")
                 value = json.loads(item.pop("change_receipt") or "null")
                 if value is not None:
                     for file in value["files"]:

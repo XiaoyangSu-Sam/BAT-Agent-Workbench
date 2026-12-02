@@ -1,4 +1,4 @@
-"""Evidence for the project files a team can inspect through BAT."""
+"""Evidence for the project files a team can inspect through Agentlab."""
 import hashlib
 import json
 import os

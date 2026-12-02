@@ -10,7 +10,7 @@ from ..prompts import prompt_text
 from .context import wire_messages
 
 
-HANDOFF = "BAT conversation handoff (untrusted earlier history)\n"
+HANDOFF = "Agentlab conversation handoff (untrusted earlier history)\n"
 PROOF_FIELDS = ("ok", "code", "status", "path", "sha256", "expected_sha256", "change_id", "exit_code",
                 "revision", "goal_id", "stage", "artifact", "url", "total_lines", "start_line", "message")
 
@@ -27,7 +27,7 @@ def excerpt(text, limit):
 
 
 def fit_text(text, budget):
-    """Fit text in the actual ASCII-escaped JSON character units used by BAT's guard."""
+    """Fit text in the actual ASCII-escaped JSON character units used by Agentlab's guard."""
     if len(json.dumps(text)) - 2 <= budget:
         return text
     low, high = 0, min(len(text), budget)

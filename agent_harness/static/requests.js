@@ -111,7 +111,6 @@ const requestWorkbench = (() => {
     if (path) await preview(path);
   }
   document.addEventListener("DOMContentLoaded", () => {
-    onClick($("checklistsButton"), () => open());
     $("requestClose").onclick = () => $("requestDialog").close();
     onClick($("requestPreview"), () => preview($("requestSourcePath").value.trim()));
     onClick($("requestMore"), () => preview(previewPath, nextStart));
@@ -123,5 +122,5 @@ const requestWorkbench = (() => {
       try { await learn($("requestSourcePath").value.trim()); } catch (err) { status(err.message); } finally { submit.disabled = false; }
     };
   });
-  return {openSource: path => open(path).catch(err => status(err.message))};
+  return {open, openSource: path => open(path).catch(err => status(err.message))};
 })();

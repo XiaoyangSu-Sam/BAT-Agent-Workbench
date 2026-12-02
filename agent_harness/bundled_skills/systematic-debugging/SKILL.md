@@ -1,11 +1,11 @@
 ---
 name: systematic-debugging
-description: "BAT adaptation of Superpowers for tracing a failure, testing its likely cause, and verifying a requested fix using workspace evidence."
+description: "Agentlab adaptation of Superpowers for tracing a failure, testing its likely cause, and verifying a requested fix using workspace evidence."
 ---
 
 # Systematic debugging
 
-BAT adapts Jesse Vincent's four-phase Superpowers workflow for local source files, logs and tests. Use it when a test fails, output is wrong, or an integration behaves unexpectedly. [Upstream Skill](https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/systematic-debugging/SKILL.md)
+Agentlab adapts Jesse Vincent's four-phase Superpowers workflow for local source files, logs and tests. Use it when a test fails, output is wrong, or an integration behaves unexpectedly. [Upstream Skill](https://github.com/obra/superpowers/blob/22f0b463e7a5e579904dd6211a520321035526f7/skills/systematic-debugging/SKILL.md)
 
 ## 1. Locate the failure
 
@@ -17,7 +17,7 @@ Find a similar input, test, or call path that succeeds. Compare the data, code, 
 
 ## 3. Test one explanation
 
-State one possible cause and predict an observation that would distinguish it from another explanation. Change one condition at a time. BAT can read and search workspace files, inspect a local diff, and run an existing project check when its runner is available. If the current evidence cannot distinguish the explanations, identify the smallest missing observation and leave the cause open. After repeated failed attempts, revisit the boundary and its assumptions with the user.
+State one possible cause and predict an observation that would distinguish it from another explanation. Change one condition at a time. Agentlab can read and search workspace files, inspect a local diff, and run an existing project check when its runner is available. If the current evidence cannot distinguish the explanations, identify the smallest missing observation and leave the cause open. After repeated failed attempts, revisit the boundary and its assumptions with the user.
 
 ## 4. Verify a requested fix
 

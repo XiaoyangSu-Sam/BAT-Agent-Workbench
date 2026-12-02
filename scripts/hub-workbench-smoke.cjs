@@ -1,10 +1,11 @@
-// Start scripts/workbench_fixture.py and pass the installed Playwright module path.
+// node scripts/hub-workbench-smoke.cjs <installed Playwright module> [project Python]
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require(path.resolve(process.argv[2] || "node_modules/playwright"));
+const withWorkbenchFixture = require("./with-workbench-fixture.cjs");
 
-(async () => {
+withWorkbenchFixture(process.argv[3], async ({origin, root}) => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
@@ -36,7 +37,7 @@ const { chromium } = require(path.resolve(process.argv[2] || "node_modules/playw
       }
       await route.fulfill({ json: result });
     });
-    await page.goto("http://127.0.0.1:18767");
+    await page.goto(origin);
     await page.locator("#workbench:visible, #connectionScreen:visible").waitFor();
     if (await page.locator("#connectionScreen").isVisible()) await page.click("#previewWorkspace");
     await page.locator("#workbench").waitFor({state: "visible"});
@@ -78,9 +79,13 @@ const { chromium } = require(path.resolve(process.argv[2] || "node_modules/playw
         result: {ok: true, execution_count: 3, stdout: "", stderr: "",
           outputs: [{output_type: "execute_result", data: {"text/plain": "42"}}]}}
     }, false));
-    const output = await page.textContent("#output");
+    const activity = page.locator("#activityPanel");
+    await activity.locator(":scope > summary").click();
+    await activity.getByRole("button", {name: "Output", exact: true}).click();
+    const output = await activity.locator("#output").innerText();
     assert.match(output, /42/);
     assert.doesNotMatch(output, /undefined/);
+    await activity.locator(":scope > summary").click();
 
     // A late conversation response must not restore its messages or approvals in the new chat.
     let releaseConversation;
@@ -129,18 +134,21 @@ const { chromium } = require(path.resolve(process.argv[2] || "node_modules/playw
     await page.click("#hubLocal");
     await page.locator("#hubDialog").waitFor({state: "hidden"});
     await target.filter({hasText: "Local"}).waitFor();
+    await page.locator("#hubSettings:enabled").waitFor({state: "attached"});
     assert.equal(targets.has(remoteSession), false);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     targets.set(remoteSession, {target: "jupyterhub", connected: true, kernel: "python3", folder: ""});
+    const refreshed = page.waitForResponse(r => r.request().method() === "GET" &&
+      new URL(r.url()).pathname === "/api/sessions/" + remoteSession + "/hub");
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    assert.equal((await (await refreshed).json()).connected, true);
     await target.filter({hasText: "JupyterHub"}).waitFor();
     const warning = "Could not confirm kernel cleanup. Check your running sessions in JupyterLab.";
     await page.route("**/api/workspace/open", async route => {
       const response = await route.fetch();
       await route.fulfill({response, json: {...await response.json(), hub_cleanup_warning: warning}});
     });
-    const fixture = await (await page.request.get("http://127.0.0.1:18768/metrics")).json();
-    const anotherWorkspace = fs.mkdtempSync(path.join(fixture.root, "hub-workspace-"));
+    const anotherWorkspace = fs.mkdtempSync(path.join(root, "hub-workspace-"));
     await page.click("#filesActivity");
     await page.click("#openFolder");
     await page.fill("#textDialogInput", anotherWorkspace);
@@ -155,4 +163,4 @@ const { chromium } = require(path.resolve(process.argv[2] || "node_modules/playw
   } finally {
     await browser.close();
   }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+}).catch(error => { console.error(error); process.exitCode = 1; });

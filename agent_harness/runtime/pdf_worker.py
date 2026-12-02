@@ -78,7 +78,7 @@ def _run(raw, max_pages, max_chars, folder):
         sys.path.insert(0, str(wheel))
         return _extract(raw, max_pages, max_chars)
     except (OSError, ImportError, ValueError):
-        return {"error": "pdf_reader_unavailable", "message": "Restore the bundled pypdf wheel or install BAT's pinned documents extra in the approved interpreter."}
+        return {"error": "pdf_reader_unavailable", "message": "Restore the bundled pypdf wheel or install Agentlab's pinned documents extra in the approved interpreter."}
 
 
 if __name__ == "__main__":
