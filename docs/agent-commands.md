@@ -1,19 +1,20 @@
 # Use an agent in chat or from a terminal
 
-The **Conversation agent** at the top of a chat shows who will answer the next message. Choose another profile there to switch an idle standalone chat. Send `/agent status` to see the active profile and its preloaded Skills. A team conversation also shows its assigned seat.
+The agent name below the composer shows who will answer the next message. Click it or type `/agent` to open the chooser. Choosing another profile starts a separate conversation. To keep working in an idle standalone chat with a different role, send the complete command, such as `/agent reviewer`, with **Send** or Ctrl+Enter. You can also select the role under **Agents** and choose **Use in this chat**. A team conversation shows its assigned seat.
 
 | Chat command | Effect |
 | --- | --- |
 | `/agent list` | Lists the available IDs and descriptions in the open working directory. |
+| `/agent status` | Shows the active profile and its preloaded Skills. |
 | `/agent reviewer` | Selects Reviewer for future turns in this standalone conversation. Send the task in the following message. |
 | `/agent use <id>` | Selects an exact ID, including an agent named `list` or `status`. |
 | `/skill code-review Check the current changes.` | Includes this Skill's instructions in one turn when the active role permits it. |
 | `/agent bind code-review` | Preloads that Skill in the active workspace Claude or YAML profile. Every chat using the profile reads it on its next turn. |
 | `/agent unbind code-review` | Removes the Skill from that profile's preload list. |
 
-Role selection keeps the conversation ID and its earlier messages. BAT applies the selected profile's instructions, model binding and tool permissions to the next turn. A role change clears any **Allow all for this conversation** execution grant. The new active role persists across reloads. Status and list responses are local workbench controls. Team seats stay assigned to their members. To have General work with another agent while General continues the conversation, ask it to delegate a specific task. [Team conversations and delegation](agent-teams.md)
+An in-place switch keeps the conversation ID and its messages. Agentlab applies the selected profile's instructions, model binding and tool permissions to the next turn and clears any **Allow all for this conversation** execution grant. The new active role persists across reloads. Status and list responses are local workbench controls. Team seats stay assigned to their members. To have General work with another agent while General continues the conversation, ask it to delegate a specific task. [Team conversations and delegation](agent-teams.md)
 
-Finish active runs and outstanding approvals before switching. Complete or explicitly clear a paused or blocked goal in that conversation before assigning another role. The goal can also continue under its existing role while another chat uses the new agent.
+Finish active runs and outstanding approvals before an in-place switch. Complete or explicitly clear a paused or blocked goal in that conversation before assigning another role. The goal can also continue under its existing role while another chat uses the new agent.
 
 ## Create and reuse a personal agent
 
@@ -41,11 +42,11 @@ skills: [code-review]
 model: inherit
 ```
 
-Use a lowercase `name` with letters, numbers or hyphens, a `description`, and exactly one instruction field named `instructions` or `system_prompt`. The optional `tools` field accepts Claude tool names such as `Read`, `Glob`, `Grep`, `Edit`, `Write`, `Bash` and `Skill`. An empty tool list gives the role zero tools. Omitting it selects the read-only default. BAT also enforces supported Claude restrictions such as `disallowedTools` and `permissionMode: plan`, rejects unsupported metadata, and reports unmapped tools in the preview. `skills` accepts installed or workspace Skill names. `model` can inherit the chat connection or identify a configured model. Review the preview if the original file uses a different host's schema. [Profile compatibility and exports](agent-profiles.md)
+Use a lowercase `name` with letters, numbers or hyphens, a `description`, and exactly one instruction field named `instructions` or `system_prompt`. The optional `tools` field accepts Claude tool names such as `Read`, `Glob`, `Grep`, `Edit`, `Write`, `Bash` and `Skill`. An empty tool list gives the role zero tools. Omitting it selects the read-only default. Agentlab also enforces supported Claude restrictions such as `disallowedTools` and `permissionMode: plan`, rejects unsupported metadata, and reports unmapped tools in the preview. `skills` accepts installed or workspace Skill names. `model` can inherit the chat connection or identify a configured model. Review the preview if the original file uses a different host's schema. [Profile compatibility and exports](agent-profiles.md)
 
 ## Use Bash or PowerShell
 
-Start BAT normally and leave it running. In a second terminal, use the same approved Python environment from the checkout or installed package. These commands use the working directory currently selected in the workbench.
+Start Agentlab normally and leave it running. In a second terminal, use the same approved Python environment from the checkout or installed package. These commands use the working directory currently selected in the workbench.
 
 ```text
 python -m agent_harness agent list
@@ -56,6 +57,6 @@ python -m agent_harness agent status --session SESSION_ID
 python -m agent_harness agent chat --session SESSION_ID "Check the revised conclusion."
 ```
 
-Replace `SESSION_ID` with the ID shown by `agent sessions`. A chat without a session ID opens a new conversation and prints its ID. A chat with a session ID uses that conversation's history. Supplying both an agent and an existing session selects that agent for future turns there. The terminal prints the run ID and assistant replies. If BAT asks for approval, open that conversation in the workbench to approve or decline. Ctrl+C detaches the terminal while the workbench retains control of the run.
+Replace `SESSION_ID` with the ID shown by `agent sessions`. A chat without a session ID opens a new conversation and prints its ID. A chat with a session ID uses that conversation's history. Supplying both an agent and an existing session selects that agent for future turns there. The terminal prints the run ID and assistant replies. If Agentlab asks for approval, open that conversation in the workbench to approve or decline. Ctrl+C detaches the terminal while the workbench retains control of the run.
 
-Use `python -m agent_harness agent --port 9000 list` for a BAT server running on a different local port. The client obtains the current server's workbench token from its loopback page, or accepts it through the optional `BAT_HARNESS_TOKEN` environment variable. Requests carry the selected workspace revision. A workspace switch requires a new command. The client sends quoted messages through the normal chat API.
+Use `python -m agent_harness agent --port 9000 list` for an Agentlab server running on a different local port. The client obtains the current server's workbench token from its loopback page, or accepts it through the optional `BAT_HARNESS_TOKEN` environment variable. Requests carry the selected workspace revision. A workspace switch requires a new command. The client sends quoted messages through the normal chat API.

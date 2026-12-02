@@ -1,8 +1,8 @@
-# BAT Agent Lab
+# Agentlab
 
-v0.11.0
+v0.11.1
 
-BAT Agent Lab is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
+Agentlab is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
 
 **Working on this repository as a coding agent?** Read [AGENTS.md](AGENTS.md) before making changes.
 
@@ -31,11 +31,11 @@ Choose **Open workspace without a model** to browse files, edit code and inspect
 
 ## Work with agents
 
-Type `/agent coding` in an existing standalone chat to keep the transcript and use Coding on the next turn. Use `/agent status` to see the active role. General can create a role with `/create agent`. Import YAML under **Agents** or bind an installed Skill to a personal role. [Chat and terminal commands](docs/agent-commands.md)
+Start with **General**. Click its name below the composer or type `/agent` to open the chooser. Choose another agent to start a separate conversation. To keep the current transcript and use Coding on the next turn, send `/agent coding` in an idle standalone chat. Send `/agent status` to see the active role. General can create a specialist with `/create agent`. Import YAML under **Agents** or send `/agent bind <skill>` from a personal role to preload an installed Skill. [Chat and terminal commands](docs/agent-commands.md)
 
-New chats start with **General**. Ask it to create a specialist, or open **Agents** to import, preview and save a definition. Choose a role for a new conversation. Open **Teams** to work with a Product Manager, Planner, Coding agent, Reviewer and Challenger in the same project. Each member has a separate chat. The board shows assignments, decisions, test evidence and the local release draft.
+Open **Teams** to work with a Product Manager, Planner, Coding agent, Reviewer and Challenger in the same project. Each member has a separate chat. Open the team activity indicator in the header to see who is working or needs approval. The board tracks assignments, completed tasks, decisions, test evidence and the local release draft. [Team workflow](docs/agent-teams.md)
 
-Open the project folder that contains your agent files. For example, BAT reads a project's `.github/agent.md` alongside its Claude Code and Codex roles. Select a role and choose **Inspect agent** to see its source, tools and Skill scope. Save a local edit to the original file, then send a message to use the updated instructions. BAT creates new roles under the selected workspace's `.claude/agents/`. You decide which files to commit and share. [Local agent files and examples](docs/agent-profiles.md)
+Open the project folder that contains your agent files. For example, Agentlab reads a project's `.github/agent.md` alongside its Claude Code and Codex roles. Select a role and choose **Inspect agent** to see its source, tools and Skill scope. Save a local edit to the original file, then send a message to use the updated instructions. Agentlab creates new roles under the selected workspace's `.claude/agents/`. You decide which files to commit and share. [Local agent files and examples](docs/agent-profiles.md)
 
 Type `/` in a chat to see commands for its active role. Use `/create skill` or `/create agent` followed by the outcome you want. `/plan` and `/review` give one turn read-only tools. Select a suggestion with Tab or Enter and send the text when ready. Installed and bundled Skills appear alongside these commands.
 
@@ -43,19 +43,19 @@ Type `/` in a chat to see commands for its active role. Use `/create skill` or `
 
 Select a workspace and open **Files** to browse its directory tree. Chat file tools and local commands use that workspace. Completed turns show the observed file changes, including paths, line counts and diff previews. [Workspace navigation](docs/workspace-navigation.md) · [Turn changes](docs/turn-changes.md)
 
-Open **MCP servers** to connect GitHub, Atlassian Jira and Confluence, or a custom remote MCP server. Discover available tools and choose which ones the role may use. External writes require approval for each call. [MCP setup](docs/mcp.md) · [Browser sign-in](docs/mcp-oauth.md)
+Under **Tools** in the sidebar, open **MCP servers** to connect GitHub, Atlassian Jira and Confluence, or a custom remote MCP server. Discover available tools and choose which ones the role may use. External writes require approval for each call. [MCP setup](docs/mcp.md) · [Browser sign-in](docs/mcp-oauth.md)
 
-Use **Create project** in the sidebar to group conversations. Move an existing chat into a project or open a new chat with that project selected. Each chat keeps its own history.
+Use **+ Create** under **Chat projects** in the sidebar to group conversations. Move an existing chat from its menu or open a new chat with that project selected. Each chat keeps its own history.
 
-Open **Request checklists** to preview and learn workspace documents (Word, PDF, CSV or Excel). Choose **Draft a request**, describe what you need, then open **Audit** for an independent check against the learned documents. **Download** saves a readable HTML checklist with the requirements, your answers, source locations and outstanding items. [Prepare a request](docs/request-checklists.md)
+Open **Agents**, choose **Request Writer**, then select **Request checklists** to preview and learn workspace documents (Word, PDF, CSV or Excel). Choose **Draft a request**, describe what you need, then open **Audit** for an independent check against the learned documents. **Download** saves a readable HTML checklist with the requirements, your answers, source locations and outstanding items. [Prepare a request](docs/request-checklists.md)
 
 ## Pursue a delivery goal
 
-Send `/goal` followed by the outcome and how to check it. BAT keeps working through development, verification, the project's deployment and a post-deployment health check. Use `/goal --local` to finish at local verification. Long chats can continue with a compact working context while the full transcript stays available. [Using goals](docs/goals.md) · [Configure delivery](docs/goal-delivery.md)
+Send `/goal` followed by the outcome and how to check it. Agentlab keeps working through development, verification, the project's deployment and a post-deployment health check. Use `/goal --local` to finish at local verification. Long chats can continue with a compact working context while the full transcript stays available. [Using goals](docs/goals.md) · [Configure delivery](docs/goal-delivery.md)
 
 ## Guides
 
-- [Apply the cumulative v0.11.0 migration ZIP with Copilot](docs/updates/v0.11.0.md)
+- [Apply the cumulative v0.11.1 migration ZIP with Copilot](docs/updates/v0.11.1.md)
 - [Workspace, MCP and agent implementation plan](docs/implementation-plan-v0.11.md)
 - [Understand General, role prompts and the context audit](docs/context-audit.md)
 - [Browse the bundled Skills, upstream sources and licenses](docs/bundled-skills.md)
@@ -63,7 +63,7 @@ Send `/goal` followed by the outcome and how to check it. BAT keeps working thro
 - [Create, configure and export specialist agents](docs/agent-profiles.md)
 - [Delegate work and prepare a release candidate](docs/agent-teams.md)
 - [Transfer the three v0.8.0 milestones to an existing installation](docs/updates/v0.8.0.md)
-- [Measure BAT and VS Code Copilot with the offline coding benchmark](docs/offline-evaluation.md)
+- [Measure Agentlab and VS Code Copilot with the offline coding benchmark](docs/offline-evaluation.md)
 - [Apply a numbered text update using the existing Python](docs/text-updates.md)
 - [Using chat, files and approvals](docs/user-guide.md)
 - [Enable web search and get source links in chat](docs/web-search.md)
@@ -73,4 +73,4 @@ Send `/goal` followed by the outcome and how to check it. BAT keeps working thro
 - [Update a customized installation with the v0.7.7 feature patch](docs/updates/v0.7.7.md)
 - [Security](SECURITY.md) and [changelog](CHANGELOG.md)
 
-BAT Agent Lab is a single-user application. Scripts you approve run with your account's permissions.
+Agentlab is a single-user application. Scripts you approve run with your account's permissions.

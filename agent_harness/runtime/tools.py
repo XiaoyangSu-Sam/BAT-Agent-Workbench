@@ -52,7 +52,7 @@ class ToolRegistry:
         add("search_files", "Search literal text in workspace files.",
             {"query":string(500,1),"path":path}, ["query"], self.files.search_files)
         if profile is not None:
-            add("read_diff", "Read a BAT edit's unified diff while its workspace file still has the recorded SHA256.",
+            add("read_diff", "Read an Agentlab edit's unified diff while its workspace file still has the recorded SHA256.",
                 {"path": path, "change_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
                 ["path", "change_id"], self.files.read_diff)
             if profile["builtin"] and profile["id"] in {"general", "agent-builder"}:

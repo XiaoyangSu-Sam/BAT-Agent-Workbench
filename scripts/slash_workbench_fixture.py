@@ -1,4 +1,4 @@
-"""A disposable BAT server and scripted HTTP model for the slash-command browser check."""
+"""A disposable Agentlab server and scripted HTTP model for the slash-command browser check."""
 import json
 import os
 from pathlib import Path

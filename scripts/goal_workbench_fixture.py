@@ -1,4 +1,4 @@
-"""Loopback BAT, a scripted model, and a disposable deployed target for goal acceptance."""
+"""Loopback Agentlab, a scripted model, and a disposable deployed target for goal acceptance."""
 import asyncio
 import hashlib
 import json

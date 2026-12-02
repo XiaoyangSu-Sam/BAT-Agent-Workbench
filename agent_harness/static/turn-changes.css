@@ -1,4 +1,4 @@
-.turn-files { margin: .3rem 0 1.15rem; padding: .75rem .95rem; border-left: 2px solid var(--line, #728090); font-size: .86rem; min-width: 0; }
+.turn-files { margin: .3rem 0 1.15rem; padding: .75rem .95rem; border-left: 2px solid var(--accent-border); font-size: .86rem; min-width: 0; }
 .turn-root { display: block; margin: .25rem 0; opacity: .78; overflow-wrap: anywhere; }
 .turn-file { margin-top: .3rem; }
 .turn-file summary { cursor: pointer; overflow-wrap: anywhere; }
@@ -6,9 +6,5 @@
 .turn-file summary span { text-transform: capitalize; opacity: .8; }
 .turn-file pre { max-height: 18rem; overflow: auto; padding: .5rem; white-space: pre; }
 .turn-file p, .turn-files small { display: block; margin: .35rem 0; }
-.turn-add { color: #25804d; }
-.turn-remove { color: #b74543; }
-@media (prefers-color-scheme: dark) {
-  .turn-add { color: #76c995; }
-  .turn-remove { color: #f19a96; }
-}
+.turn-add { color: var(--success); }
+.turn-remove { color: var(--danger); }

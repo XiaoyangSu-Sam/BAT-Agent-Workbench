@@ -19,9 +19,10 @@ BASES = (
     ("M4", "v0.8.1", "v0.9.0"),
     ("M5", "v0.9.0", "2902ba16b0f9aa340d262eb7674e7051354ed258"),
     ("M6", "2902ba16b0f9aa340d262eb7674e7051354ed258", "v0.10.1"),
-    ("M7", "v0.10.1", None),
+    ("M7", "v0.10.1", "v0.11.0"),
+    ("M8", "v0.11.0", None),
 )
-VERSION = "0.11.0"
+VERSION = "0.11.1"
 ARCHIVE_NAME = "BAT-Agent-migration-v" + VERSION + ".zip"
 INDEX = "LOCAL-PACKAGE.json"
 
@@ -75,7 +76,7 @@ def build(repo, revision, output):
     commit, final = git_source(repo, revision)
     version_file = final["agent_harness/__init__.py"].decode("utf-8").strip()
     if version_file != '__version__ = "' + VERSION + '"':
-        raise ValueError("The specified revision has a different BAT version.")
+        raise ValueError("The specified revision has a different Agentlab version.")
     with tempfile.TemporaryDirectory(dir=output) as scratch:
         root = Path(scratch) / "package"
         root.mkdir()
@@ -88,7 +89,7 @@ def build(repo, revision, output):
             payload["reference/" + name] = raw
         current_sha, current = git_source(repo, BASES[0][1])
         stages = []
-        inventory = ["BAT Agent Lab v" + VERSION + " local update", "A = added, M = modified, D = deleted"]
+        inventory = ["Agentlab v" + VERSION + " local update", "A = added, M = modified, D = deleted"]
         for name, base, end in BASES:
             target_sha, target = git_source(repo, end) if end else (commit, final)
             changes = {key: (current.get(key), target.get(key)) for key in current.keys() | target.keys()

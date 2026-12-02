@@ -122,9 +122,9 @@ class AgentProfiles:
         selected = model_id or stored_binding
         if selected is not None:
             if not isinstance(selected, str) or selected not in self.settings.models:
-                raise invalid("Choose an existing configured BAT model connection.")
+                raise invalid("Choose an existing configured Agentlab model connection.")
             fields["x-bat-model-connection"] = selected
-            warnings.append(f"BAT uses connection '{selected}'. Other hosts use their native model setting.")
+            warnings.append(f"Agentlab uses connection '{selected}'. Other hosts use their native model setting.")
         elif native_model != "inherit":
             matches = [k for k, cfg in self.settings.models.items() if cfg.model == native_model]
             if native_model in self.settings.models:
@@ -132,17 +132,17 @@ class AgentProfiles:
             elif len(matches) == 1:
                 selected = matches[0]
             else:
-                raise invalid(f"Model '{native_model}' needs an explicit configured BAT connection. Choose one or use inherit.")
+                raise invalid(f"Model '{native_model}' needs an explicit configured Agentlab connection. Choose one or use inherit.")
             if format != "claude":
                 fields["x-bat-model-connection"] = selected
         names = fields.get("skills", [])
         scope = ScopedSkills(self.settings.workspace, self.skills, names)
         if names:
-            warnings.append("BAT preloads all named Skill instructions and restricts Skill resources and Skill script lookup to that selection.")
+            warnings.append("Agentlab preloads all named Skill instructions and restricts Skill resources and Skill script lookup to that selection.")
         elif "Skill" in fields["tools"]:
             warnings.append("This custom role has an empty Skill catalog. List Skill names in skills to make them available.")
         if "Bash" in fields["tools"]:
-            warnings.append("Approved local process execution has the current operating-system account's access. BAT file and Skill scopes apply to BAT tools.")
+            warnings.append("Approved local process execution has the current operating-system account's access. Agentlab file and Skill scopes apply to Agentlab tools.")
         allowed = {item for tool in fields["tools"] for item in CLAUDE_TOOLS[tool]}
         if fields.get("x-bat-mcp") in {"read", "write"}:
             allowed |= MCP_READ

@@ -10,22 +10,6 @@ const {chromium} = require(path.resolve(process.argv[2] || "node_modules/playwri
 const python = process.argv[3];
 if (!python) throw new Error("Pass the project's existing Python interpreter as the second argument.");
 
-// An ephemeral loopback port and shutdown on stdin EOF keep this fixture independent of other checks.
-const serverCode = `
-import socket, sys, threading, uvicorn
-from agent_harness.server import create_app
-with socket.socket() as sock:
-    sock.bind(("127.0.0.1", 0))
-    server = uvicorn.Server(uvicorn.Config(create_app(sys.argv[1]), log_level="warning"))
-    def stop_on_eof():
-        sys.stdin.buffer.read()
-        server.should_exit = True
-    threading.Thread(target=stop_on_eof, daemon=True).start()
-    sock.listen()
-    print(sock.getsockname()[1], flush=True)
-    server.run(sockets=[sock])
-`;
-
 (async () => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "bat-skill-import-"));
   let browser, server, exited;
@@ -57,7 +41,7 @@ with socket.socket() as sock:
     git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Add example Skills");
     git("archive", "--format=zip", "--prefix=downloaded-main/", "--output=" + zip, "HEAD");
 
-    server = spawn(python, ["-u", "-c", serverCode, root], {
+    server = spawn(python, ["-u", path.join(__dirname, "workbench_server_fixture.py"), root], {
       cwd: path.resolve(__dirname, ".."), env, windowsHide: true, stdio: ["pipe", "pipe", "inherit"]
     });
     exited = once(server, "exit");

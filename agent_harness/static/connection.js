@@ -113,7 +113,7 @@ function showConnection(required=false){
  $("previewWorkspace").classList.toggle("hidden",!config.setup_required);document.querySelector(".preview-note").classList.toggle("hidden",!config.setup_required);
  fillConnection(current);$("connectionTitle").textContent=required?"Connect your model":"Model connection settings";
  $("connectionClose").classList.toggle("hidden",required);$("connectionScreen").classList.remove("hidden");
- if(required)$("workbench").classList.add("hidden");$("endpoint").focus();
+ if(required)$("workbench").classList.add("hidden");$("endpoint").focus({preventScroll:true});
 }
 function connectionResult(text,kind){$("connectionResult").textContent=text;$("connectionResult").className="connection-result "+kind;}
 function renderConnectionReport(result,failed=false){

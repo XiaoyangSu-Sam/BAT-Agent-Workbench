@@ -355,6 +355,7 @@ def test_fresh_revision_review_feedback_rework_and_local_candidate(settings, ski
         assert [entry["id"] for entry in skill_list["skills"]] == ["engineering-checks"]
         started = next(e["data"] for e in manager.store.run(task["run_id"])["events"] if e["type"] == "run_started")
         assert started["profile_id"] == specialist["id"] and started["profile_sha256"] == specialist["sha256"]
+        assert started["role_name"] == specialist["name"]
         report = await manager.teams.inspect(team_id, task["id"])
         assert set(report["changes"]) == {"calc.py"}
         assert report["verification"][0]["passed_tests"] == 1

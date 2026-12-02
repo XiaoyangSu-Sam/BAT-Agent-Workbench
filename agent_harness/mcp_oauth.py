@@ -84,7 +84,7 @@ class BrowserAuthorization:
         callback = urlsplit(redirect)
         if (callback.scheme != "http" or callback.hostname not in {"127.0.0.1", "localhost", "::1"} or
                 callback.path != CALLBACK or callback.username or callback.password or callback.query or callback.fragment):
-            raise problem("Browser sign-in requires a BAT loopback callback.")
+            raise problem("Browser sign-in requires an Agentlab loopback callback.")
         now = time.monotonic()
         self.pending = {k: v for k, v in self.pending.items() if v.deadline > now and v.server["id"] != server_id}
         if len(self.pending) >= 20:
@@ -112,7 +112,7 @@ class BrowserAuthorization:
             cache_key = (issuer, redirect)
             if cache_key not in self.clients:
                 registered = await self.request("POST", trusted(metadata["registration_endpoint"], auth_host),
-                                                json={"client_name": "BAT Agent Lab", "redirect_uris": [redirect],
+                                                json={"client_name": "Agentlab", "redirect_uris": [redirect],
                                                       "grant_types": ["authorization_code"], "response_types": ["code"],
                                                       "token_endpoint_auth_method": "none"})
                 registered_id = registered.get("client_id")
@@ -133,7 +133,7 @@ class BrowserAuthorization:
         pending = self.pending.pop(state, None)
         if (pending is None or pending.deadline <= time.monotonic() or pending.redirect != redirect
                 or issuer is not None and issuer != pending.issuer):
-            raise problem("The sign-in expired or its callback did not match. Start a new sign-in in BAT.")
+            raise problem("The sign-in expired or its callback did not match. Start a new sign-in in Agentlab.")
         if denied or not code or len(code) > 8192:
             raise problem("Sign-in was declined or the provider did not return an authorization code.")
         server = self.service.get(pending.server["id"])
@@ -165,10 +165,10 @@ def register_mcp_oauth(app, service):
     async def callback(request: Request, code: str = "", state: str = "", error: str = "", iss: str | None = None):
         try:
             await flow.finish(state, code, str(request.base_url).rstrip("/") + CALLBACK, issuer=iss, denied=bool(error))
-            message, status = "Signed in. Return to MCP servers in BAT Agent Lab and discover tools.", 200
+            message, status = "Signed in. Return to MCP servers in Agentlab and discover tools.", 200
         except (HarnessError, KeyError):
             message, status = "Sign-in did not complete. Return to MCP servers and start a new sign-in.", 400
-        html = ('<!doctype html><html lang="en"><meta charset="utf-8"><title>BAT Agent Lab</title><p>'
+        html = ('<!doctype html><html lang="en"><meta charset="utf-8"><title>Agentlab</title><p>'
                 + message + '</p><script src="/static/mcp-oauth.js"></script></html>')
         return HTMLResponse(html, status_code=status, headers={"Referrer-Policy": "no-referrer",
                             "Content-Security-Policy": "default-src 'none'; script-src 'self'; frame-ancestors 'none'"})

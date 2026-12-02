@@ -1,7 +1,15 @@
 #slashPalette {
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--border);
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
 }
+#slashPalette:popover-open { display: flex; flex-direction: column; }
 .slash-heading {
   display: flex;
   align-items: baseline;
@@ -18,6 +26,7 @@
   padding: 0;
   list-style: none;
   max-height: min(24dvh, 14rem);
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -26,17 +35,17 @@
   grid-template-columns: minmax(9rem, 32%) 1fr;
   gap: 3px 12px;
   padding: 8px;
-  border-inline-start: 3px solid transparent;
+  border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-#slashList li:hover { background: #34313c; }
-#slashList [aria-selected="true"] { background: #3d354b; border-color: var(--accent); }
-#slashList code { color: #e0d4fa; font: 12px/1.5 Consolas, monospace; }
-#slashList li span, #slashHelp { color: #c1baca; font-size: 12px; line-height: 1.5; }
+#slashList li:hover { background: var(--hover); }
+#slashList [aria-selected="true"] { background: var(--accent-subtle); border-color: var(--accent-border); }
+#slashList code { color: var(--accent); font: 12px/1.5 Consolas, monospace; }
+#slashList li span, #slashHelp { color: var(--secondary-text); font-size: 12px; line-height: 1.5; }
 #slashList li span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-#slashHelp { margin: 3px 4px 8px; overflow-wrap: anywhere; }
+#slashHelp { margin: 3px 4px; overflow-wrap: anywhere; }
 #skillPanelStatus { padding: 0 12px; color: var(--text); }
 #skillPanelStatus:empty { display: none; }
 @media (max-width: 760px) {

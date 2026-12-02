@@ -80,7 +80,7 @@ def project_config(settings, workspace):
             raise ValueError
         return config
     except (ValueError, TypeError, OSError, RuntimeError, yaml.YAMLError) as exc:
-        raise configuration("Fix the selected project's target and argv entries in BAT's config/delivery.yaml.") from exc
+        raise configuration("Fix the selected project's target and argv entries in Agentlab's config/delivery.yaml.") from exc
 
 
 def offline_head(marker):
@@ -232,7 +232,7 @@ class Delivery:
         if self.scope != "delivery":
             raise order("This goal requires local verification only.")
         if not project.target or not project.config.get("deploy") or not project.config.get("health"):
-            raise configuration("Configure this workspace's target, deploy and health commands in BAT's config/delivery.yaml.")
+            raise configuration("Configure this workspace's target, deploy and health commands in Agentlab's config/delivery.yaml.")
         check_driver(project.config, project.python, self.workspace)
 
     def evidence(self, db, project):
@@ -262,7 +262,7 @@ class Delivery:
         revision = project.revision
         if action == "verify":
             if not project.config["verify"]:
-                raise configuration("No existing Python tests were found. Configure a verification command in BAT's config/delivery.yaml.")
+                raise configuration("No existing Python tests were found. Configure a verification command in Agentlab's config/delivery.yaml.")
         else:
             self.target_ready(project)
             verify, latest, health, current, pending = self.evidence(db, project)
@@ -453,7 +453,7 @@ class Delivery:
                     result.update(next_step="check_goal_health", reason="Reconcile the pending deployment against the target's active revision.")
             elif not verify or verify["status"] != "passed":
                 if not project.config["verify"]:
-                    raise configuration("Configure a verification command in BAT's config/delivery.yaml or provide existing Python tests.")
+                    raise configuration("Configure a verification command in Agentlab's config/delivery.yaml or provide existing Python tests.")
                 result.update(next_step="verify_goal_project", reason="Run the project's real verification on the current revision.")
             elif self.scope == "local":
                 result.update(ready=True, next_step="complete", reason="Local verification passed on the current revision.")

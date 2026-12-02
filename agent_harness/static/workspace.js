@@ -254,7 +254,7 @@ async function checkWorkspace(){
 }
 function chooseFolder(){
  if(busy)return;
- openTextDialog("Change working directory","Select a folder on the BAT machine or enter its full path. Confirm to use it for files and new chats.",config.workspace,async value=>{
+ openTextDialog("Change working directory","Select a folder on the computer running Agentlab or enter its full path. Confirm to use it for files and new chats.",config.workspace,async value=>{
   const selected=await api("/workspace/open",{path:value});
   if(selected.workspace_revision!==config.workspace_revision){
    // Wake other tabs even when their file panes are closed.

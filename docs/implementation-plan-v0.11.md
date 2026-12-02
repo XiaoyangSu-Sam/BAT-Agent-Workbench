@@ -1,4 +1,4 @@
-# BAT Agent Lab v0.11 implementation plan
+# Agentlab v0.11 implementation plan
 
 This release connects external knowledge tools, makes the selected workspace visible throughout a conversation, and lets people change and customize their working agent.
 

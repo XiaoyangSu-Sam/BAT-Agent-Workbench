@@ -25,7 +25,7 @@ def main(argv=None):
     p.add_argument("attempt", type=Path)
     p.add_argument("--workspace", required=True, type=Path)
     p.add_argument("--model", help="Model or deployment label displayed by the producing tool")
-    p.add_argument("--client-version", help="BAT build or VS Code and Copilot version labels")
+    p.add_argument("--client-version", help="Agentlab build or VS Code and Copilot version labels")
     p.add_argument("--run-ref", help="Optional nonsecret session or run identifier")
     p.add_argument("--elapsed-seconds", type=seconds, help="Operator stopwatch duration, excluding transfer delay")
     p.add_argument("--input-tokens", type=nonnegative)

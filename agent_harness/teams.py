@@ -7,6 +7,7 @@ from pathlib import Path
 from .agent_profiles import BOARD, LEAD
 from .errors import HarnessError
 from .skill_import_routes import run_worker
+from .store import ACTIVE
 from .team_revision import changed_files, snapshot
 
 
@@ -65,7 +66,7 @@ class Teams:
         if slot["id"] not in CONFIGURABLE_ROLES or specialist["builtin"]:
             fail("invalid_team_profile", "This team member requires a compatible workspace profile.")
         allowed = set(slot["tools"]) & (set(specialist["tools"]) | TEAM_TOOLS)
-        return {**specialist, "id": slot["id"], "name": slot["name"], "tools": sorted(allowed),
+        return {**specialist, "id": slot["id"], "name": slot["name"], "display_name": specialist["name"], "tools": sorted(allowed),
                 "instructions": slot["instructions"] + "\n\nWorkspace profile " + specialist["id"] + "\n" + specialist["instructions"]}
 
     def add_member(self, team_id, role_id):
@@ -105,6 +106,35 @@ class Teams:
         with self.store.connect() as db:
             return [dict(row) for row in db.execute("SELECT * FROM teams ORDER BY created DESC")
                     if Path(row["workspace"]) == self.workspace]
+
+    def activity(self, expected_workspace=None):
+        workspace = str(self.workspace)
+        if expected_workspace and expected_workspace != workspace:
+            fail("team_workspace", "The selected workspace changed. Reopen its team board.")
+        with self.store.connect() as db:
+            db.execute("BEGIN")
+            teams = {row["id"]: {**dict(row), "counts": {}, "active": []} for row in db.execute("""
+                SELECT t.id,t.name,(SELECT status FROM team_plans WHERE team_id=t.id
+                    ORDER BY rowid DESC LIMIT 1) AS plan_status
+                FROM teams t WHERE t.workspace=? ORDER BY t.created DESC""", (workspace,))}
+            for row in db.execute("""SELECT a.team_id,r.status,COUNT(*) AS n FROM teams t
+                    JOIN team_tasks a ON a.team_id=t.id JOIN runs r ON r.id=a.run_id
+                    WHERE t.workspace=? GROUP BY a.team_id,r.status""", (workspace,)):
+                teams[row["team_id"]]["counts"][row["status"]] = row["n"]
+            # A standalone coordinator belongs to a board only for the run that actually delegated.
+            actors = db.execute("""SELECT t.id AS team_id,r.id AS run_id,s.id AS session_id,s.role_id,s.profile_id,
+                        r.status,a.parent_run_id
+                    FROM teams t JOIN sessions s ON s.team_id=t.id JOIN runs r ON r.session_id=s.id
+                    LEFT JOIN team_tasks a ON a.run_id=r.id
+                    WHERE t.workspace=? AND r.status IN (?,?,?)
+                UNION ALL SELECT d.team_id,r.id,s.id,s.role_id,s.profile_id,r.status,NULL
+                    FROM delegation_teams d JOIN sessions s ON s.id=d.origin_session JOIN runs r ON r.session_id=s.id
+                    WHERE d.workspace=? AND r.status IN (?,?,?) AND EXISTS (
+                        SELECT 1 FROM team_tasks a WHERE a.team_id=d.team_id AND a.parent_run_id=r.id)
+                ORDER BY team_id,role_id,run_id""", (workspace, *ACTIVE, workspace, *ACTIVE))
+            for actor in actors:
+                teams[actor["team_id"]]["active"].append(dict(actor))
+        return {"workspace": workspace, "teams": list(teams.values())}
 
     def access(self, team_id):
         with self.store.connect() as db:

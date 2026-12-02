@@ -1,10 +1,10 @@
 #workspacePath, #pickerLocation {
   max-width: 100%;
-  color: #a7a7b7;
+  color: var(--muted);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
-#workspacePath { text-align: left; line-height: 1.4; }
+#workspacePath { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
 .file-navigation, .folder-picker-tools, #fileLocation, .directory-row {
   display: flex;
   align-items: center;
@@ -12,18 +12,18 @@
 }
 .file-navigation { gap: 3px; padding: 0 6px 5px; }
 #fileLocation { flex-wrap: wrap; gap: 3px; overflow-wrap: anywhere; }
-#fileLocation button { padding: 3px; font-size: 11px; color: #c8bedb; }
+#fileLocation button { padding: 3px; font-size: 11px; color: var(--accent); }
 #fileExplorer .explorer-actions #openFolder { margin: 0 0 0 4px; }
-.directory-row .folder-toggle { flex: none; width: 26px; font-size: 15px; color: #c3b4e5; }
+.directory-row .folder-toggle { flex: none; width: 26px; font-size: 15px; color: var(--accent); }
 .directory-row .file-row { flex: 1; min-width: 0; }
 .directory-row .file-row, #fileTree .file-row { overflow-wrap: anywhere; }
-#fileTree .folder-note { padding: 5px 10px; font-size: 11px; color: #acabb9; }
-#fileTree .folder-more { padding: 5px 12px; color: #cebbe7; font-size: 11px; }
+#fileTree .folder-note { padding: 5px 10px; font-size: 11px; color: var(--muted); }
+#fileTree .folder-more { padding: 5px 12px; color: var(--accent); font-size: 11px; }
 #folderPicker { margin: 10px 0; }
 .folder-picker-tools { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 #folderPicker select { width: auto; }
 #pickerLocation { margin-bottom: 5px; }
-#pickerList { max-height: 28vh; overflow: auto; border: 1px solid #46424e; border-radius: 5px; }
+#pickerList { max-height: 28vh; overflow: auto; border: 1px solid var(--border); border-radius: 5px; }
 #pickerList button { display: block; width: 100%; text-align: left; padding: 6px 9px; overflow-wrap: anywhere; }
-#pickerList button:hover, #pickerList button:focus-visible, #fileLocation button:hover { background: #34303d; }
+#pickerList button:hover, #pickerList button:focus-visible, #fileLocation button:hover { background: var(--hover); }
 #pickerList p { margin: 8px; font-size: 12px; }

@@ -16,12 +16,12 @@
       </div>
       <div id="skillImportFolderFields" hidden>
         <label>Folder path<input id="skillImportFolder" spellcheck="false" autocomplete="off"></label>
-        <small>Enter the full path on the BAT machine or a path relative to the current workspace.</small>
+        <small>Enter the full path on the Agentlab machine or a path relative to the current workspace.</small>
       </div>
       <div id="skillImportRepoFields" hidden>
         <label>Repository URL<input id="skillImportUrl" spellcheck="false" autocomplete="off"></label>
         <label>Skills subfolder (optional)<input id="skillImportSubdir" spellcheck="false" autocomplete="off"></label>
-        <small>Saved on this BAT installation. Use an HTTPS or SSH clone address with your existing Git credentials.</small>
+        <small>Saved on this Agentlab installation. Use an HTTPS or SSH clone address with your existing Git credentials.</small>
         <button id="skillImportSave" type="button" class="secondary">Save repository</button>
       </div>
       <button id="skillImportPreview" type="button" class="secondary">Preview Skills</button>

@@ -1,16 +1,22 @@
 "use strict";
 let boardInitialized=false,submitting=false;
 async function enterWorkbench(){
+ const entryGeneration = generation, entryRole = $("rolePicker").value;
  $("workbench").classList.remove("hidden");showConfig();await refreshFiles();await loadSkills();await agentWorkbench.refresh();
- if(!boardInitialized){boardInitialized=true;const sessions=await listSessions(),saved=sessionStorage.getItem("bat.session."+config.workspace)??localStorage.getItem("bat.session");
- if(sessionRecords.some(s=>s.id===saved))await loadSession(saved);else if(sessions.length)await loadSession(sessions[0].id);
+ if(!boardInitialized){
+  boardInitialized=true;
+  const sessions = await listSessions();
+  const saved = sessionStorage.getItem("bat.session." + config.workspace) ?? localStorage.getItem("bat.session");
+  if (generation === entryGeneration && $("rolePicker").value === entryRole && !$("prompt").value.trim()) {
+   if(sessionRecords.some(s=>s.id===saved))await loadSession(saved);else if(sessions.length)await loadSession(sessions[0].id);
+  }
  }
  editor.readOnly(busy);
  checkSelectedModel();
 }
 async function send(event){
  event?.preventDefault();const prompt=$("prompt").value.trim();if(!prompt)return;
- if(/^\/agent(?:\s|$)/i.test(prompt)){await agentWorkbench.command(prompt,true);return;}
+ if (await slashCommands.consumeAgentCommand()) return;
  const goalAction=goalUI.control(prompt);
  if(goalAction){await goalUI.command(goalAction,true);return;}
  if(busy||submitting||savingApprovalMode)return;
@@ -23,12 +29,12 @@ async function send(event){
  if(currentSkills&&selectedSkills.size)context.push("Selected Skills: "+[...selectedSkills].join(", "));
  const full=prompt+(context.length&&!/^\/goal(?:\s|$)/i.test(prompt)?"\n\n[Workspace context]\n"+context.join("\n"):"");
  let submittedGeneration;
- error("");submitting=true;setBusy(true);communication("sending","Submitting your message…");
+ error("");submitting=true;setBusy(true);setRunStatus("submitting");communication("sending","Submitting your message…");
  try{if(!sessionId){const created=await createDraftSession(prompt.slice(0,60));sessionId=created.id;openedSession=created;draftApprovalMode=null;rememberSession(sessionId);loadSkills(currentSkills).catch(e=>error(e.message));}
  const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:modelId,expected_role_id:$("rolePicker").value});
  if("goal" in data)goalUI.render(data.goal);
- addMessage("user",prompt);$("prompt").value="";resetRun();runId=data.run_id;submittedGeneration=++generation;await listSessions();
- }catch(e){error(e.message);setBusy(false);communication("failed","Request failed · "+e.message);}
+ addMessage("user",prompt);$("prompt").value="";resetRun();setRunStatus("running");runId=data.run_id;submittedGeneration=++generation;await listSessions();
+ }catch(e){error(e.message);setBusy(false);setRunStatus("failed");communication("failed","Request failed · "+e.message);}
  finally{submitting=false;}
  if(submittedGeneration!==undefined)await poll(submittedGeneration);
 }
@@ -39,7 +45,21 @@ async function decide(approved,allowAll=false){
  if(mine===generation&&selectedApproval===approvalId)$("approval").classList.add("hidden");await listSessions();}
  catch(e){if(mine===generation)error(e.message);}finally{for(const id of ["approve","deny","allowAll"])$(id).disabled=false;}
 }
-function toggleSkills(value){const open=value??$("skillsPanel").classList.contains("hidden");$("skillsPanel").classList.toggle("hidden",!open);$("skillsToggle").classList.toggle("active",open);$("skillPanelStatus").textContent="";}
+function toggleSkills(value) {
+ const panel = $("skillsPanel"), button = $("skillsToggle");
+ const open = value ?? panel.classList.contains("hidden");
+ const returnFocus = panel.contains(document.activeElement);
+ panel.classList.toggle("hidden", !open);
+ button.classList.toggle("active", open);
+ button.setAttribute("aria-expanded", String(open));
+ $("skillPanelStatus").textContent = "";
+ if (open) {
+  $("workArea").classList.remove("history-open");
+  $("closeSkills").focus();
+ } else if (returnFocus) {
+  (button.getClientRects().length ? button : $("chatActivity")).focus();
+ }
+}
 function initAppEvents(){
  $("showReasoning").checked=localStorage.getItem("bat.reasoning")==="true";updateReasoning();
  $("showReasoning").onchange=()=>{localStorage.setItem("bat.reasoning",$("showReasoning").checked);updateReasoning();};
@@ -48,7 +68,7 @@ function initAppEvents(){
   $("contextGauge").setAttribute("aria-expanded", String(!closed));
  };
  slashCommands.init();goalUI.init();chatProjects.init();
- $("rolePicker").addEventListener("change",()=>{if(!sessionId)loadSkills().catch(e=>error(e.message));});
+ initPolicyHelp();
  $("composer").onsubmit=send;$("prompt").onkeydown=e=>{if(!e.isComposing&&e.keyCode!==229&&(e.ctrlKey||e.metaKey)&&e.key==="Enter")send(e);};
  $("newSession").onclick=()=>loadSession(null,undefined,true).catch(e=>error(e.message));
  $("model").onchange=()=>{activateModel($("model").value);loadSkills().catch(e=>error(e.message));};
@@ -70,7 +90,7 @@ function initAppEvents(){
  catch(e){$("diagnosticStatus").textContent="Check failed";$("diagnosticResult").textContent=e.message+"\n\n"+(e.details?.suggestions||[]).join("\n");}
  finally{$("diagnose").disabled=busy;}};
  $("closeDiagnostic").onclick=()=>$("diagnosticDialog").close();
- $("export").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({run_id:runId,events},null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download="bat-run-"+(runId||"empty")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ $("export").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({run_id:runId,events},null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download="Agentlab-run-"+(runId||"empty")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 }
 (async()=>{try{initEditor();agentWorkbench.init();teamWorkbench.init();initWorkspaceEvents();initConnectionEvents();initAppEvents();initLayoutEvents();config=await api("/config");$("boot").classList.add("hidden");showConfig();
  if(config.setup_required&&sessionStorage.getItem("bat.preview")!=="true")showConnection(true);else await enterWorkbench();

@@ -44,6 +44,9 @@ def test_switch_keeps_history_and_routes_new_turn_with_its_real_allowlist(settin
     with client_for(settings.root) as client:
         role = install_role(client)
         sid = client.post("/api/sessions", json={"role_id": "general"}).json()["id"]
+        entries = client.get("/api/commands", params={"session_id": sid}).json()["commands"]
+        assert any(e["command"] == "/agent field-reader" and e.get("agent_id") == role["id"] for e in entries)
+        assert any(e["command"] == "/agent use" and "agent_id" not in e for e in entries)
         send(client, sid, "Remember the violet notebook.")
         first = client.get(f"/api/sessions/{sid}").json()
         listed = command(client, sid, "/agent list").json()
@@ -67,6 +70,17 @@ def test_switch_keeps_history_and_routes_new_turn_with_its_real_allowlist(settin
         assert command(client, sid, "/agent missing").status_code == 400
         assert command(client, sid, "/agent general extra words").status_code == 400
         assert len(wire_requests) == 2
+        previous = client.get(f"/api/sessions/{sid}").json()["messages"]
+        restored = command(client, sid, "/agent use general", expected_role_id=role["id"])
+        assert restored.is_success and restored.json()["agent"]["id"] == "general"
+        assert client.get(f"/api/sessions/{sid}").json()["messages"] == previous
+        assert len(wire_requests) == 2
+        run = send(client, sid, "Continue with both notes.")
+        context = next(e["data"] for e in run["events"] if e["type"] == "context_prepared")
+        assert context["role_id"] == "general" and "write_file" in context["tool_names"]
+        assert "violet reading procedure" not in wire_requests[-1]["messages"][0]["content"]
+        assert [m["content"] for m in wire_requests[-1]["messages"] if m["role"] == "user"] == [
+            "Remember the violet notebook.", "Read my earlier note.", "Continue with both notes."]
 
 
 @pytest.mark.parametrize("extension", [".yaml", ".yml"])
@@ -119,6 +133,8 @@ def test_team_binding_and_unfinished_work_cannot_be_reassigned(settings):
         sid = client.post("/api/sessions", json={}).json()["id"]
         team = client.post("/api/teams", json={"name": "Field team"}).json()
         team_sid = next(m["id"] for m in team["members"] if m["role_id"] == "coding")
+        team_commands = client.get("/api/commands", params={"session_id": team_sid}).json()["commands"]
+        assert {e["command"] for e in team_commands if e["kind"] == "agent"} == {"/agent status", "/agent list"}
         assert command(client, team_sid, "/agent status").json()["agent"]["id"] == "coding"
         assert command(client, team_sid, "/agent reviewer").status_code == 400
         store = manager.store

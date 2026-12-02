@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import tempfile
 import threading
 import uuid
@@ -14,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import uvicorn
 from agent_harness.server import create_app
 
-root = Path(tempfile.mkdtemp(prefix="bat-workbench-qa-"))
+automatic = "--auto" in sys.argv[1:]
+root = Path(sys.argv[2]) if automatic else Path(tempfile.mkdtemp(prefix="bat-workbench-qa-"))
 (root/"workspace").mkdir()
 (root/"workspace/README.md").write_text("# Browser test project\n\nOpen a file and talk to the agent.\n")
 (root/"workspace/long.py").write_text("\n".join("# line "+str(i)+" "+"x"*90 for i in range(500))+"\n")
@@ -132,9 +134,27 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=="__main__":
     for key in ("AGENT_HARNESS_MODEL_PROVIDER","LLM_ENDPOINT","LLM_MODEL","LLM_API_KEY"):
         os.environ.pop(key,None)
-    os.environ["BAT_SEARXNG_URL"] = "http://127.0.0.1:18768/search"
-    server=ThreadingHTTPServer(("127.0.0.1",18768),Handler)
-    threading.Thread(target=server.serve_forever,daemon=True).start()
-    print("QA_ROOT="+str(root),flush=True)
-    try: uvicorn.run(create_app(root),host="127.0.0.1",port=18767,access_log=False)
-    finally: server.shutdown()
+    with socket.socket() as sock, ThreadingHTTPServer(("127.0.0.1", 0 if automatic else 18768), Handler) as model:
+        sock.bind(("127.0.0.1", 0 if automatic else 18767))
+        sock.listen()
+        origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        model_origin = f"http://127.0.0.1:{model.server_port}"
+        os.environ["BAT_SEARXNG_URL"] = model_origin + "/search"
+        app = create_app(root)
+
+        @app.get("/_test/workbench-fixture")
+        def fixture_info():
+            return {"origin": origin, "modelOrigin": model_origin, "root": str(root)}
+
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
+        if automatic:
+            def stop_on_eof():
+                sys.stdin.buffer.read()
+                server.should_exit = True
+            threading.Thread(target=stop_on_eof, daemon=True).start()
+        threading.Thread(target=model.serve_forever, daemon=True).start()
+        print(origin if automatic else "QA_ROOT=" + str(root), flush=True)
+        try:
+            server.run(sockets=[sock])
+        finally:
+            model.shutdown()

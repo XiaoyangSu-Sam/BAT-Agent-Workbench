@@ -1,5 +1,5 @@
 # Copy to config/delivery.yaml and select the checkout that owns these commands.
-# A relative project key is resolved against the BAT installation directory.
+# A relative project key is resolved against the Agentlab installation directory.
 projects:
   ../example-service:
     verify: ["{python}", "-m", "pytest", "--verbosity=-1"]

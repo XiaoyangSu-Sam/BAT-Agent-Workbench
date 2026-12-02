@@ -4,13 +4,19 @@ function workbenchButton(label, action, primary = false, enabled = () => true) {
   const button = el("button", label, primary ? "primary" : "secondary");
   button.type = "button";
   button.onclick = async () => {
+    const hadFocus = document.activeElement === button;
     button.disabled = true;
     try { await action(); }
     catch (err) {
       const status = button.closest("dialog")?.querySelector("[role=status]");
       if (status) status.textContent = err.message;
       else error(err.message);
-    } finally { button.disabled = !enabled(); }
+    } finally {
+      button.disabled = !enabled();
+      if (hadFocus && !button.disabled && document.activeElement === document.body && button.getClientRects().length) {
+        button.focus({preventScroll: true});
+      }
+    }
   };
   return button;
 }
@@ -43,31 +49,31 @@ function selectOptions(rows, selected) {
 }
 
 const agentWorkbench = (() => {
-  let catalog = [], catalogWarnings = [], catalogWorkspace = "", freeModel = "", latestRefresh;
+  let catalog = [], catalogWarnings = [], catalogRevision, freeModel = "", latestRefresh;
   let commandPending = false;
   const formats = [["claude", "Claude Code"], ["codex", "Codex"], ["copilot", "VS Code Copilot"]];
   const formatNames = {claude: "Claude Code Markdown", codex: "Codex TOML", copilot: "GitHub Copilot Markdown",
     yaml: "Agent YAML", prompt: "Built-in Markdown prompt"};
 
   function pickerLocked(session = openedSession || sessionRecords.find(s => s.id === sessionId)) {
-    return busy || commandPending || Boolean(sessionId && (!session || session.team_id));
+    return busy || commandPending || catalogRevision !== config?.workspace_revision || Boolean(sessionId && !session);
   }
 
   function showRole(session) {
     const picker = $("rolePicker");
     const id = session?.profile_id || session?.role_id || picker.value || "general";
-    if (![...picker.options].some(option => option.value === id)) {
-      const unavailable = el("option", id + " (unavailable)");
-      unavailable.value = id;
-      picker.append(unavailable);
-    }
+    const profile = all().find(agent => agent.id === id);
     picker.value = id;
-    picker.dataset.activeId = id;
+    const fallback = id === "general" ? "General" : id;
+    const ready = catalogRevision === config.workspace_revision;
+    $("agentName").textContent = profile?.name || (session && ready ? fallback + " (unavailable)" : fallback);
+    picker.dataset.ready = String(ready);
+    const seat = session?.team_id ? "Team seat: " + session.role_id + ". " : "";
+    picker.title = sessionId ? seat + "Choose another agent to open a new conversation." : "Choose an agent with /agent";
     picker.disabled = pickerLocked(session);
-    picker.title = session?.team_id ? "Active team profile: " + id + " · Seat: " + session.role_id
-      : sessionId ? "Active agent: " + id + ". Choose an agent for future turns in this chat." : "Choose an agent for a new conversation";
+    setRunStatus($("runStatus").dataset.state);
     const model = $("model");
-    const binding = catalog.find(agent => agent.id === id)?.model_id || "";
+    const binding = profile?.model_id || "";
     if (binding && !model.dataset.bound) freeModel = model.value;
     const freeChoice = [freeModel, localStorage.getItem("bat.model"), config.default_model]
       .find(value => config.models.some(m => m.id === value && m.ready));
@@ -92,18 +98,18 @@ const agentWorkbench = (() => {
   }
 
   function refresh() {
-    const workspace = config.workspace;
+    const workspace = config.workspace, revision = config.workspace_revision;
     const request = api("/agents?workspace=" + encodeURIComponent(workspace)).then(data => {
-      if (workspace !== config.workspace) return;
+      if (revision !== config.workspace_revision) return;
       if (request !== latestRefresh) return latestRefresh;
       catalog = data.agents;
       catalogWarnings = data.warnings || [];
       const picker = $("rolePicker");
-      const current = catalogWorkspace === workspace && (openedSession || sessionRecords.find(s => s.id === sessionId));
-      catalogWorkspace = workspace;
-      const selected = current?.profile_id || current?.role_id || picker.value;
-      roleOptions(picker, selected, Boolean(current));
+      const current = catalogRevision === revision && (openedSession || sessionRecords.find(s => s.id === sessionId));
+      catalogRevision = revision;
+      if (!current && !catalog.some(agent => agent.id === picker.value)) picker.value = "general";
       showRole(current);
+      slashCommands.update();
     });
     latestRefresh = request;
     return request;
@@ -113,6 +119,16 @@ const agentWorkbench = (() => {
     const url = URL.createObjectURL(new Blob([text], {type: "text/plain;charset=utf-8"}));
     const link = el("a"); link.href = url; link.download = filename; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function choose(id) {
+    if (pickerLocked() || submitting || savingApprovalMode ||
+        !all().some(agent => agent.id === id) || id === $("rolePicker").value) return;
+    if (sessionId) await loadSession(null, id);
+    else {
+      showRole({role_id: id});
+      await loadSkills();
+    }
   }
 
   function skillScope(agent) {
@@ -149,7 +165,7 @@ const agentWorkbench = (() => {
       if (id !== sessionId || revision !== config.workspace_revision) return;
       error("");
       addMessage("user", prompt);
-      addMessage("assistant", data.message);
+      addMessage("assistant", data.message, undefined, undefined, "Agentlab");
       slashCommands.update();
     } catch (err) {
       if (revision === config.workspace_revision) error(err.message);
@@ -232,10 +248,10 @@ const agentWorkbench = (() => {
     const source = el("textarea"); source.id = "profileSource";
     source.rows = 10; source.maxLength = 80000; source.spellcheck = false;
     const sourceLabel = labeledControl("Profile definition", source);
-    const imports = el("div"), connectionField = labeledControl("BAT model connection", connection);
+    const imports = el("div"), connectionField = labeledControl("Agentlab model connection", connection);
     imports.append(el("p", "New profiles are saved in .claude/agents/ as Claude Code Markdown.", "muted"),
       labeledControl("Source format", format), labeledControl("Open a local profile", file));
-    const promptHint = el("p", "These instructions apply to this BAT installation. Create a custom copy to change tools or preloaded Skills.", "muted");
+    const promptHint = el("p", "These instructions apply to this Agentlab installation. Create a custom copy to change tools or preloaded Skills.", "muted");
     const definition = el("details"), editorTitle = el("summary");
     definition.open = true;
     const previewText = el("pre", "", "agent-preview");
@@ -277,10 +293,17 @@ const agentWorkbench = (() => {
       dialog.close(); await loadSession(null, id); $("prompt").focus();
     }, false, () => Boolean(entry()));
     const switchChat = workbenchButton("Use in this chat", async () => {
-      if (!mayDiscard() || busy || submitting) return;
+      if (!mayDiscard() || busy || submitting || savingApprovalMode) return;
       dialog.close(); await command("/agent use " + selectedId); $("prompt").focus();
     });
-    switchChat.hidden = !sessionId || Boolean(openedSession?.team_id) || busy;
+    const session = openedSession || sessionRecords.find(s => s.id === sessionId);
+    switchChat.hidden = !session || Boolean(session.team_id) || busy;
+    const checklists = workbenchButton("Request checklists", async () => {
+      if (!mayDiscard()) return;
+      dialog.close();
+      await requestWorkbench.open();
+    });
+    checklists.id = "checklistsButton";
 
     function syncControls() {
       preview.disabled = !ready(); save.disabled = !canSave();
@@ -367,8 +390,9 @@ const agentWorkbench = (() => {
       else invalidate();
       showDetails(facts, agent);
       load.textContent = agent?.builtin ? "Edit local instructions" : "Load profile";
-      load.disabled = chat.disabled = previewExport.disabled = exportFile.disabled = !agent;
+      load.disabled = chat.disabled = switchChat.disabled = previewExport.disabled = exportFile.disabled = !agent;
       copy.hidden = !agent?.builtin;
+      checklists.hidden = !agent?.tools?.some(tool => ["save_request_checklist", "audit_request_checklist"].includes(tool));
       status.textContent = "";
       if (!agent) return false;
       // A workspace role already carries its source path in the catalog. Built-ins also have a packaged fallback.
@@ -408,7 +432,7 @@ const agentWorkbench = (() => {
     exportFormat.onchange = clearExport;
     header.querySelector("button").onclick = () => { if (mayDiscard()) dialog.close(); };
     dialog.oncancel = event => { if (!mayDiscard()) event.preventDefault(); };
-    const actions = el("div", undefined, "agent-actions"); actions.append(chat, switchChat, load, copy, fresh);
+    const actions = el("div", undefined, "agent-actions"); actions.append(chat, switchChat, checklists, load, copy, fresh);
     const controls = el("div", undefined, "agent-actions"); controls.append(preview, save);
     definition.append(editorTitle, imports, promptHint, sourceLabel, connectionField, controls, previewText);
     const exports = el("div", undefined, "agent-actions"); exports.append(labeledControl("Export as", exportFormat), previewExport, exportFile);
@@ -421,16 +445,10 @@ const agentWorkbench = (() => {
   }
 
   function init() {
-    const picker = $("rolePicker");
-    picker.onchange = () => {
-      if (!sessionId) { showRole(); return; }
-      const target = picker.value;
-      picker.value = picker.dataset.activeId;
-      if (target !== picker.value) command("/agent use " + target);
-    };
+    $("rolePicker").onclick = () => slashCommands.browseAgents();
     $("agentsButton").onclick = () => open().catch(e => error(e.message));
     $("inspectAgentButton").onclick = () => open(true).catch(e => error(e.message));
   }
-  return {init, refresh, showRole, command, pickerLocked,
-    current: () => catalog.find(a => a.id === $("rolePicker").value), all: () => catalog};
+  function all() { return catalogRevision === config?.workspace_revision ? catalog : []; }
+  return {init, refresh, showRole, choose, command, pickerLocked, all, current: () => all().find(a => a.id === $("rolePicker").value)};
 })();

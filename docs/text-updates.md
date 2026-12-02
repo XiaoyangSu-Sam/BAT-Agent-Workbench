@@ -1,11 +1,11 @@
 # Apply a text update on Windows
 
-Use the same Python 3.11+ interpreter that already runs BAT. The destination needs local files and a writable project folder. The numbered patches, checker and workbench run with existing software. Only the maintainer's `build` command uses Git.
+Use the same Python 3.11+ interpreter that already runs Agentlab. The destination needs local files and a writable project folder. The numbered patches, checker and workbench run with existing software. Only the maintainer's `build` command uses Git.
 
-1. Stop BAT and save your edits. For a text-only handoff, copy the supplied checker into `portable_update.py` and the entire milestone text into a separate UTF-8 file such as `M0.txt`. Place both outside the project. Each milestone text contains its index, numbered patches and the required release sources. Use the existing BAT interpreter to expand it.
+1. Stop Agentlab and save your edits. For a text-only handoff, copy the supplied checker into `portable_update.py` and the entire milestone text into a separate UTF-8 file such as `M0.txt`. Place both outside the project. Each milestone text contains its index, numbered patches and the required release sources. Use the existing Agentlab interpreter to expand it.
 
 ```powershell
-$BatPython = Read-Host "Full path to the existing BAT python.exe"
+$BatPython = Read-Host "Full path to the existing Agentlab python.exe"
 $Checker = Read-Host "Full path to the copied portable_update.py"
 $Expected = (Read-Host "Published SHA-256 for portable_update.py").Trim()
 $Body = [IO.File]::ReadAllText($Checker).Replace("`r`n", "`n")
@@ -25,7 +25,7 @@ if ($LASTEXITCODE -ne 0) { throw "Check the milestone text." }
 ```powershell
 $Expected = (Read-Host "Published SHA-256 for UPDATE.json").Trim()
 if ((Get-FileHash -LiteralPath "$Transfer/UPDATE.json" -Algorithm SHA256).Hash -ne $Expected) { throw "The index hash differs." }
-$Destination = Read-Host "Full path to the BAT checkout"
+$Destination = Read-Host "Full path to the Agentlab checkout"
 $Backup = Read-Host "New private backup folder for this milestone"
 & $BatPython $Checker preview $Transfer $Destination
 if ($LASTEXITCODE -ne 0) { throw "Check the update files." }
@@ -61,7 +61,7 @@ if ($LASTEXITCODE -ne 0) { throw "The update needs attention." }
 
 5. Run `& $BatPython "$Destination/scripts/check_environment.py"` and the milestone acceptance checks. The database option saves a consistent copy of the stopped SQLite database, including committed WAL content. The application performs its additive schema migration when next started. For a customized build, retain the upstream index as a reference and regenerate its local source manifest with the destination's established packaging procedure before redistribution.
 
-To roll back this milestone, stop BAT. The command verifies the destination and preserves later source edits by reporting conflicts. With `--database` it archives the current database in the backup before restoring the old schema and conversations. If only source needs restoring, omit that flag. Roll back multiple milestones newest first.
+To roll back this milestone, stop Agentlab. The command verifies the destination and preserves later source edits by reporting conflicts. With `--database` it archives the current database in the backup before restoring the old schema and conversations. If only source needs restoring, omit that flag. Roll back multiple milestones newest first.
 
 ```powershell
 & $BatPython $Checker rollback $Backup $Destination --database

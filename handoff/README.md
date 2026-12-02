@@ -1,9 +1,7 @@
-# BAT Agent Lab v0.11.0
+# Agentlab v0.11.1
 
-[Download BAT-Agent-migration-v0.11.0.zip from the GitHub release](https://github.com/XiaoyangSu-Sam/BAT-Agent-Workbench/releases/download/v0.11.0/BAT-Agent-migration-v0.11.0.zip)
+[Download BAT-Agent-migration-v0.11.1.zip from the GitHub release](https://github.com/XiaoyangSu-Sam/BAT-Agent-Workbench/releases/download/v0.11.1/BAT-Agent-migration-v0.11.1.zip) · [SHA-256 checksum](BAT-Agent-migration-v0.11.1.zip.sha256)
 
-This cumulative archive includes workspace file changes, GitHub and Atlassian MCP support, local agent commands, YAML role import and reusable Skill bindings. A v0.10.1 destination applies M7. The package also includes the stages for supported earlier versions.
+This cumulative package adds the Agentlab workbench with light and dark themes, resizable panels, a composer agent chooser and team activity. Installations on v0.11.0 need only M8. Installations on v0.10.1 need M7 and M8. The ZIP includes the stages for earlier supported versions.
 
-Place the ZIP at the destination repository root. Open that repository in VS Code and give Copilot the [English offline migration prompt](COPILOT.txt). BAT runs from the destination commit after the source, ZIP and staging folders are unavailable.
-
-SHA-256 is `328570a04bf17e79c059c98b9210499a72c8994c75bc094c3348cc6c85e64d73`. [Checksum](BAT-Agent-migration-v0.11.0.zip.sha256) · [Migration guide](../docs/updates/v0.11.0.md)
+Place the ZIP in the destination repository root, open the repository in VS Code and paste the English prompt into Copilot. The prompt covers how to merge the shared framework and verify the result from the destination commit. [Copy the English migration prompt](COPILOT.txt) · [Migration guide and M8 file list](../docs/updates/v0.11.1.md)

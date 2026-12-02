@@ -1,8 +1,10 @@
-# BAT Agent Lab user guide
+# Agentlab user guide
 
 ## Explore before connecting
 
-On the connection page choose **Open workspace without a model**. Files, editing, folder selection and registered Skills are available immediately. The page clearly shows that no model is connected. Connect to chat opens settings later without discarding an unsent prompt. Reload preserves this choice for the current browser session. This is not fake/demo mode and makes no model requests.
+On the connection page choose **Open workspace without a model** to browse files, edit code and explore registered Skills. The preview opens without contacting a model. Choose **Connect a model to chat** when you are ready to connect. Your unsent prompt stays in the workspace. Reload preserves this choice for the current browser session.
+
+Agentlab opens in light mode. Choose **Dark mode** or **Light mode** at the top right of either screen. The browser remembers your choice, and the file editor switches appearance with the rest of the workspace.
 
 ## Persistent goals
 
@@ -10,23 +12,27 @@ Send `/goal` followed by the intended outcome to pursue verification, deployment
 
 ## Your workspace
 
-**Change folder** selects the working directory for every tab. The agent reads, edits and launches local processes from that directory. Each chat stays attached to its original workspace. [Choose a directory and navigate the Files pane](workspace-navigation.md)
+Select the workspace folder in the sidebar to choose the working directory for every tab. The agent reads and edits files and launches local processes there. Reopen a folder to see its chats. [Choose a directory and navigate Files](workspace-navigation.md)
 
-The left sidebar shows the current workspace and searchable conversation history. Chat uses the main area. The top-left menu toggles the sidebar. Change folder opens one filesystem workspace at a time. Within it, choose **Create project** in the sidebar and give the group a name. Choose a project before starting a new chat, or use a chat's **Move** action to file an existing conversation. **All conversations** and **Ungrouped** help find older chats. Project membership only organizes the list. Each conversation keeps its own messages and role.
+Use the top-left button to open the conversation sidebar. Choose **+ Create** under **Chat projects** to create a group. Choose a project before starting a new chat, or open the menu beside an existing chat and select **Move**. Search history using **All conversations** or select **Ungrouped** to find chats outside a project. Each conversation keeps its own messages and role.
 
-Click Files to open the right coding pane. Choose a file from its explorer or use New file. Drag the divider to resize the pane, use Expand to give it the full main area, and Split view to return. Close coding space hides the pane completely and keeps unsaved drafts in memory. Reloading the page does not preserve unsaved drafts. Tool reads and newly created files do not automatically open the editor or interrupt chat. On a narrow screen, the coding pane covers the main area until closed.
+Click Files to open the right coding pane. Choose a file from its explorer or use New file. Drag the vertical divider to resize the pane or the horizontal grip under **Workspace files** to give folders more room. Use Expand to give it the full main area, and Split view to return. Close coding space hides the pane completely and keeps unsaved drafts in memory. Reloading the page does not preserve unsaved drafts. Tool reads and newly created files do not automatically open the editor or interrupt chat. On a narrow screen, the coding pane covers the main area until closed.
 
-Skills opens registered Skills in a side panel. Activity and output below chat is collapsed by default; expand it for results, changes and events.
+Drag the right edge of the conversation sidebar to change its width. The top grip of the writing area changes its height. The grip on its right edge changes the width of both messages and the composer. Sizes are saved in this browser. Focus a grip and use the arrow keys for smaller adjustments, or double-click it or press Enter to restore its default.
 
-The editor supports tabs, syntax highlighting, line numbers, folding, search, undo and Ctrl+S. A dot means unsaved changes. Editable files must be UTF-8 text and at most 1 MB. Word, PDF and Excel files open a read-only document preview. Use **Request checklists** to preview CSV content or learn a document for future requests. [Prepare and audit a checklist](request-checklists.md) Binary/protected files are rejected. If the file changed on disk, the app preserves your draft and reports a conflict. Reload from disk explicitly discards that draft after confirmation.
+**Skills** opens registered Skills in a side panel. Once a task starts, expand **Task output & changes** above the message field to see output, changes and events.
+
+The editor supports tabs, syntax highlighting, line numbers, folding, search, undo and Ctrl+S. A dot means unsaved changes. Editable files must be UTF-8 text and at most 1 MB. Word, PDF and Excel files open a read-only document preview. Open **Agents**, choose **Request Writer** and select **Request checklists** to preview CSV content or learn a document for future requests. [Prepare and audit a checklist](request-checklists.md) Binary/protected files are rejected. If the file changed on disk, the app preserves your draft and reports a conflict. Reload from disk explicitly discards that draft after confirmation.
 
 ## Where chats are saved
 
-BAT stores the transcript in `.harness/runs.sqlite3` under the BAT startup root. The default root is the directory where you start `python -m agent_harness`. An explicit `--root` selects a different root. Changing the folder in the workbench changes the workspace for file tools. It does not relocate this database. The database also holds run events, projects, learned reference passages and request checklists. Stop BAT and back up the entire `.harness/` directory together with its SQLite sidecar files. Keep that backup private.
+Agentlab stores the transcript in `.harness/runs.sqlite3` under the Agentlab startup root. The default root is the directory where you start `python -m agent_harness`. An explicit `--root` selects a different root. Changing the folder in the workbench changes the workspace for file tools. It does not relocate this database. The database also holds run events, projects, learned reference passages and request checklists. Stop Agentlab and back up the entire `.harness/` directory together with its SQLite sidecar files. Keep that backup private.
 
 ## Conversation
 
-Open **New chat**, choose a role and select **Inspect agent** to see its local definition, configured tools and Skills. Compatible agents already in the open workspace appear alongside built-in roles. For example, open the folder containing `.github/agents/` to see its Copilot roles. Save an edit and send the next message to use the updated instructions. [Find and edit an agent](agent-profiles.md)
+Click the agent name beneath the composer or type `/agent` to open the chooser. Pick another specialist to start a separate conversation. To carry the existing transcript into the next turn with a different agent, send the full command, such as `/agent coding`, in an idle standalone chat. The indicator beside Send shows the active agent's run state. When you reopen the chat, replies with a recorded agent show who handled that turn. [Chat and terminal commands](agent-commands.md)
+
+Choose **Inspect agent** beside the name to see its local definition, tools and Skills. Workspace agents appear alongside built-in roles. For example, open the folder containing `.github/agents/` to see its Copilot roles. Save an edit and send the next message to use the updated instructions. [Find and edit an agent](agent-profiles.md)
 
 Type a question or task, then Send or Ctrl+Enter. Examples:
 
@@ -34,13 +40,17 @@ Type a question or task, then Send or Ctrl+Enter. Examples:
 - Read the current file, fix the bug and run the relevant checks.
 - Create a reusable Skill with a Python script that processes this input.
 
-Current file adds its path to the message. The model may request the saved content if its tools allow it. The Skills panel attaches a Skill name as a chat reference. A slash Skill command loads the selected instructions for this turn. Type `/` for the current role's commands, or start with `/plan` or `/review` for a read-only turn. Send `/create skill` or `/create agent` with the outcome you want to create a reusable workflow or a new specialist.
+**Current file** starts unchecked for each chat. Select it to include the open file’s path in your message. The model may request the saved content if its tools allow it. The Skills panel attaches a Skill name as a chat reference. A slash Skill command loads the selected instructions for this turn. Type `/` for the current role's commands, or start with `/plan` or `/review` for a read-only turn. Send `/create skill` or `/create agent` with the outcome you want to create a reusable workflow or a new specialist.
 
-Save open edits before starting a task that can change files. For a `/plan`, `/review` or chat-only turn, you can keep a draft open. File tools see the last saved version. While a task is running the editor is read-only. Independent conversations can read concurrently. BAT serializes file writes and process execution in the workspace. Stop cancels the task and attempts to terminate its subprocess tree. File changes already made remain.
+Save open edits before starting a task that can change files. For a `/plan`, `/review` or chat-only turn, you can keep a draft open. File tools see the last saved version. While a task is running the editor is read-only. Independent conversations can read concurrently. Agentlab serializes file writes and process execution in the workspace. Stop cancels the task and attempts to terminate its subprocess tree. File changes already made remain.
 
 Use the model dropdown for a saved, usable connection. Use New conversation to start with fresh context. History is local and survives page reload and server restart. An interrupted task is marked interrupted on restart, never automatically replayed.
 
-In the Conversations sidebar, choose **Delete** next to a standalone chat and confirm its title. This removes the conversation, its run activity, saved goal and context summary. Workspace files and deployment receipts are kept. For a team member, **Clear** removes its chat history from the sidebar. The member and shared board records stay available in Teams. Sending the member a new message starts fresh history. Stop related runs, pause an active goal and disconnect an attached JupyterHub kernel before clearing that chat.
+In the Conversations sidebar, open the ▾ beside a standalone chat, choose **Delete** and confirm its title. This removes the conversation, its run activity, saved goal and context summary. Workspace files and deployment receipts are kept. For a team member, **Clear** removes its chat history from the sidebar. The member and shared board records stay available in Teams. Sending the member a new message starts fresh history. Stop related runs, pause an active goal and disconnect an attached JupyterHub kernel before clearing that chat.
+
+## Team activity
+
+While a team works, the header shows who is running or waiting for approval, even when you are in another conversation. Select the indicator to open the team board. The progress bar counts completed tasks against all recorded team tasks. Open an active member’s chat to read its output or act on an approval. [Work with teams](agent-teams.md)
 
 ## Responses and model reasoning
 
@@ -71,20 +81,20 @@ When the endpoint reports input and output token usage and the model’s context
 
 When token counts or model capacity are unavailable, **Local** identifies the measured character usage against the local request limit. The ring starts gray before the first request for the selected connection. It fills green below 70%, yellow from 70%, and red from 90%.
 
-Starting a new conversation reduces carried history. A configured local input limit stops an oversized task with an explicit error. The compact composer can be resized vertically using its corner handle.
+Starting a new conversation reduces carried history. A configured local input limit stops an oversized task with an explicit error.
 
 ## Approvals, output and history
 
-Choose the approval mode in the footer.
+Choose the approval mode beside the model’s connection-test button below the composer. Hover over or focus the **!** for an explanation of the selected policy.
 
 - **Ask for approval** asks before each agent file write and execution. Approve once applies to the pending operation.
-- **Approval for me** lets the agent edit files through its file tools and asks before Python, commands or notebooks. At an execution prompt, Allow all for this conversation grants subsequent execution for this chat, across reloads and restarts.
+- **Ask before running** lets the agent edit files through its file tools and asks before Python, commands or notebooks. At an execution prompt, Allow all for this conversation grants subsequent execution for this chat, across reloads and restarts.
 - **Full access** allows agent edits and execution in this conversation without approval prompts. File and process rules still apply.
 
-A selection overrides the project default for that conversation and clears any prior Allow all grant. The sidebar shows when a grant is active. Require approval again removes the grant and returns to the selected policy. New conversations start with the project default. Decline stops the current run, and Stop cancels a running task.
+A selection overrides the project default for that conversation and clears any prior Allow all grant. The controls beside the model show when a grant is active. Require approval again removes the grant and returns to the selected policy. New conversations start with the project default. Decline stops the current run, and Stop cancels a running task.
 
 After each new turn, look below the reply for the workspace path and the files added, modified or deleted. Expand a file to see the text diff. The card remains with the turn when you reopen the conversation. Local command changes are observed in the same workspace. [File change receipts](turn-changes.md)
 
-Expand Activity and output to see stdout, stderr, exit codes and tool results. Export downloads the selected run’s event JSON. It may contain source code, business data and model reasoning.
+Expand a tool card in the conversation to inspect its arguments and result. Completed and failed calls stay with the original turn when you reopen the chat. Expand **Task output & changes** for stdout, stderr and exit codes. **Changes** shows file diffs. **Activity** shows request phases, tool parameters and results, errors and usage. **Export activity** downloads the selected run’s events as `Agentlab-run-<run-id>.json`. It may contain source code, business data and model reasoning.
 
 File path guards are not an operating-system sandbox. Approved programs run with the current user’s permissions. See SECURITY.md for the exact boundaries.

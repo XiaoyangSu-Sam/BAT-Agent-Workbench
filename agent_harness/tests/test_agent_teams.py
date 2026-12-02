@@ -137,6 +137,63 @@ def test_team_api_keeps_member_history_and_controls_in_the_selected_project(sett
         assert {g["id"] for g in client.get("/api/teams").json()} == {team["id"], separate["id"]}
 
 
+def test_workspace_activity_counts_all_tasks_and_only_linked_coordinators(settings):
+    with client_for(settings.root) as client:
+        manager = client.app.state.manager
+        teams, store = manager.teams, manager.store
+        project = str(manager.settings.workspace)
+        manager.profiles.save("---\nname: feature-engineer\ndescription: Check features\ntools: [Read]\n---\nRead the feature.")
+        board = teams.create("Feature team", ["coding"], {"coding": "feature-engineer"})
+        team_id, group = board["id"], members(board)
+        other = teams.create("Idle team", [])
+        # More records than a board page. A failed task must never count as completed.
+        with store.connect() as db:
+            for index in range(101):
+                key = f"archive-{index}"
+                db.execute("INSERT INTO runs(id,session_id,model_id,status,created) VALUES (?,?,?,?,?)",
+                           (key, group["coding"], "demo", "failed" if index == 0 else "completed", index))
+                db.execute("INSERT INTO team_tasks(id,team_id,from_session,to_session,run_id,prompt) VALUES (?,?,?,?,?,?)",
+                           (key, team_id, group["general"], group["coding"], key, "Private assignment"))
+        lead = store.begin_run(group["general"], "demo", [], teams.assignment(team_id, group["general"], "Direct task"))
+        worker = store.begin_run(group["coding"], "demo", [], teams.assignment(team_id, group["general"], "Child", lead))
+        store.status(worker, "awaiting_approval")
+        teams.submit_plan(team_id, group["general"], "Plan", "Scope", "Acceptance", needs_user=True)
+
+        origin = manager.create_session("Standalone coordinator")["id"]
+        private = teams.private_team(origin, create=True)
+        parent = store.begin_run(origin, "demo", [{"role": "user", "content": "Private transcript"}])
+        child = teams.add_member(private, "coding")["id"]
+        private_lead = teams.role_session(private, "general")
+        private_child = store.begin_run(child, "demo", [], teams.assignment(private, private_lead, "Private assignment", parent))
+        unrelated = store.begin_run(manager.create_session()["id"], "demo", [])
+
+        def snapshot():
+            response = client.get("/api/teams/activity", params={"workspace": project})
+            assert response.status_code == 200, response.text
+            assert "Private assignment" not in response.text and "Private transcript" not in response.text
+            assert unrelated not in response.text
+            return {team["id"]: team for team in response.json()["teams"]}
+
+        activity = snapshot()
+        assert activity[other["id"]]["counts"] == {} and activity[other["id"]]["active"] == []
+        assert activity[team_id]["counts"] == {"completed": 100, "failed": 1, "running": 1, "awaiting_approval": 1}
+        assert activity[team_id]["plan_status"] == "awaiting_user"
+        actors = {r["run_id"]: r for r in activity[team_id]["active"]}
+        assert set(actors) == {lead, worker}
+        assert actors[lead]["session_id"] == group["general"] and actors[worker]["parent_run_id"] == lead
+        assert actors[worker]["profile_id"] == "feature-engineer" and actors[worker]["status"] == "awaiting_approval"
+        assert {r["run_id"] for r in activity[private]["active"]} == {parent, private_child}
+        assert activity[private]["counts"] == {"running": 1}
+        store.status(private_child, "completed")
+        assert [r["run_id"] for r in snapshot()[private]["active"]] == [parent]
+        store.status(parent, "completed")
+        store.begin_run(origin, "demo", [])
+        assert snapshot()[private]["active"] == []  # An unrelated later turn in the same chat.
+        manager.settings.execution.workspace_root = str(settings.root / "other-project")
+        assert client.get("/api/teams/activity").json()["teams"] == []
+        assert client.get("/api/teams/activity", params={"workspace": project}).status_code >= 400
+
+
 def test_same_named_custom_agent_in_another_project_cannot_open_or_resume_standalone_chat(settings, skills):
     manager = manager_for(settings, skills)
     first, second = settings.workspace, settings.root / "second"

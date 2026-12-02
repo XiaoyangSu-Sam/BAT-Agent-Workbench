@@ -1,6 +1,8 @@
 # Agent profiles
 
-Choose a role when opening a chat. General answers questions, translates and summarizes material, and can use tools or specialists for tasks that need them. Send `/agent status` to inspect the active role or `/agent <id>` to switch an existing standalone chat. The shared behavior and nine built-in role instructions can be edited as Markdown. [Agent commands and terminal access](agent-commands.md) · [Customize role and system prompts](role-prompts.md)
+Click the agent name below the composer or type `/agent` to open the role picker. Choosing another role in a saved conversation opens a new draft and keeps the original chat in history. To change who answers in the same standalone chat, send `/agent <id>` or select **Agents → Use in this chat**. Send `/agent status` to inspect the active profile and its Skills. A team chat keeps its assigned seat. [Agent commands and terminal access](agent-commands.md)
+
+General answers questions, translates and summarizes material, and can use tools or specialists for tasks that need them. The shared behavior and nine built-in role instructions can be edited as Markdown. [Customize role and system prompts](role-prompts.md)
 
 To create an engineer with a repeatable debugging workflow, send `/create agent Create a Python software engineer named python-engineer. Give it workspace read, edit, write and approved execution tools. Bind systematic-debugging for bug investigations and inherit the current model.` The builder previews its Claude-format file and reports the saved path. Select that profile for a new chat or bind it to a team's Coding seat. An installed private Skill can be named in the same request.
 
@@ -16,30 +18,30 @@ To create an engineer with a repeatable debugging workflow, send `/create agent 
 | Request Writer | Retrieves learned requirements and saves a cited draft checklist. |
 | Request Auditor | Reviews a saved draft from a different session, verifies its sources and records missing criteria. |
 
-Request Writer and Request Auditor stand-alone chats belong to their original workspace. Use the workbench's **Request checklists** dialog to open either role with the appropriate Skill. [Request workflow](request-checklists.md)
+Request Writer and Request Auditor stand-alone chats belong to their original workspace. In **Agents**, choose one of these profiles and open **Request checklists** to draft or audit a request with its corresponding Skill. [Request workflow](request-checklists.md)
 
 ## Create a specialist
 
 1. Open a General or Agent Builder chat. For example, ask “Create a release-notes editor that reads the changelog, groups user-facing changes and returns a draft. Give it read and search tools.”
 2. The model calls `preview_agent` with native source. The result shows the effective tools, Skills, model binding and canonical file content. A request to create the role can then use `save_agent`. Only the latest preview ticket from that run can be saved. The conversation’s normal write approval policy applies.
-3. Select the new role from **Agents → Use in this chat**, send `/agent <id>`, or open a new chat with it. The picker refreshes when BAT saves the file. Existing role chats read the current definition at the beginning of the next run.
+3. Open the role picker and select the saved profile to start a new chat. To continue a standalone conversation with that role, send `/agent <id>` or select **Use in this chat** in the Agents dialog. Agentlab discovers the saved file in the active workspace. Existing role chats read the current definition at the beginning of the next run.
 
-For an existing role, choose **Inspect agent** beside the chat role picker. The inspector identifies the local file, allowed tools, named Skills and model binding. Preview and save to edit the original Markdown or TOML. Built-in roles can save an installation-local prompt override or be copied to a new workspace role. Saving uses the workspace, source path and file hash you opened. Reopen the source after an external edit. The next run in that role uses the saved instructions. Activity's `context_prepared` event records the actual tool names and preloaded Skill IDs for that run.
+For an existing role, choose **Inspect agent** beside the agent name below the composer. The inspector identifies the local file, allowed tools, named Skills and model binding. Preview and save to edit the original Markdown or TOML. Built-in roles can save an installation-local prompt override or be copied to a new workspace role. Saving uses the workspace, source path and file hash you opened. Reopen the source after an external edit. The next run in that role uses the saved instructions. Activity's `context_prepared` event records the actual tool names and preloaded Skill IDs for that run.
 
-Open the folder containing the hidden directories as the BAT workspace. Compatible definitions appear together without an import.
+Open the folder containing the hidden directories as the Agentlab workspace. Compatible definitions appear together without an import.
 
-| Workspace file | How BAT identifies it |
+| Workspace file | How Agentlab identifies it |
 | --- | --- |
 | `.claude/agents/<file>.md` | Claude YAML frontmatter supplies the role id, tool list and optional named Skills. |
 | `.claude/agents/<file>.yaml` or `.yml` | A standalone mapping uses `name`, `description`, and either `instructions` or `system_prompt`. |
 | `.github/agents/<id>.md` | The filename supplies the id. A native display name appears in the picker when provided. A Markdown-only role can use its first nonempty line for its description. |
 | `.codex/agents/<file>.toml` | The native `name` and `developer_instructions` supply the role id and instructions. |
 | `.github/agent.md` | The project's single Copilot-format role has the id `agent`. Its optional frontmatter name appears in the picker. |
-| `.claude/agent.md` | BAT recognizes a single Claude definition directly under `.claude` using its frontmatter name. |
+| `.claude/agent.md` | Agentlab recognizes a single Claude definition directly under `.claude` using its frontmatter name. |
 
-BAT also scans subdirectories of the three agent directories. Files such as `AGENTS.md`, `CLAUDE.md` and `.github/copilot-instructions.md` describe project-wide instructions and stay out of the role picker. A duplicate role id disables its competing definitions and lists their paths. Reserved names and invalid or unsupported definitions produce a catalog warning. A custom-role chat belongs to its original workspace.
+Agentlab also scans subdirectories of the three agent directories. Files such as `AGENTS.md`, `CLAUDE.md` and `.github/copilot-instructions.md` describe project-wide instructions and stay out of the `/agent` menu. A duplicate role id disables its competing definitions and lists their paths. Reserved names and invalid or unsupported definitions produce a catalog warning. A custom-role chat belongs to its original workspace.
 
-**Agents** also accepts an imported file or pasted text. New definitions created or imported through BAT are saved as `.claude/agents/<id>.md`. Tools refer to capabilities registered by the runtime. Named Skills refer to existing Skill directories. Edit the role file to change these assignments. Registration and inspection run locally. Saving a definition does not commit or push files. To keep a new untracked personal role out of Git in a shared workspace, add its exact path to that checkout's `.git/info/exclude`. An already tracked file follows the project's normal review workflow.
+**Agents** also accepts an imported file or pasted text. New definitions created or imported through Agentlab are saved as `.claude/agents/<id>.md`. Tools refer to capabilities registered by the runtime. Named Skills refer to existing Skill directories. Edit the role file to change these assignments. Registration and inspection run locally. Saving a definition does not commit or push files. To keep a new untracked personal role out of Git in a shared workspace, add its exact path to that checkout's `.git/info/exclude`. An already tracked file follows the project's normal review workflow.
 
 ```markdown
 ---
@@ -67,35 +69,35 @@ When creating a team, choose **python-engineer** in **Coding profile**. Product 
 
 ## Tools and Skills
 
-| Claude tool | BAT capability |
+| Claude tool | Agentlab capability |
 | --- | --- |
 | `Read`, `Glob`, `Grep` | Read a text file, list workspace files and search file contents, respectively. |
-| `Edit`, `Write` | Edit an exact match or write a file with BAT’s SHA256 overwrite check. |
-| `Bash` | Run a local argument vector, a Python script or a notebook. BAT’s target selection and existing execution approvals still apply. |
+| `Edit`, `Write` | Edit an exact match or write a file with Agentlab’s SHA256 overwrite check. |
+| `Bash` | Run a local argument vector, a Python script or a notebook. Agentlab’s target selection and existing execution approvals still apply. |
 | `Skill` | List the selected Skills and read their instructions and resources. |
-| `WebSearch` | Use BAT’s public search tool when a provider is configured. |
+| `WebSearch` | Use Agentlab’s public search tool when a provider is configured. |
 
-Omitting `tools` on import selects `Read`, `Glob` and `Grep`. An explicit empty list produces a text-only custom role. Unavailable tool names appear in preview warnings. A recognized Claude deny entry removes the entire tool, including an entry such as `Bash(git push *)`. `permissionMode: plan` removes writing, execution and external search. BAT rejects source fields it cannot enforce, including hooks, MCP servers, isolation and elevated permission modes. A supported `maxTurns` can further reduce the runtime step limit.
+Omitting `tools` on import selects `Read`, `Glob` and `Grep`. An explicit empty list produces a text-only custom role. Unavailable tool names appear in preview warnings. A recognized Claude deny entry removes the entire tool, including an entry such as `Bash(git push *)`. `permissionMode: plan` removes writing, execution and external search. Agentlab rejects source fields it cannot enforce, including hooks, MCP servers, isolation and elevated permission modes. A supported `maxTurns` can further reduce the runtime step limit.
 
-Use `skills: [my-skill]` to preload a Skill’s complete `SKILL.md` in the role prompt. BAT resolves each name against the installed registry and the active workspace’s `.claude/skills`, `.agents/skills` and `.github/skills` directories. A folder id or its unique declared name can select it. BAT’s Skill catalog scans up to 200 registered Skills per source. Missing and ambiguous matches block registration or use. The limit is 16 names and 30,000 characters of total Skill instructions. The overall run context limit also applies.
+Use `skills: [my-skill]` to preload a Skill’s complete `SKILL.md` in the role prompt. Agentlab resolves each name against the installed registry and the active workspace’s `.claude/skills`, `.agents/skills` and `.github/skills` directories. A folder id or its unique declared name can select it. Agentlab’s Skill catalog scans up to 200 registered Skills per source. Missing and ambiguous matches block registration or use. The limit is 16 names and 30,000 characters of total Skill instructions. The overall run context limit also applies.
 
 Custom roles get access to the named Skills. A role with an empty selection has an empty Skill catalog. Providing a Skill preloads its instructions even when the role lacks the `Skill` tool. Reading a resource additionally requires the relevant read tool. Invoking its script or notebook requires the corresponding execution tool. Built-in roles use the installed catalog. Tool schemas and dispatch both use the role’s effective permissions.
 
-Ordinary model-dispatched file writes protect the three agent directories and the recognized direct role files. Scoped file reads, searches and script lookups also check the selected Skill folders. An approved local program runs with the operating-system account’s access and can change files independently of those BAT file checks. The JupyterHub tools use the separately selected remote target and are available to General and Coding when connected.
+Ordinary model-dispatched file writes protect the three agent directories and the recognized direct role files. Scoped file reads, searches and script lookups also check the selected Skill folders. An approved local program runs with the operating-system account’s access and can change files independently of those Agentlab file checks. The JupyterHub tools use the separately selected remote target and are available to General and Coding when connected.
 
 ## Models and export
 
-With `model: inherit` or an omitted model, the role uses the chat’s selected BAT connection. An explicit native model must match a configured BAT connection id or a unique served model name. For a new import, the connection selector can write a local binding as `x-bat-model-connection` in its new Claude-format definition. Exported files omit this field. When editing an existing Claude source, remove that binding and use an omitted or inherited model to restore chat selection. Existing Copilot and Codex profiles retain the model setting from their native files.
+With `model: inherit` or an omitted model, the role uses the chat’s selected Agentlab connection. An explicit native model must match a configured Agentlab connection id or a unique served model name. For a new import, the connection selector can write a local binding as `x-bat-model-connection` in its new Claude-format definition. Exported files omit this field. When editing an existing Claude source, remove that binding and use an omitted or inherited model to restore chat selection. Existing Copilot and Codex profiles retain the model setting from their native files.
 
 | Destination | Project file | Transfer behavior |
 | --- | --- | --- |
 | Claude Code | `.claude/agents/<id>.md` | Exports YAML frontmatter and a Markdown prompt with explicit native tools. Claude preloads selected Skills and the native `Skill` tool can discover additional Skills in that host. |
 | Codex | `.codex/agents/<id>.toml` | Exports the native name, description, developer instructions and supported feature reductions. The parent Codex session controls the sandbox and effective tools and Skills. Configure it to match the intended access before use. |
-| Copilot Markdown | `.github/agent.md` for BAT or `.github/agents/<id>.md` for a named GitHub role | **Export file** downloads `agent.md`. Use it directly in the BAT project’s `.github/` folder. To share several roles in GitHub, give each download its own filename under `.github/agents/`. An alias is emitted when the BAT role grants its full tool group. |
+| Copilot Markdown | `.github/agent.md` for Agentlab or `.github/agents/<id>.md` for a named GitHub role | **Export file** downloads `agent.md`. Use it directly in the Agentlab project’s `.github/` folder. To share several roles in GitHub, give each download its own filename under `.github/agents/`. An alias is emitted when the Agentlab role grants its full tool group. |
 
-Third-party Codex TOML imports default to workspace reads. An explicit `sandbox_mode = "workspace-write"` narrows to BAT’s workspace read and edit tools. A `read-only` declaration forces read-only operation. BAT’s own Codex downloads include a TOML comment carrying the portable tool list for re-import. Native Codex ignores this comment. Reasoning and verbosity preferences use the BAT connection defaults and produce a preview note. Unsupported native security or Skill configuration requires an adaptation before import.
+Third-party Codex TOML imports default to workspace reads. An explicit `sandbox_mode = "workspace-write"` narrows to Agentlab’s workspace read and edit tools. A `read-only` declaration forces read-only operation. Agentlab’s own Codex downloads include a TOML comment carrying the portable tool list for re-import. Native Codex ignores this comment. Reasoning and verbosity preferences use the Agentlab connection defaults and produce a preview note. Unsupported native security or Skill configuration requires an adaptation before import.
 
-Copilot file imports use the source filename for the portable id, or normalize a provided display name when the file is pasted. BAT maps supported read, search, edit, execute and web aliases. The native Copilot web alias also grants fetching, so BAT omits that alias when exporting a search-only capability. A downloaded profile contains its portable instructions. Team receipts, delegation, approval state and other BAT-only tools belong to the BAT runtime. Read the export notes and configure model availability and native Skills in the destination host.
+Copilot file imports use the source filename for the portable id, or normalize a provided display name when the file is pasted. Agentlab maps supported read, search, edit, execute and web aliases. The native Copilot web alias also grants fetching, so Agentlab omits that alias when exporting a search-only capability. A downloaded profile contains its portable instructions. Team receipts, delegation, approval state and other Agentlab-only tools belong to the Agentlab runtime. Read the export notes and configure model availability and native Skills in the destination host.
 
 The native file specifications describe the host-specific settings and inheritance. [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) · [Codex custom agents](https://developers.openai.com/codex/subagents/) · [GitHub Copilot custom agents](https://docs.github.com/en/copilot/reference/custom-agents-configuration) · [VS Code custom agents](https://code.visualstudio.com/docs/agent-customization/custom-agents)
 

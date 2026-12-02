@@ -71,18 +71,22 @@ def is_agent_command(prompt):
 
 
 def agent_commands(agents, *, team, personal):
-    entries = [("/agent status", "Show the active role, team seat and preloaded Skills."),
-               ("/agent list", "List the agents in this workspace.")]
+    def entry(spelling, description, **fields):
+        return {"command": spelling, "kind": "agent", "aliases": [], "description": description, **fields}
+
+    entries = [entry("/agent status", "Show the active role, team seat and preloaded Skills."),
+               entry("/agent list", "List the agents in this workspace.")]
     if not team:
+        entries.append(entry("/agent use", "Choose an agent ID for future turns in this chat."))
         for agent in agents:
             role_id = agent["id"]
             spelling = "/agent use " if role_id in AGENT_ACTIONS else "/agent "
-            entries.append((spelling + role_id, "Use " + agent["name"] + " for future turns in this chat."))
+            entries.append(entry(spelling + role_id, "Use " + agent["name"] + " for future turns in this chat.",
+                                 agent_id=role_id))
         if personal:
-            entries.extend([("/agent bind", "Preload a Skill on this workspace agent for future chats."),
-                            ("/agent unbind", "Remove a preloaded Skill from this workspace agent.")])
-    return [{"command": spelling, "kind": "agent", "aliases": [], "description": description}
-            for spelling, description in entries]
+            entries.extend([entry("/agent bind", "Preload a Skill on this workspace agent for future chats."),
+                            entry("/agent unbind", "Remove a preloaded Skill from this workspace agent.")])
+    return entries
 
 
 def agent_control(manager, session_id, prompt):

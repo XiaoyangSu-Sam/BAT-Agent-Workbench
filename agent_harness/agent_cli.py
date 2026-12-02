@@ -16,7 +16,7 @@ def session_id(value):
 
 
 def arguments(parser):
-    parser.add_argument("--port", type=int, default=argparse.SUPPRESS, help="Local BAT server port (default: 8765)")
+    parser.add_argument("--port", type=int, default=argparse.SUPPRESS, help="Local Agentlab server port (default: 8765)")
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="List workspace agents")
     actions.add_parser("sessions", help="Show session IDs and active agents in the current workspace")
@@ -56,7 +56,7 @@ def follow(client, run_id):
             if event["type"] == "assistant":
                 print(event["data"]["content"], flush=True)
             elif event["type"] == "approval_required":
-                print("Approval requested for " + event["data"]["name"] + ". Open this conversation in BAT to decide.",
+                print("Approval requested for " + event["data"]["name"] + ". Open this conversation in Agentlab to decide.",
                       file=sys.stderr, flush=True)
         if len(run["events"]) == 200:
             continue
@@ -73,7 +73,7 @@ def run(client, args):
         page = client.get("/").raise_for_status()
         match = re.search(r'<meta name="harness-token" content="([A-Za-z0-9_-]+)">', page.text)
         if not match:
-            raise ClientError("No BAT workbench token found on this local port.")
+            raise ClientError("No Agentlab workbench token found on this local port.")
         credential = match[1]
     client.headers["X-Harness-Token"] = credential
     selection = request(client, "/workspace/state")
@@ -120,6 +120,6 @@ def main(args):
                           timeout=15) as client:
             run(client, args)
     except KeyboardInterrupt:
-        raise SystemExit("Detached. Open the conversation in BAT to check or stop the run.") from None
+        raise SystemExit("Detached. Open the conversation in Agentlab to check or stop the run.") from None
     except (ClientError, httpx.HTTPError, ValueError, KeyError) as exc:
-        raise SystemExit(f"BAT agent: {exc}") from None
+        raise SystemExit(f"Agentlab: {exc}") from None

@@ -1,4 +1,4 @@
-"""Translate the portable subset of native agent files into BAT capabilities."""
+"""Translate the portable subset of native agent files into Agentlab capabilities."""
 import json
 import re
 import tomllib
@@ -168,7 +168,7 @@ def copilot_details(meta, filename, body, warnings):
         raise invalid("Copilot target must be vscode or github-copilot.")
     for field, default in COPILOT_INVOCATION_DEFAULTS.items():
         if meta.get(field, default) is not default:
-            raise invalid(f"BAT supports only {field}: {str(default).lower()} for selectable workspace roles.")
+            raise invalid(f"Agentlab supports only {field}: {str(default).lower()} for selectable workspace roles.")
     if "metadata" in meta:
         metadata = meta["metadata"]
         if not isinstance(metadata, dict) or any(not isinstance(value, str) for value in metadata.values()):
@@ -212,7 +212,7 @@ def parse_profile(content, format, filename="", *, source_info=None):
     }
     unsupported = sorted(set(meta) - supported[format])
     if unsupported:
-        raise invalid("BAT cannot enforce profile fields " + ", ".join(unsupported) + ".")
+        raise invalid("Agentlab cannot enforce profile fields " + ", ".join(unsupported) + ".")
     name = meta.get("name")
     desc = meta.get("description")
     display_name = None
@@ -226,11 +226,11 @@ def parse_profile(content, format, filename="", *, source_info=None):
     fields = {"name": role_id, "description": desc.strip()}
     mode = meta.get("permissionMode", "default")
     if mode not in ("default", "manual", "plan"):
-        raise invalid("BAT supports default, manual and plan permission modes. Other source permission modes cannot be enforced.")
+        raise invalid("Agentlab supports default, manual and plan permission modes. Other source permission modes cannot be enforced.")
     if "permissionMode" in meta:
         fields["permissionMode"] = mode
         if mode != "plan":
-            warnings.append("BAT uses the approval mode selected for this conversation.")
+            warnings.append("Agentlab uses the approval mode selected for this conversation.")
     if "maxTurns" in meta:
         steps = meta["maxTurns"]
         if type(steps) is not int or not 1 <= steps <= 200:
@@ -240,23 +240,23 @@ def parse_profile(content, format, filename="", *, source_info=None):
         if meta["color"] not in ("red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"):
             raise invalid("Choose a supported Claude Code color.")
         fields["color"] = meta["color"]
-        warnings.append("Color is preserved for Claude Code. BAT uses its own role display.")
+        warnings.append("Color is preserved for Claude Code. Agentlab uses its own role display.")
     if "effort" in meta:
         if meta["effort"] not in ("low", "medium", "high", "xhigh", "max"):
             raise invalid("Choose a supported Claude Code effort level.")
         fields["effort"] = meta["effort"]
-        warnings.append("Claude Code effort is preserved in the canonical file. BAT uses the connection's model defaults.")
+        warnings.append("Claude Code effort is preserved in the canonical file. Agentlab uses the connection's model defaults.")
     if "skills" in meta:
         fields["skills"] = as_names(meta["skills"], "skills", maximum=16)
     portable = []
     if format == "codex":
         sandbox = meta.get("sandbox_mode")
         if "sandbox_mode" in meta and sandbox not in ("read-only", "workspace-write"):
-            raise invalid("BAT supports read-only and workspace-write as narrowed Codex imports.")
+            raise invalid("Agentlab supports read-only and workspace-write as narrowed Codex imports.")
         for option in sorted(CODEX_MODEL_OPTIONS & meta.keys()):
             if not isinstance(meta[option], str) or not meta[option]:
                 raise invalid(f"{option} must be a native model preference string.")
-            warnings.append(f"BAT uses its configured model defaults and omits the source preference {option}.")
+            warnings.append(f"Agentlab uses its configured model defaults and omits the source preference {option}.")
         features = meta.get("features", {})
         if not isinstance(features, dict) or set(features) - CODEX_FEATURES or any(v is not False for v in features.values()):
             raise invalid("Only supported Codex feature reductions set to false can be imported.")
@@ -278,11 +278,11 @@ def parse_profile(content, format, filename="", *, source_info=None):
             fields["permissionMode"] = "plan"
         elif sandbox == "workspace-write":
             portable = [v for v in portable if v in (*READ_DEFAULT, "Edit", "Write")]
-            warnings.append("BAT limits workspace-write to its scoped file tools. Local process execution is unavailable for this role.")
-        warnings.append("Codex permissions belong to the parent session. BAT uses the role's displayed tool list.")
+            warnings.append("Agentlab limits workspace-write to its scoped file tools. Local process execution is unavailable for this role.")
+        warnings.append("Codex permissions belong to the parent session. Agentlab uses the role's displayed tool list.")
     elif "tools" not in meta:
         portable = READ_DEFAULT.copy()
-        warnings.append("The source inherits its host tools. BAT defaults this role to Read, Glob and Grep.")
+        warnings.append("The source inherits its host tools. Agentlab defaults this role to Read, Glob and Grep.")
     else:
         for tool in as_names(meta["tools"], "tools"):
             if format == "copilot":
@@ -292,9 +292,9 @@ def parse_profile(content, format, filename="", *, source_info=None):
                 elif meta.get("target") != "github-copilot" and tool in VSCODE_TOOLS:
                     portable.append(VSCODE_TOOLS[tool])
                 elif tool == "edit/createFile" and meta.get("target") != "github-copilot":
-                    warnings.append("Omitted edit/createFile because BAT's Write tool can also overwrite existing files.")
+                    warnings.append("Omitted edit/createFile because Agentlab's Write tool can also overwrite existing files.")
                 else:
-                    warnings.append(f"Copilot tool omitted because BAT has no supported mapping for {tool}.")
+                    warnings.append(f"Copilot tool omitted because Agentlab has no supported mapping for {tool}.")
             else:
                 portable.append(tool)
     denied = set()
@@ -302,7 +302,7 @@ def parse_profile(content, format, filename="", *, source_info=None):
         # Claude applies a deny specifier to the whole tool for subagents.
         match = re.fullmatch(r"([A-Za-z0-9_-]+)(?:\(.+\))?", name)
         if not match:
-            raise invalid(f"BAT cannot enforce this disallowedTools pattern: {name}.")
+            raise invalid(f"Agentlab cannot enforce this disallowedTools pattern: {name}.")
         denied.add(match[1])
     allowed = []
     for name in dict.fromkeys(portable):
@@ -329,7 +329,7 @@ def parse_profile(content, format, filename="", *, source_info=None):
         if "model" in meta:
             fields["model"] = native_model
     elif native_model != "inherit":
-        warnings.append("BAT resolves the source model through its configured connections.")
+        warnings.append("Agentlab resolves the source model through its configured connections.")
     if source_info is not None:
         source_info["display_name"] = display_name or role_id
     return fields, body, native_model, meta.get("x-bat-model-connection"), warnings
@@ -341,13 +341,13 @@ def export_profile(fields, body, runtime_tools, format, *, model_bound=False):
     allowed = fields["tools"]
     extra = set(runtime_tools) - {bat for tool in allowed for bat in CLAUDE_TOOLS[tool]}
     if extra:
-        warnings.append("BAT-only tools are available only in BAT: " + ", ".join(sorted(extra)) + ".")
+        warnings.append("Tools available only in Agentlab include " + ", ".join(sorted(extra)) + ".")
     if format == "claude":
         fields = {k: v for k, v in fields.items() if k not in {"x-bat-model-connection", "x-bat-mcp"}}
         if model_bound:
-            warnings.append("The local BAT connection binding is excluded from the portable file.")
+            warnings.append("The local Agentlab connection binding is excluded from the portable file.")
         if fields.get("skills") and "Skill" in allowed:
-            warnings.append("Claude preloads the named Skills and can discover other host Skills through Skill. BAT scopes Skill tools to the named list.")
+            warnings.append("Claude preloads the named Skills and can discover other host Skills through Skill. Agentlab scopes Skill tools to the named list.")
         result = markdown(fields, body)
         filename = name + ".md"
     elif format == "codex":

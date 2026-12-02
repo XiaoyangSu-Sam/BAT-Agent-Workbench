@@ -1,4 +1,4 @@
-"""Build or apply a reviewable BAT source update. Applying uses only the standard library."""
+"""Build or apply a reviewable Agentlab source update. Applying uses only the standard library."""
 import argparse
 import difflib
 import hashlib
@@ -443,7 +443,7 @@ def main():
             cmd.add_argument("--merged", default=[], action="append", metavar="PATH",
                              help="Confirm a resolution in the staging folder (repeat per conflict)")
         if command in ("apply", "rollback"):
-            cmd.add_argument("--database", action="store_true", help="Snapshot or restore a stopped BAT SQLite store")
+            cmd.add_argument("--database", action="store_true", help="Snapshot or restore a stopped Agentlab SQLite store")
     args = cli.parse_args()
     try:
         if args.command == "build":

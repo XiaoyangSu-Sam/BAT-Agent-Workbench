@@ -44,7 +44,7 @@ def test_reopen_checkpoint_current_prompts_raw_history_and_session_isolation(set
 
     def handle(request):
         body = json.loads(request.content)
-        if body["messages"][0]["content"].startswith("Prepare a BAT history handoff"):
+        if body["messages"][0]["content"].startswith("Prepare an Agentlab history handoff"):
             summaries.append(body)
             color = "violet" if "violet ledger" in body["messages"][1]["content"] else "cobalt"
             result = response(json.dumps({"handoff": f"The {color} ledger must stay intact."}))
@@ -112,7 +112,7 @@ def test_large_live_tool_results_and_repeated_handoffs_keep_the_call_groups(sett
 
     def handle(request):
         body = json.loads(request.content)
-        if body["messages"][0]["content"].startswith("Prepare a BAT history handoff"):
+        if body["messages"][0]["content"].startswith("Prepare an Agentlab history handoff"):
             # A nonconforming response is a deterministic fallback, including on ordinary compatible endpoints.
             return httpx.Response(200, json=response("Unusable summary"))
         requests.append(body)
@@ -157,7 +157,7 @@ def test_large_live_tool_results_and_repeated_handoffs_keep_the_call_groups(sett
     archived = manager.store.session(session)["messages"]
     outputs = [json.loads(m["content"])["result"] for m in archived if m["role"] == "tool"]
     assert len(outputs) == 6 and all(row["content"] == body_text for row in outputs)
-    assert all("BAT conversation handoff" not in str(m.get("content")) for m in archived)
+    assert all("Agentlab conversation handoff" not in str(m.get("content")) for m in archived)
 
 
 @pytest.mark.parametrize("repeat", [False, True])
@@ -210,7 +210,7 @@ def test_proactive_local_threshold_and_summary_failure_keep_evidence(settings, s
     def handle(request):
         body = json.loads(request.content)
         requests.append(body)
-        if body["messages"][0]["content"].startswith("Prepare a BAT history handoff"):
+        if body["messages"][0]["content"].startswith("Prepare an Agentlab history handoff"):
             return httpx.Response(503, text="private failure text")
         return httpx.Response(200, json=response("Ready."))
 
@@ -261,7 +261,7 @@ def test_compacted_goal_finishes_multiple_rounds_in_one_chat_with_real_verificat
     def handle(request):
         body = json.loads(request.content)
         assert request_chars(body) <= 13500
-        if body["messages"][0]["content"].startswith("Prepare a BAT history handoff"):
+        if body["messages"][0]["content"].startswith("Prepare an Agentlab history handoff"):
             return httpx.Response(200, json=response('{"handoff":"The cobalt label is the requested output."}'))
         name, args = actions[len(requests)]
         requests.append(body)
@@ -305,7 +305,7 @@ def test_multi_call_arguments_and_partial_results_keep_their_exact_ids(settings,
 
     def handle(request):
         body = json.loads(request.content)
-        if body["messages"][0]["content"].startswith("Prepare a BAT history handoff"):
+        if body["messages"][0]["content"].startswith("Prepare an Agentlab history handoff"):
             return httpx.Response(200, json=response("Use local excerpts"))
         bodies.append(body)
         return httpx.Response(200, json=response(None, calls) if len(bodies) == 1 else response("Both recorded."))
@@ -384,7 +384,7 @@ def test_resumed_goal_keeps_full_human_steering_once_after_long_history_and_reop
         async def handle(request):
             body = json.loads(request.content)
             assert request_chars(body) <= 13500
-            if body["messages"][0]["content"].startswith("Prepare a BAT history handoff"):
+            if body["messages"][0]["content"].startswith("Prepare an Agentlab history handoff"):
                 return httpx.Response(200, json=response('{"handoff":"Review the remaining records."}'))
             requests[phase] = body["messages"]
             if phase == "steer":

@@ -92,7 +92,20 @@ const unattended = process.argv.includes("--unattended");
     const delivered = receipts.filter(r => r.status === "passed");
     assert.deepEqual(delivered.map(r => r.stage), ["verify", "deploy", "health"]);
     assert.ok(delivered.every(r => r.revision === audit.live.revision));
-    await page.locator(".tool-card.failed").filter({hasText: "verify_goal_project"}).first().waitFor({state: "attached"});
+    const activity = page.locator("#activityPanel");
+    await activity.locator(":scope > summary").click();
+    await activity.getByRole("button", {name: "Activity", exact: true}).click();
+    for (const expected of ["failed", "passed"]) {
+      const entry = activity.locator("#events > details")
+        .filter({has: page.locator("summary").filter({hasText: "verify_goal_project"})})
+        .filter({has: page.locator("pre").filter({hasText: '"status": "' + expected + '"'})});
+      await entry.locator("summary").click();
+      assert.equal(JSON.parse(await entry.locator("pre").innerText()).result.receipt.status, expected);
+    }
+    await activity.locator(":scope > summary").click();
+    const failedCheck = page.locator(".tool-card.failed").filter({hasText: "verify_goal_project"}).first();
+    await failedCheck.locator("summary").click();
+    await failedCheck.locator("pre").filter({hasText: '"status": "failed"'}).waitFor();
     assert.ok(audit.events.some(e => e.type === "context_compacted"));
     assert.ok(audit.transcript.some(m => m.role === "tool" && m.content.includes("Prior investigation.")));
     assert.equal(audit.events.some(e => e.type === "approval_required" && e.data.name === "deploy_goal_project"), !unattended);

@@ -97,3 +97,17 @@ def test_store_persists_diffs_locally_and_associates_turn(settings):
     store.save_receipt(key, report)
     assert store.run(key)["change_receipt"] == report
     assert "diff" not in store.runs(chat)[0]["change_receipt"]["files"][0]
+
+
+def test_transcript_uses_the_role_recorded_on_each_run(settings):
+    store = Store(settings.state_dir / "transcript.db")
+    session = store.create_session("Several agents")["id"]
+    untagged = store.create_run(session, "demo")
+    older = store.create_run(session, "demo")
+    newer = store.create_run(session, "demo")
+    store.event(older, "run_started", {"role_id": "general"})
+    store.event(newer, "run_started", {"role_id": "reviewer", "role_name": "Release reviewer"})
+    rows = {run["id"]: run for run in store.runs(session)}
+    assert rows[untagged]["agent_id"] is None
+    assert rows[older]["agent_id"] == "general" and rows[older]["agent_name"] is None
+    assert rows[newer]["agent_id"] == "reviewer" and rows[newer]["agent_name"] == "Release reviewer"

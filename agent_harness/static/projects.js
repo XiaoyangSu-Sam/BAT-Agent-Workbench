@@ -71,7 +71,48 @@ const chatProjects = (() => {
       await selectFilter(project.id);
     });
     $("closeMoveChat").onclick = () => $("moveChatDialog").close();
+    const closeMenu = () => document.querySelector(".session-menu:popover-open")?.hidePopover();
+    $("sessions").addEventListener("scroll", closeMenu);
+    window.addEventListener("resize", closeMenu);
   }
 
-  return {init, showProjects, filter, draftProject, name, moveButton};
+  function actionMenu(session, remove) {
+    const button = el("button", "▾", "session-menu-trigger");
+    const menu = el("div", undefined, "session-menu");
+    button.type = "button";
+    button.title = "Actions for “" + session.title + "”";
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-expanded", "false");
+    menu.id = "actions-" + session.id;
+    menu.popover = "auto";
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-controls", menu.id);
+    button.popoverTargetElement = menu;
+    const items = [moveButton(session), remove];
+    for (const item of items) item.setAttribute("role", "menuitem");
+    menu.append(...items);
+    menu.addEventListener("toggle", event => {
+      const open = event.newState === "open";
+      button.setAttribute("aria-expanded", String(open));
+      if (open) { positionPopover(button, menu); items[0].focus({preventScroll:true}); }
+    });
+    menu.addEventListener("click", event => {
+      if (event.target.closest("button")) { menu.hidePopover(); button.focus({preventScroll:true}); }
+    }, true);
+    menu.onkeydown = event => {
+      const index = items.indexOf(document.activeElement);
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); menu.hidePopover(); button.focus(); }
+      if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+        event.preventDefault();
+        items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 :
+          (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+      }
+    };
+    menu.onfocusout = event => { if (event.relatedTarget && event.relatedTarget !== button && !menu.contains(event.relatedTarget)) menu.hidePopover(); };
+    return [button, menu];
+  }
+
+  return {init, showProjects, filter, draftProject, name, actionMenu};
 })();

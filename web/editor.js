@@ -17,16 +17,15 @@ function language(path) {
  json,html,css,md:markdown,yaml,yml:yaml}[ext]||(()=>[]))();
 }
 window.BATEditor={create(parent,onChange,onCursor,onSave){
- const lock=new Compartment(); let loading=false;
- const extensions=(path,readOnly)=>[basicSetup,oneDark,language(path),
+ const lock=new Compartment(), palette=new Compartment(); let loading=false;
+ const editorPalette=theme=>theme==="dark"?oneDark:[];
+ const extensions=(path,readOnly)=>[basicSetup,palette.of(editorPalette(document.documentElement.dataset.theme)),language(path),
  lock.of([EditorState.readOnly.of(readOnly),EditorView.editable.of(!readOnly)]),
  EditorView.contentAttributes.of({'aria-label':'Code editor'}),
  keymap.of([{key:'Mod-s',run:()=>{onSave();return true;}},indentWithTab]),
- EditorView.theme({'&':{height:'100%',backgroundColor:'#1e1f22',fontSize:'13px'},
+ EditorView.theme({'&':{height:'100%',fontSize:'13px'},
  '.cm-scroller':{fontFamily:'Consolas, "SFMono-Regular", monospace',lineHeight:'1.75'},
- '.cm-gutters':{backgroundColor:'#1e1f22',border:'none',color:'#676c7b'},
- '.cm-activeLineGutter':{backgroundColor:'#282a31'},'.cm-content':{padding:'16px 0'},
- '.cm-line':{padding:'0 16px'}}),
+ '.cm-content':{padding:'16px 0'},'.cm-line':{padding:'0 16px'}}),
  EditorView.updateListener.of(update=>{
  if(update.docChanged&&!loading)onChange(update.state.doc.toString());
  if(update.selectionSet||update.docChanged){const pos=update.state.selection.main.head;
@@ -34,6 +33,7 @@ window.BATEditor={create(parent,onChange,onCursor,onSave){
  })];
  const view=new EditorView({parent,state:EditorState.create({extensions:extensions('',true)})});
  return {load(content,path,readOnly=false){loading=true;view.setState(EditorState.create({doc:content,extensions:extensions(path,readOnly)}));loading=false;},
+ setTheme(theme){view.dispatch({effects:palette.reconfigure(editorPalette(theme))});},
  readOnly(value){view.dispatch({effects:lock.reconfigure([EditorState.readOnly.of(value),EditorView.editable.of(!value)])});},
  text(){return view.state.doc.toString();},focus(){view.focus();}};
 }};

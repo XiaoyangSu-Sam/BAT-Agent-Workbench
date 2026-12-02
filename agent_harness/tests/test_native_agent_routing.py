@@ -1,4 +1,4 @@
-"""Exercise workspace agents through BAT's session API and a loopback Chat Completions server."""
+"""Exercise workspace agents through Agentlab's session API and a loopback Chat Completions server."""
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
