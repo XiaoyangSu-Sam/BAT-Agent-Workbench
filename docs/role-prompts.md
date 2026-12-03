@@ -20,6 +20,7 @@ Add a preference such as “End the plan with the decisions the project owner st
 | To change | Prompt file in either directory |
 | --- | --- |
 | Shared behavior, language, evidence and handling of instructions | `shared.md` |
+| Using source material and creative briefs in workspace-defined roles | `workspace-agent.md` |
 | A built-in role's purpose, deliverables and handoff | `general.md`, `agent-builder.md`, `product-manager.md`, `planner.md`, `coding.md`, `reviewer.md`, `challenger.md`, `request-writer.md`, `request-auditor.md` |
 | The read-only work requested for one turn | `mode-plan.md`, `mode-review.md` |
 | File changes, local execution and remote kernel availability | `workspace-edits.md`, `local-execution.md`, `hub-connected.md`, `hub-disconnected.md` |

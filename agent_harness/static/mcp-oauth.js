@@ -14,7 +14,7 @@
   }
   window.batMcpSignIn = async id => {
     const pop = window.open("about:blank", "_blank");
-    if (!pop) throw new Error("Allow the sign-in window for Agentlab and try again.");
+    if (!pop) throw new Error("Allow the sign-in window for Agent Lab and try again.");
     pop.opener = null;
     try {
       const result = await api("/mcp/servers/" + encodeURIComponent(id) + "/sign-in", {});

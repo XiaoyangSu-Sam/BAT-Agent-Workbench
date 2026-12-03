@@ -25,11 +25,6 @@ def fail(code, message):
 class Goals:
     def __init__(self, manager):
         self.manager, self.store = manager, manager.store
-        with self.store.connect() as db:
-            interrupted = db.execute("""SELECT g.run_id FROM goals g JOIN runs r ON r.id=g.run_id
-                WHERE g.status='active' AND r.status='interrupted'""").fetchall()
-        for row in interrupted:
-            self.interrupted(row["run_id"])
 
     def get(self, session_id):
         self.manager._check_session(self.store.session_scope(session_id))
@@ -78,6 +73,11 @@ class Goals:
                 db.execute("UPDATE goals SET checkpoint='ready' WHERE run_id=? AND status='active'", (run_id,))
 
     async def recover(self):
+        with self.store.connect() as db:
+            interrupted = db.execute("""SELECT g.run_id FROM goals g JOIN runs r ON r.id=g.run_id
+                WHERE g.status='active' AND r.status='interrupted'""").fetchall()
+        for row in interrupted:
+            self.interrupted(row["run_id"])
         with self.store.connect() as db:
             sessions = db.execute("""SELECT g.session_id FROM goals g JOIN runs r ON r.id=g.run_id WHERE
                 g.status='active' AND g.checkpoint='ready' AND r.status='interrupted'""").fetchall()

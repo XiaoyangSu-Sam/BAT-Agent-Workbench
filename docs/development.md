@@ -30,7 +30,7 @@ Long chats use automatic context compaction. A chat project groups conversations
 
 ## Build the local migration ZIP
 
-After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder reads the public stage revisions from the maintainer checkout, verifies their manifests and produces a reproducible ZIP and SHA-256. M8 ends at the v0.11.1 release tag and M9 starts there. Each archive includes the per-stage `CHANGES.txt`, offline merge tools and the English `COPILOT.txt`. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) includes the same prompt.
+After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder reads the public stage revisions from the maintainer checkout, verifies their manifests and produces a reproducible ZIP and SHA-256. M9 ends at the v0.11.2 release tag. M10 carries those installations to v0.11.3. Each archive includes the per-stage `CHANGES.txt`, offline merge tools and the English `COPILOT.txt`. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) includes the same prompt.
 
 ## Release workflow
 
@@ -43,7 +43,13 @@ After committing the release manifest and sources, run `scripts/package_migratio
 
 Keep deployment-specific prompts and working notes outside the release repository. Before updating an installed app, back up ignored configuration, Skills, workspace data and the stopped SQLite state separately.
 
-Publish the cumulative ZIP and its checksum as assets on the versioned GitHub release. Download the published ZIP, compare its SHA-256 and verify the extracted package. Test the last stage on a checkout of the previous public baseline. Commit the transferred files in the destination and run the documented acceptance checks in a fresh checkout with the ZIP, extracted files, merge directory and source checkout unavailable. [Destination verification](updates/v0.11.2.md#verify-the-destination-commit)
+Publish the cumulative ZIP and its checksum as assets on the versioned GitHub release. Download the published ZIP, compare its SHA-256 and verify the extracted package. Test the last stage on a checkout of the previous public baseline. Commit the transferred files in the destination and run the documented acceptance checks in a fresh checkout with the ZIP, extracted files, merge directory and source checkout unavailable. [Destination verification](updates/v0.11.3.md#verify-the-destination-commit)
+
+## Live Request Writer checks
+
+From the checkout root run `python scripts/evaluation/writer_edits.py --config-root <installation> --output <new-report.json> --repeats 3` with the approved Python environment. Choose the connection with `--model-id` or use the configured default. The check sends fictional handover requests to that model and uses a disposable application database in the report directory. It checks selection by title, changing one answer, cancelling, reading without editing and downloading the saved result. The report includes each reply and each independently checked outcome. Model-backed checks run separately from the scripted browser fixtures.
+
+To exercise creation and first use with a real model, set `BAT_TEST_MODEL_ENDPOINT` and `BAT_TEST_MODEL_ID` in the test environment and run `python -m pytest scripts/evaluation/test_specialist_first_use.py --basetemp=<new-test-directory>`. Inspect the saved profile, effective tools and the first reply alongside the input facts.
 
 ## Browser smoke check
 

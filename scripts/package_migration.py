@@ -21,9 +21,10 @@ BASES = (
     ("M6", "2902ba16b0f9aa340d262eb7674e7051354ed258", "v0.10.1"),
     ("M7", "v0.10.1", "v0.11.0"),
     ("M8", "v0.11.0", "v0.11.1"),
-    ("M9", "v0.11.1", None),
+    ("M9", "v0.11.1", "v0.11.2"),
+    ("M10", "v0.11.2", None),
 )
-VERSION = "0.11.2"
+VERSION = "0.11.3"
 ARCHIVE_NAME = "BAT-Agent-migration-v" + VERSION + ".zip"
 INDEX = "LOCAL-PACKAGE.json"
 

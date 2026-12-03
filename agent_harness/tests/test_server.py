@@ -1,7 +1,23 @@
 import json
 import time
+import pytest
 from fastapi.testclient import TestClient
 from agent_harness.server import create_app
+
+
+def test_second_server_cannot_interrupt_an_approval_or_open_the_same_installation(settings):
+    app = create_app(settings.root)
+    with TestClient(app):
+        store = app.state.store
+        session = store.create_session()
+        run_id = store.create_run(session["id"], "demo")
+        store.status(run_id, "awaiting_approval")
+        with pytest.raises(RuntimeError, match="already running"):
+            with TestClient(create_app(settings.root)):
+                pass
+        assert store.run(run_id)["status"] == "awaiting_approval"
+    with TestClient(create_app(settings.root)) as restarted:
+        assert restarted.app.state.store.run(run_id)["status"] == "interrupted"
 
 def test_api_and_real_demo(settings, monkeypatch):
     monkeypatch.setenv("AGENT_HARNESS_MODEL_PROVIDER","fake")
@@ -12,8 +28,8 @@ def test_api_and_real_demo(settings, monkeypatch):
         assert client.get("/health").json()["status"]=="ok"
         html=client.get("/").text
         from agent_harness import __version__
-        assert app.title == "Agentlab"
-        assert "<h1>Agentlab</h1>" in html
+        assert app.title == "Agent Lab"
+        assert "<h1>Agent Lab</h1>" in html
         assert __version__ in html and "__VERSION__" not in html and "__HARNESS_TOKEN__" not in html
         assert client.get("/static/app.js").status_code==200
         assert client.get("/api/config").json()["models"][0]["provider"]=="fake"

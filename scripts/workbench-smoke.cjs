@@ -13,7 +13,7 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
  await page.goto(origin);
  await page.locator("#connectionScreen").waitFor({state:"visible"});
  assert.equal(await page.locator("#workbench").isVisible(),false);
- assert.equal(await page.title(),"Agentlab");
+ assert.equal(await page.title(),"Agent Lab");
  const themeAction = mode => page.getByRole("button", {name: "Switch to " + mode + " mode", exact: true});
  const background = selector => page.locator(selector).evaluate(node => getComputedStyle(node).backgroundColor);
  assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
@@ -24,7 +24,7 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
  await themeAction("light").click();
  assert.equal(await page.locator("#endpoint").getAttribute("placeholder"),"Enter your endpoint");
  assert.equal(await page.locator("#modelName").getAttribute("placeholder"),"Enter model name");
- assert.equal(await page.locator(".connect-brand h1").textContent(), "Agentlab");
+ assert.equal(await page.locator(".connect-brand h1").textContent(), "Agent Lab");
  assert.equal(await page.locator(".connect-brand .brand-mark").textContent(), "A");
  assert.equal(await page.locator(".release-version").textContent(), "v"+(await (await page.request.get(new URL("/health", page.url()).href)).json()).version);
  assert.match(await page.locator("#webSearchStatus").textContent(),/SearXNG is configured/);

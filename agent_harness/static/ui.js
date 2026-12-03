@@ -6,6 +6,38 @@ let sessionRecords=[];
 let sessionListRequest=0, sessionListWorkspace="";
 let openedSession=null;
 let draftApprovalMode = null;
+let composerDraftKey = "";
+function newChatRoleKey() {
+ return "bat.newChatRole." + JSON.stringify([config.workspace, chatProjects.draftProject()]);
+}
+function draftKey(id) {
+ const owner = id ? [config.workspace, id] : [config.workspace, null, chatProjects.draftProject()];
+ return "bat.composer." + JSON.stringify(owner);
+}
+function saveComposerDraft() {
+ if (!composerDraftKey) return;
+ const value = $("prompt").value;
+ if (value) sessionStorage.setItem(composerDraftKey, value);
+ else sessionStorage.removeItem(composerDraftKey);
+}
+function openComposerDraft(id, role) {
+ const key = draftKey(id);
+ if (key !== composerDraftKey) {
+  saveComposerDraft();
+  composerDraftKey = key;
+  $("prompt").value = sessionStorage.getItem(key) || "";
+ }
+ if (!id) sessionStorage.setItem(newChatRoleKey(), role);
+}
+function adoptDraftSession(created) {
+ if (composerDraftKey) sessionStorage.removeItem(composerDraftKey);
+ sessionId = created.id;
+ openedSession = created;
+ draftApprovalMode = null;
+ composerDraftKey = draftKey(sessionId);
+ saveComposerDraft();
+ rememberSession(sessionId);
+}
 let savingApprovalMode = false;
 const approvalDescriptions = {
  all: "Ask before editing files or running code",
@@ -86,7 +118,7 @@ function showConfig(){
  const searchProvider = {searxng: "SearXNG", brave: "Brave Search"}[config.web_search_provider];
  $("webSearchStatus").textContent = searchProvider
    ? searchProvider + " is configured. Ask a tool-enabled model to search the web and cite its sources."
-   : "Off. Set BAT_SEARXNG_URL to a SearXNG search endpoint, or set BRAVE_SEARCH_API_KEY, then restart Agentlab.";
+   : "Off. Set BAT_SEARXNG_URL to a SearXNG search endpoint, or set BRAVE_SEARCH_API_KEY, then restart Agent Lab.";
  const selected=$("model").value || localStorage.getItem("bat.model");$("model").replaceChildren();
  for(const m of config.models){const o=el("option",m.model+(m.id!=="default"?" · "+m.id:""));o.value=m.id;o.disabled=!m.ready;$("model").append(o);}
  const wanted=config.models.find(m=>m.id===selected&&m.ready)||config.models.find(m=>m.id===config.default_model&&m.ready)||config.models.find(m=>m.ready);
@@ -194,6 +226,7 @@ async function deleteConversation(session, button) {
  button.disabled=true;
  try {
   await api("/sessions/"+encodeURIComponent(session.id),undefined,"DELETE");
+  sessionStorage.removeItem(draftKey(session.id));
   if (sessionId===session.id) {
    $("prompt").value="";
    await loadSession(null);
@@ -264,7 +297,9 @@ function createDraftSession(title){
 }
 function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");setRunStatus("ready");contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
 function clearMessages(){$("messages").replaceChildren();$("welcome").classList.remove("hidden");}
-async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged=false){if(submitting&&!workspaceChanged)return;$("workArea").classList.remove("history-open");const mine=++generation;sessionId=id;openedSession=null;rememberSession(id);clearMessages();resetRun();setBusy(false);error("");
+async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged=false){if(submitting&&!workspaceChanged)return;$("workArea").classList.remove("history-open");const mine=++generation;
+ openComposerDraft(id, draftRoleId || $("rolePicker").value || "general");
+ sessionId=id;openedSession=null;rememberSession(id);clearMessages();resetRun();setBusy(false);error("");
  hub.sessionChanged();goalUI.reset();if(id)goalUI.load(id);
  draftApprovalMode=null;
  selectedSkills.clear();$("attachFile").checked=false;updateContext();

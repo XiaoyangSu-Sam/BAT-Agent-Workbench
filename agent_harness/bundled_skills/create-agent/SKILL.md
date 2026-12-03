@@ -5,11 +5,13 @@ description: Create or update a reusable project agent with a purpose, instructi
 
 # Create an agent
 
-Treat the words after the command as the job description. Once the job and expected result are clear, choose a short name, an output format and sensible defaults yourself. Keep the user's meaning in context. Avoid narrowing an everyday phrase to a specialized domain the user never mentioned. If two plausible meanings would produce materially different results, ask one short question about the difference. A request for a design or preview ends at the draft.
+Treat the words after the command as the job description. For a clear creation request, call `create_agent` in this turn. Choose a short name, an output format and sensible defaults yourself. Use the ordinary meaning in the setting the user described. Ask one short question only when a missing decision would materially change the job. A request for a design or preview ends at the draft.
 
-Write English instructions that say what input the role uses, how to do the job and what to return. Preserve the user's facts and identify missing information when it affects the result. The role inherits the current model unless a different configured connection was requested. Choose only capabilities required for this job. For pasted text and a chat reply, use `tools: []`. For reading a named workspace file, use `tools: [Read]`. Add Glob or Grep for discovery, and write or execution tools only for tasks that need them. Look up exact Skill ids with `list_skills` only when binding a relevant Skill.
+Write concise English instructions for the person who will use this role next. Describe the input, the job and the requested output. For a source-based task, put the relevant fidelity checks in the saved instructions. Keep who did what, exact quantities and times, and the difference between requirements and suggestions. Distinguish finished, outstanding and unassigned work when extracting actions. A change of tone may change the wording while preserving these facts. Leave missing details unspecified. For creative work, say what the user wants the role to invent and which supplied constraints still apply. Examples are optional and must follow the same rules.
 
-For a new agent, call `create_agent` with `name`, `description`, `instructions` and `tools`. Agent Lab validates the fields and writes the project profile. If the name is already in use, choose another for a new role.
+The role inherits the current model unless a different configured connection was requested. Omit the optional tools field for chat. Grant Read when the role opens a workspace file. Add Glob or Grep for discovery, and write or execution tools only for tasks that need them. Look up exact Skill ids with `list_skills` only when binding a relevant Skill.
+
+For a new agent, call `create_agent` with `name`, `description` and `instructions`. Agent Lab validates the fields and writes the project profile. If the name is already in use, choose another for a new role.
 
 For a proposed draft or existing profile, use `preview_agent` with the native source and inspect the effective tools and warnings. For an update, export the original, preserve its other settings and include its current SHA256 as `expected_sha256`. Pass the successful preview's ticket to `save_agent` when the user requested the update.
 

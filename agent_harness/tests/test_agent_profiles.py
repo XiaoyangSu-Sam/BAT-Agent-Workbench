@@ -198,6 +198,20 @@ def test_builder_can_create_from_fields_and_cannot_replace_an_existing_role(sett
     assert profiles.get("recap")["sha256"] == role["sha256"]
 
 
+@pytest.mark.parametrize(("capabilities", "expected"), [
+    ({}, []), ({"input_source": "chat_message", "tools": ["Read"]}, []),
+    ({"input_source": "workspace_file"}, ["read_document", "read_file"]),
+])
+def test_source_selection_applies_to_the_registered_role(settings, skills, capabilities, expected):
+    profiles = registry(settings, skills)
+    builder = ToolRegistry(settings, skills, profile=profiles.get("general"), profiles=profiles)
+    fields = {"name": "line-editor", "description": "Edit pasted paragraphs.", "instructions": "Return the edited text."}
+    asyncio.run(builder.call("create_agent", {**fields, **capabilities}))
+    reopened = registry(settings, skills).get("line-editor")
+    assert reopened["tools"] == expected
+    assert "tools:" in (settings.workspace / reopened["source_path"]).read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("mode", ["native", "json"])
 def test_narrow_role_preloads_skill_and_denies_unadvertised_write_in_both_protocols(settings, skills, mode):
     class RequestWrite:

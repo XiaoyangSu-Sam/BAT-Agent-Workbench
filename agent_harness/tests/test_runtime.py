@@ -45,6 +45,29 @@ def test_denial_stops_without_process(settings, skills):
         assert not settings.workspace.joinpath("demo_result.json").exists()
     asyncio.run(scenario())
 
+
+def test_claimed_file_save_without_a_receipt_is_not_delivered_as_completed(settings, skills):
+    class TextOnlyProvider:
+        def __init__(self, config):
+            pass
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            return {"role": "assistant", "content": "I saved meeting-notes.txt in your workspace."}
+
+    async def scenario():
+        store = Store(settings.state_dir / "runs.sqlite3")
+        manager = RunManager(settings, store, skills, TextOnlyProvider)
+        session = store.create_session()
+        run = manager.start(session["id"], "Create and save meeting-notes.txt with the single line Budget review.")
+        await manager.tasks[run]
+        result = store.run(run)
+        assert result["status"] == "failed"
+        assert result["error"]["code"] == "file_save_unconfirmed"
+        assert not (settings.workspace / "meeting-notes.txt").exists()
+        assert not any("I saved" in (m.get("content") or "") for m in store.session(session["id"])["messages"])
+
+    asyncio.run(scenario())
+
 def test_cancel_approval_and_repair(settings, skills):
     store=Store(settings.state_dir/"runs.sqlite3")
     manager=RunManager(settings,store,skills)
@@ -83,6 +106,8 @@ def test_restart_marks_interrupted(settings):
     store=Store(path);session=store.create_session();key=store.create_run(session["id"],"model")
     store.status(key,"awaiting_approval")
     reopened=Store(path)
+    assert reopened.run(key)["status"]=="awaiting_approval"
+    reopened.recover_interrupted()
     assert reopened.run(key)["status"]=="interrupted"
 
 def test_explicit_json_tool_protocol(settings, skills):

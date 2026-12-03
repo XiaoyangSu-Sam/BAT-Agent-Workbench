@@ -88,7 +88,8 @@ const requestWorkbench = (() => {
   }
   async function startChat(role, prompt) {
     if (submitting || busy) { status("Wait for the current task to finish or stop it before opening a new chat."); return; }
-    if ($("prompt").value.trim() && !window.confirm("Replace the unsent draft with a request checklist prompt?")) return;
+    const pending = sessionId ? sessionStorage.getItem(draftKey(null)) : $("prompt").value;
+    if (pending?.trim() && !window.confirm("Replace the unsent draft with a request checklist prompt?")) return;
     $("requestDialog").close();
     await loadSession(null, role);
     $("prompt").value = prompt;

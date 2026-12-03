@@ -70,7 +70,7 @@ const slashCommands = (() => {
     if (scope !== chatScopeKey() || busy || submitting || savingApprovalMode) { refresh(); return; }
     if (item.kind === "agent-choice") {
       if (agentWorkbench.pickerLocked()) return;
-      const tail = browsingAgents ? input.value : input.value.slice(input.selectionStart).replace(/^\S*[ \t]*/, "");
+      const tail = browsingAgents ? null : input.value.slice(input.selectionStart).replace(/^\S*[ \t]*/, "");
       chooseAgent(item.id, tail);
       return;
     }
@@ -92,12 +92,16 @@ const slashCommands = (() => {
     update();
   }
 
-  function chooseAgent(id, draft) {
+  async function chooseAgent(id, tail) {
     if (busy || submitting) return;
-    input.value = draft;
+    if (tail !== null) input.value = "";
+    browsingAgents = false; dismissed = true; close();
+    try { await agentWorkbench.choose(id); }
+    catch (err) { error(err.message); return; }
+    if (tail) input.value = input.value ? input.value + "\n" + tail : tail;
+    saveComposerDraft();
     input.focus();
-    browsingAgents = false; dismissed = !draft.startsWith("/"); close();
-    agentWorkbench.choose(id).catch(err => error(err.message));
+    dismissed = !input.value.startsWith("/");
     if (!dismissed) update();
   }
 

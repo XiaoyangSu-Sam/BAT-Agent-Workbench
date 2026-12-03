@@ -73,7 +73,8 @@ def test_migration_stages_include_the_public_v0111_baseline():
     stages = {name: (start, end) for name, start, end in migration.BASES}
     assert stages["M7"] == ("v0.10.1", "v0.11.0")
     assert stages["M8"] == ("v0.11.0", "v0.11.1")
-    assert stages["M9"] == ("v0.11.1", None)
+    assert stages["M9"] == ("v0.11.1", "v0.11.2")
+    assert stages["M10"] == ("v0.11.2", None)
     for previous, following in zip(migration.BASES, migration.BASES[1:]):
         assert previous[2] == following[1]
     assert migration.BASES[-1][2] is None

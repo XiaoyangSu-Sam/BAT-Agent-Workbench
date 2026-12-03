@@ -122,7 +122,10 @@ class RunManager:
             if command and command["kind"] == "mode":
                 profile = chat_commands.mode_profile(profile, command, self.settings.root)
             elif requested_skill and requested_skill["id"] == "create-agent":
-                profile = {**profile, "tools": sorted(chat_commands.AGENT_CREATION_TOOLS.intersection(profile["tools"]))}
+                allowed = chat_commands.AGENT_CREATION_TOOLS.intersection(profile["tools"])
+                if command.get("preview_only"):
+                    allowed -= {"create_agent", "save_agent"}
+                profile = {**profile, "tools": sorted(allowed)}
         parent = handoff and handoff["parent_run_id"]
         if not model_id and not profile.get("model_id") and parent:
             with self.store.connect() as db:
@@ -236,7 +239,7 @@ class RunManager:
                                  request_knowledge=self.request_knowledge, mcp=self.mcp,
                                  user_wording=next((m["content"] for m in reversed(messages) if m["role"] == "user"), ""))
             if tools.writer and config.tool_mode != "disabled":
-                await run_worker(tools.writer.prepare, self.request_knowledge, tools.files, tools.entries)
+                await run_worker(tools.writer.prepare, self.request_knowledge, tools.files, tools.entries, messages)
             def save_receipt(report):
                 self.store.save_receipt(key, clean(report, secrets))
             tools.changes = TurnChanges(tools.files, save_receipt, self.store.receipt(key))

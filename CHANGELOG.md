@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.11.3
+
+- Request Writer can resolve an edit across a clarification and preserve unrelated checklist fields and source citations.
+- Specialist creation includes guidance for working from supplied facts and returning the saved role to the user.
+- The workbench isolates unsent chat text. The runtime checks explicit file-save claims and protects an active installation from duplicate starts.
+- M10 updates v0.11.2 installations. [Migration and acceptance](docs/updates/v0.11.3.md)
+
 ## 0.11.2 — Request Writer and reusable specialists
 
 - Request Writer can use learned requirements to draft a checklist, retain the requester's wording and flag missing answers. Its save receipt gives the stored ID, revision and an HTML download link that also works after reopening chat. A failed store operation returns the submitted draft and error.

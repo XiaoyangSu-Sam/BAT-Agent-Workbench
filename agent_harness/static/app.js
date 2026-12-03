@@ -8,7 +8,9 @@ async function enterWorkbench(){
   const sessions = await listSessions();
   const saved = sessionStorage.getItem("bat.session." + config.workspace) ?? localStorage.getItem("bat.session");
   if (generation === entryGeneration && $("rolePicker").value === entryRole && !$("prompt").value.trim()) {
-   if(sessionRecords.some(s=>s.id===saved))await loadSession(saved);else if(sessions.length)await loadSession(sessions[0].id);
+   if(sessionRecords.some(s=>s.id===saved))await loadSession(saved);
+   else if(saved !== "" && sessions.length)await loadSession(sessions[0].id);
+   else await loadSession(null,sessionStorage.getItem(newChatRoleKey()) || entryRole || "general");
   }
  }
  editor.readOnly(busy);
@@ -30,10 +32,10 @@ async function send(event){
  const full=prompt+(context.length&&!/^\/goal(?:\s|$)/i.test(prompt)?"\n\n[Workspace context]\n"+context.join("\n"):"");
  let submittedGeneration;
  error("");submitting=true;setBusy(true);setRunStatus("submitting");communication("sending","Submitting your message…");
- try{if(!sessionId){const created=await createDraftSession(prompt.slice(0,60));sessionId=created.id;openedSession=created;draftApprovalMode=null;rememberSession(sessionId);loadSkills(currentSkills).catch(e=>error(e.message));}
+ try{if(!sessionId){const created=await createDraftSession(prompt.slice(0,60));adoptDraftSession(created);loadSkills(currentSkills).catch(e=>error(e.message));}
  const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:modelId,expected_role_id:$("rolePicker").value});
  if("goal" in data)goalUI.render(data.goal);
- addMessage("user",prompt);$("prompt").value="";resetRun();setRunStatus("running");runId=data.run_id;submittedGeneration=++generation;await listSessions();
+ addMessage("user",prompt);if($("prompt").value.trim()===prompt)$("prompt").value="";saveComposerDraft();resetRun();setRunStatus("running");runId=data.run_id;submittedGeneration=++generation;await listSessions();
  }catch(e){error(e.message);setBusy(false);setRunStatus("failed");communication("failed","Request failed · "+e.message);}
  finally{submitting=false;}
  if(submittedGeneration!==undefined)await poll(submittedGeneration);
@@ -61,6 +63,15 @@ function toggleSkills(value) {
  }
 }
 function initAppEvents(){
+ $("prompt").addEventListener("input", () => {
+  if (!composerDraftKey && config) {
+   const role = $("rolePicker").value || "general";
+   composerDraftKey = draftKey(sessionId);
+   if (!sessionId) { rememberSession(null); sessionStorage.setItem(newChatRoleKey(), role); }
+  }
+  saveComposerDraft();
+ });
+ window.addEventListener("pagehide", saveComposerDraft);
  $("showReasoning").checked=localStorage.getItem("bat.reasoning")==="true";updateReasoning();
  $("showReasoning").onchange=()=>{localStorage.setItem("bat.reasoning",$("showReasoning").checked);updateReasoning();};
  $("contextGauge").onclick=()=>{

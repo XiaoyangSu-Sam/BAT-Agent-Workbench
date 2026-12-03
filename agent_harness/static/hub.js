@@ -13,7 +13,7 @@ const hub = (() => {
     <div class="dialog-head"><h3 id="hubHeading">Execution target</h3>
       <button id="hubClose" type="button" class="icon-btn" aria-label="Close execution settings">×</button></div>
     <p id="hubCurrent" role="status"></p>
-    <p class="muted">A JupyterHub kernel runs code for this conversation. Edit project files in Agentlab and transfer files through JupyterLab.</p>
+    <p class="muted">A JupyterHub kernel runs code for this conversation. Edit project files in Agent Lab and transfer files through JupyterLab.</p>
     <form id="hubForm" method="dialog" autocomplete="off">
       <fieldset id="hubSettings">
         <div id="hubSignIn">
@@ -160,10 +160,7 @@ const hub = (() => {
       const title = $("prompt").value.trim().slice(0, 60) || "JupyterHub conversation";
       const created = await createDraftSession(title);
       if (!current()) return;
-      sessionId = created.id;
-      openedSession = created;
-      draftApprovalMode = null;
-      rememberSession(sessionId);
+      adoptDraftSession(created);
       sessionRecords.unshift(created);
       renderSessions();
     }

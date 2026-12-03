@@ -76,6 +76,20 @@ def test_general_can_handle_an_ordinary_conversation_directly(chat):
         assert wire["messages"][-1] == {"role": "user", "content": question}
 
 
+def test_workspace_role_guidance_reaches_existing_roles_without_changing_their_files(chat, settings):
+    manager, send = chat
+    role = manager.profiles.save(markdown("copy-editor", {"tools": []}, "Edit the supplied paragraph."))["agent"]
+    folder = settings.root / "config/prompts"
+    folder.mkdir(parents=True)
+    guidance = "Use the supplied wording for any appointment time."
+    (folder / "workspace-agent.md").write_text(guidance, encoding="utf-8")
+    session = manager.create_session(role_id=role["id"])
+    message = send(session["id"])["messages"][0]["content"]
+    assert role["instructions"] in message and guidance in message
+    assert guidance not in send(manager.create_session()["id"])["messages"][0]["content"]
+    assert role["sha256"] == manager.profiles.get(role["id"])["sha256"]
+
+
 def test_edits_to_operator_prompts_reach_next_request_in_an_existing_chat(chat, settings):
     manager, send = chat
     folder = settings.root / "config/prompts"

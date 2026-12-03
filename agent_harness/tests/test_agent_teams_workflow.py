@@ -144,6 +144,7 @@ def test_cancel_parent_only_stops_its_delegated_subtree_and_restart_does_not_rep
         lost = manager.store.begin_run(ids["coding"], "demo", [], handoff)
         manager.store.status(lost, "awaiting_approval")
         resumed = Store(manager.store.path)
+        resumed.recover_interrupted()
         assert resumed.run(lost)["status"] == "interrupted"
         assert len(resumed.runs(ids["coding"])) == 2
         assert not (settings.workspace / "unrun.py").exists()

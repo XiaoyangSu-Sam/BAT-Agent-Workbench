@@ -2,6 +2,7 @@
 import difflib
 import hashlib
 import os
+import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,40 @@ MAX_FILES = 100
 FILE_BYTES = 96_000
 SNAPSHOT_BYTES = 6_000_000
 PATCH_CHARS = 96_000
+
+
+_SAVE_REQUEST = re.compile(r"^(?:(?:please|can you|could you|would you)\s+)*(?:create|save|write|edit|update|export)\b", re.I)
+_SAVE_CLAIM = re.compile(r"^(?:[-*]\s+)?(?:I(?:'ve| have)?\s+|I've now\s+)?(?:successfully\s+)?(?:saved|created|wrote|written|updated|edited|exported)\b", re.I)
+_FILE_NAME = re.compile(r"""`([^`\n]+?\.\w{1,12})`|"([^"\n]+?\.\w{1,12})"|(?<![\w/])([\w./\\-]+\.\w{1,12})(?![\w/])""")
+
+
+def unconfirmed_file_claim(prompt, reply, store, run_id):
+    """Check explicit workspace file claims against this run's observed paths."""
+    if not isinstance(prompt, str) or not isinstance(reply, str) or not _SAVE_REQUEST.match(prompt.lstrip()):
+        return []
+
+    def paths(text):
+        return {os.path.normcase(os.path.normpath(next(v for v in match.groups() if v)))
+                for match in _FILE_NAME.finditer(text)}
+
+    # Only evaluate assertions in the reply's prose, outside quoted examples and code.
+    claimed = set()
+    for prose in reply.split("```")[::2]:
+        for line in prose.splitlines():
+            if _SAVE_CLAIM.match(line.lstrip()):
+                claimed.update(paths(line))
+    targets = paths(prompt.partition("\n\n[Workspace context]\n")[0]) & claimed
+    if not targets:
+        return []
+    receipt = store.receipt(run_id) or {}
+    changed = {os.path.normcase(os.path.normpath(row["path"])): row["status"] for row in receipt.get("files", [])}
+    confirmed = {path for path, status in changed.items() if status in {"added", "modified"}}
+    for event in store.tool_results(run_id):
+        if event["ok"] and event["name"] in {"write_file", "edit_file"} and event["result"].get("path"):
+            path = os.path.normcase(os.path.normpath(event["result"]["path"]))
+            if changed.get(path) not in {"deleted", "changed"}:
+                confirmed.add(path)
+    return sorted(targets - confirmed)
 
 
 @dataclass(frozen=True)

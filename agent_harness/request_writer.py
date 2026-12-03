@@ -2,6 +2,7 @@
 import json
 import re
 from .errors import HarnessError
+from .request_selection import EDIT, mentioned_choice, read_only, resolve_selection, words
 
 
 class WriterTurn:
@@ -16,6 +17,10 @@ class WriterTurn:
         self.target = None
         self.form_context = ""
         self.correction = ""
+        self.clarification = None
+        self.edit_request = None
+        self.patch_keys = None
+        self.editable_items = {}
 
     def unsupported_claim(self, text):
         if self.saved or not text:
@@ -25,9 +30,12 @@ class WriterTurn:
                                 r"(?:save|draft|update|revise|fix|put)\b",
                                 self.wording, re.IGNORECASE | re.MULTILINE)
         wrote = re.search(r"\b(?:saved|successfully updated|has been updated|was updated|have updated)\b", text, re.IGNORECASE)
+        if self.patch_keys is not None and not wrote:
+            wrote = re.search(r"\b(?:here(?:'s| is)|this is)\s+(?:the|your|an)\s+updated\s+"
+                              r"(?:draft|record|checklist|version)\b", text, re.I)
         denied = re.search(r"\b(?:not|never|couldn.t|could not|cannot|unable to|failed to)\s+(?:be |been |confirm (?:a )?)?(?:sav|updat)",
                            text, re.IGNORECASE)
-        return bool(wants_write and wrote and not denied)
+        return bool((wants_write or self.patch_keys is not None) and wrote and not denied)
 
     def redundant_confirmation(self, text):
         if not text or self.saved or len(self.snapshots) != 1:
@@ -48,19 +56,53 @@ class WriterTurn:
         self.fields = {f"A{n}": item["criterion"] for n, item in enumerate(record["items"], 1)}
         return True
 
-    def prepare(self, service, files, entries):
+    def prepare(self, service, files, entries, history=()):
         """Offer a short answer form for an explicitly named, bounded source or saved ticket."""
         save = entries.get("save_request_checklist")
         if not save:
             return
+        previous = history[-2] if len(history) >= 2 and history[-2]["role"] == "assistant" else {}
+        pending = previous.get("_checklist_choice")
+        reading = read_only(self.wording)
         source_path = None
         ids = re.findall(r"(?<![a-zA-Z0-9])[a-f0-9]{32}(?![a-zA-Z0-9])", self.wording)
-        if len(ids) == 1 and "get_request_checklist" in entries:
+        target_id = ids[0] if len(ids) == 1 else None
+        row = None
+        if (not ids and (pending or reading or EDIT.search(self.wording))
+                and {"list_request_checklists", "get_request_checklist"} <= entries.keys()):
+            choices = service.checklist_titles(file_tools=files)
+            if not reading:
+                row, self.clarification, self.edit_request, reading = resolve_selection(self.wording, choices, pending)
+            if reading and not self.clarification:
+                row = mentioned_choice(self.wording, choices)
+            target_id = row["id"] if row else None
+        if reading:
+            del entries["save_request_checklist"]
+            self.correction = ("This turn is read-only. Answer the current question from the saved data or acknowledge "
+                               "the user's decision. No change has been applied.")
+        if target_id and "get_request_checklist" in entries:
             try:
-                record = service.get_request_checklist(ids[0], file_tools=files)
+                record = service.get_request_checklist(target_id, file_tools=files)
             except HarnessError as exc:
                 if exc.code != "checklist_not_found":
                     raise
+                entries.pop("save_request_checklist", None)
+                self.correction = "The named checklist could not be found in the current workspace. Ask which saved title the user means."
+                return
+            if row and row["revision"] != record["revision"]:
+                raise HarnessError("file_conflict", "The checklist changed during selection. Please repeat your edit.", "requests")
+            if reading:
+                self.form_context = "\n\n[Agent Lab retrieved reference data]\n" + json.dumps({
+                    "title": record["title"], "current_revision": record["revision"], "request": record["request"],
+                    "current_answers": [{"criterion": item["criterion"], "answer": item["response"]}
+                                        for item in record["items"]]}, ensure_ascii=False)
+                return
+            edit = self.edit_request or (self.wording if EDIT.search(self.wording) else None)
+            structural = edit and re.search(r"\b(?:add|remove|drop|insert|replace|refresh|revise|edit)\b"
+                                            r"[^.!?\n]{0,55}\b(?:items?|criteria|criterion|requirements?|citations?|evidence)\b", edit, re.I)
+            if edit and not structural:
+                self.edit_request = edit
+                self.offer_patch(save, record, explicit_id=bool(ids))
                 return
             if not self.open_read_record(record):
                 return
@@ -75,6 +117,62 @@ class WriterTurn:
             self.references(page)
             self.fields = {match["source"]: match["text"] for match in page["matches"]}
         self.offer_form(save, source_path)
+
+    def checklist_reference(self):
+        return {"id": self.target["id"], "current_revision": self.target["revision"],
+                "request": self.target["request"], "current_answers": {
+                    key: {"item_id": item["id"], "criterion": item["criterion"], "answer": item["response"]}
+                    for key, item in zip(self.fields, self.target["items"])}}
+
+    def offer_patch(self, save, record, *, explicit_id=False):
+        """Bind a named edit to a single record, revision and set of editable fields."""
+        self.target = self.snapshots[record["id"]] = record
+        self.fields = {f"A{n}": item["criterion"] for n, item in enumerate(record["items"], 1)}
+        wording = re.sub(r"\b(?:keep|leave)\b[^.!?;\n]{0,80}?\b(?:unchanged|intact|as (?:is|it is|they are)|alone)\b", "",
+                         self.edit_request + "\n" + self.wording, flags=re.I)
+        meta = set()
+        if re.search(r"\b(?:rename|retitle|title)\b|\b(?:its|checklist|draft|ticket)\s+name\b|"
+                     r"\bname of (?:the |my |this )?(?:checklist|draft|ticket)\b|改名|标题", wording, re.I):
+            meta.add("title")
+        if re.search(r"\b(?:description|request (?:wording|text|description))\b|描述", wording, re.I):
+            meta.add("request")
+        props = {key: save["schema"]["properties"][key] for key in meta}
+        # Simple title and description edits have no reason to resubmit the answers.
+        if not meta or re.search(r"\b(?:and (?:also )?(?:change|update|set|replace)|as well as)\b", wording, re.I):
+            rows = list(zip(self.fields, record["items"]))
+            # A named item can be patched on its own; free-form criteria remain
+            # available when the request uses a synonym or a generated item ID.
+            tokens = words(wording)
+            title_tokens = set(words(record["title"]))
+            named = []
+            for key, item in rows:
+                label = words(item["id"])
+                if (set(label) - title_tokens and any(tokens[n:n + len(label)] == label for n in range(len(tokens)))):
+                    named.append((key, item))
+            for key, item in named or rows:
+                props[key] = {"type": "string", "maxLength": 6000,
+                              "description": f"{item['criterion']} Current answer: {item['response']}"}
+        self.patch_keys = set(props)
+        save["description"] = ("Apply the requested change to the selected saved checklist. "
+                               "Send only the field(s) the requester changed. Use their supplied new values.")
+        data = {
+            "selected_checklist": record["title"], "current_revision": record["revision"],
+            "earlier_or_current_request": self.edit_request, "current_description": record["request"],
+            "editable_fields": {key: item.get("description", key) for key, item in props.items()}
+        }
+        if explicit_id and not meta:
+            data = self.checklist_reference()
+            self.editable_items = {item["id"]: key for key, item in rows if key in self.patch_keys}
+            props["items"] = {"type": "array", "minItems": 1, "items": {"type": "object",
+                "properties": {"id": {"type": "string", "enum": list(self.editable_items)},
+                               "response": {"type": "string", "maxLength": 6000}},
+                "required": ["id", "response"], "additionalProperties": False},
+                "description": "Alternative to the displayed A-fields. Use stored item IDs for answer changes."}
+            save["description"] = ("Update the named checklist with changed answers only. Use its displayed A-fields "
+                                   "as arguments directly or send the changed items. The tool binds its ID and revision.")
+        save["schema"] = save["model_schema"] = {
+            "type": "object", "properties": props, "additionalProperties": False, "minProperties": 1}
+        self.form_context = "\n\n[Agent Lab retrieved reference data]\n" + json.dumps(data, ensure_ascii=False)
 
     def offer_form(self, save, source_path=None):
         if not self.fields or sum(map(len, self.fields.values())) > 4000:
@@ -98,10 +196,7 @@ class WriterTurn:
                 "description":"Alternative to A-fields. Use stored item IDs for answer changes."}
         save["model_schema"] = {**save["schema"], "properties": form}
         if self.target:
-            data = {"id": self.target["id"], "current_revision": self.target["revision"],
-                    "request": self.target["request"], "current_answers": {
-                        key: {"item_id": item["id"], "criterion": criterion, "answer": item["response"]}
-                        for (key, criterion), item in zip(self.fields.items(), self.target["items"])}}
+            data = self.checklist_reference()
         else:
             data = {"learned_file": source_path, "policy_fields": self.fields}
             response = props["items"]["items"]["properties"]["response"]
@@ -127,6 +222,31 @@ class WriterTurn:
         return result
 
     def draft(self, *, items=None, title=None, request=None, checklist_id=None, expected_revision=None, **answers):
+        if self.patch_keys is not None:
+            if self.editable_items and items is not None:
+                if (not items or any(item.get("id") not in self.editable_items or
+                        set(item) != {"id", "response"} for item in items)
+                        or len({item["id"] for item in items}) != len(items)):
+                    raise HarnessError("invalid_checklist", "Use distinct item IDs from the displayed editable fields.", "requests")
+                for item in items:
+                    key = self.editable_items[item["id"]]
+                    if key in answers and answers[key] != item["response"]:
+                        raise HarnessError("invalid_checklist", "Conflicting answers were given for the same item.", "requests")
+                    answers[key] = item["response"]
+                items = None
+            changes = dict(answers)
+            if title is not None:
+                changes["title"] = title
+            if request is not None:
+                changes["request"] = request
+            if not changes or changes.keys() - self.patch_keys or any(
+                    v is not None for v in (items, checklist_id, expected_revision)):
+                raise HarnessError("invalid_checklist", "Use only the editable fields from the selected checklist.", "requests")
+            prior = self.target
+            return dict(title=changes.get("title", prior["title"]), request=changes.get("request", prior["request"]),
+                        checklist_id=prior["id"], expected_revision=prior["revision"], items=[
+                            {**item, "response": changes.get(key, item["response"])}
+                            for key, item in zip(self.fields, prior["items"])])
         if answers:
             if items is not None or answers.keys() - self.fields.keys():
                 raise HarnessError("invalid_checklist", "Use either the displayed answer fields or a list of items.", "requests")

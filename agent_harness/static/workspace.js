@@ -223,8 +223,7 @@ async function adoptWorkspace(next, ownDialog=false){
  ++workspaceCheck;++fileRequest;++directoryRequest;++searchRequest;++pickerRequest;
  // Keep unsaved work only in this tab and only for its original directory.
  const dirty=[...documents].filter(([,doc])=>doc.dirty);
- const prompt=$("prompt").value;
- if(dirty.length||prompt)workspaceDrafts.set(config.workspace,{dirty,activePath,prompt});
+ if(dirty.length)workspaceDrafts.set(config.workspace,{dirty,activePath});
  else workspaceDrafts.delete(config.workspace);
  for(const dialog of document.querySelectorAll("dialog[open]")){
   if(!ownDialog||dialog!==$("textDialog"))dialog.close();
@@ -236,9 +235,9 @@ async function adoptWorkspace(next, ownDialog=false){
  $("fileFilter").value="";searchResults=null;
  documents.clear();for(const [path,doc] of restored?.dirty||[])documents.set(path,doc);
  $("sessionFilter").value="";sessionListWorkspace="";sessionRecords=[];++sessionListRequest;
- $("sessions").replaceChildren();$("chatProjectFilter").replaceChildren();$("prompt").value=restored?.prompt||"";
+ $("sessions").replaceChildren();$("chatProjectFilter").replaceChildren();
  $("skills").replaceChildren();$("skillCount").textContent="…";
- const reset=loadSession(null,"general",true,true);
+ const reset=loadSession(null,sessionStorage.getItem(newChatRoleKey()) || "general",true,true);
  activate(documents.has(restored?.activePath)?restored.activePath:documents.keys().next().value||null);
  showConfig();
  await Promise.all([reset,refreshFiles(),syncOpenFiles()]);
@@ -254,7 +253,7 @@ async function checkWorkspace(){
 }
 function chooseFolder(){
  if(busy)return;
- openTextDialog("Change working directory","Select a folder on the computer running Agentlab or enter its full path. Confirm to use it for files and new chats.",config.workspace,async value=>{
+ openTextDialog("Change working directory","Select a folder on the computer running Agent Lab or enter its full path. Confirm to use it for files and new chats.",config.workspace,async value=>{
   const selected=await api("/workspace/open",{path:value});
   if(selected.workspace_revision!==config.workspace_revision){
    // Wake other tabs even when their file panes are closed.
