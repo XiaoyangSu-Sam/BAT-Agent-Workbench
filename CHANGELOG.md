@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.11.2 — Request Writer
+## 0.11.2 — Request Writer and reusable specialists
 
-- Request Writer instructions cover saving partially answered drafts, citing learned requirements, revising a saved checklist and handing the draft back when storage fails.
+- Request Writer can use learned requirements to draft a checklist, retain the requester's wording and flag missing answers. Its save receipt gives the stored ID, revision and an HTML download link that also works after reopening chat. A failed store operation returns the submitted draft and error.
+- Describe a specialist's job and expected output in a General or Agent Builder chat with `/create agent`. The creation tool saves a reusable workspace profile under the normal write approval policy. Updates to existing profiles use the reviewed source and its hash. [Create a specialist](docs/agent-profiles.md#create-a-specialist)
 - The cumulative migration adds M9 for installations on v0.11.1. [Migration and verification guide](docs/updates/v0.11.2.md)
 
 ## 0.11.1 — Agentlab workbench
