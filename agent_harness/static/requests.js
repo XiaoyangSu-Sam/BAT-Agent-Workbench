@@ -43,7 +43,7 @@ const requestWorkbench = (() => {
       const state = entry.audit_status || "unaudited";
       const item = row(entry.title + " · " + state.replaceAll("_", " "));
       item.append(button("Audit", () => startChat("request-auditor", "/audit-request " + entry.id)),
-        button("Download", () => download(entry.id)));
+        button("Download", () => download(entry.download_url, panelWorkspace)));
       list.append(item);
     }
     if (!saved.checklists.length) list.append(row("No saved requests in this workspace."));
@@ -74,13 +74,15 @@ const requestWorkbench = (() => {
     const doc = await api(scopedPath("/knowledge/documents"), {path});
     await refresh(); status(["Learned " + path, ...(doc.warnings || [])].join(" "));
   }
-  async function download(id) {
-    const response = await fetch(scopedPath("/api/request-checklists/" + encodeURIComponent(id) + "/download"),
+  async function download(route, workspace) {
+    const match = /^\/api\/request-checklists\/([a-f0-9]{32})\/download$/.exec(route);
+    if (!match) throw new Error("Invalid checklist download.");
+    const response = await fetch(route + "?" + new URLSearchParams({workspace}),
       {headers: {"X-Harness-Token": token}});
     if (!response.ok) throw new Error((await response.json()).error?.message || "Download failed.");
     const url = URL.createObjectURL(await response.blob());
     const link = el("a");
-    link.href = url; link.download = "request-" + id + ".html";
+    link.href = url; link.download = "request-" + match[1] + ".html";
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
@@ -122,5 +124,17 @@ const requestWorkbench = (() => {
       try { await learn($("requestSourcePath").value.trim()); } catch (err) { status(err.message); } finally { submit.disabled = false; }
     };
   });
-  return {open, openSource: path => open(path).catch(err => status(err.message))};
+  function bindDownloads(body, routes, workspace) {
+    const labels = Array.from(body.querySelectorAll("a")).filter(a => a.textContent === "Download checklist");
+    routes.forEach((route, index) => {
+      if (!labels[index] || !/^\/api\/request-checklists\/[a-f0-9]{32}\/download$/.test(route)) return;
+      const link = labels[index];
+      link.href = route;
+      link.onclick = event => {
+        event.preventDefault();
+        download(route, workspace).catch(err => error(err.message));
+      };
+    });
+  }
+  return {open, bindDownloads, openSource: path => open(path).catch(err => status(err.message))};
 })();

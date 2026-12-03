@@ -5,7 +5,7 @@ A request checklist records what the requester wants, which requirements apply, 
 ## Learn the documents
 
 1. Open the filesystem workspace that contains your references. Place the documents in that workspace using your usual file manager.
-2. Open **Agents** in the sidebar, choose **Request Writer** and select **Request checklists**. The same action is available on profiles with checklist-writing or auditing tools. Enter or choose a relative file path. **Preview** shows the text and source locations that Agentlab can read. Use the next-page control for longer documents.
+2. Open **Agents** in the sidebar, choose **Request Writer** and select **Request checklists**. The same action is available on profiles with checklist-writing or auditing tools. Enter or choose a relative file path. **Preview** shows the text and source locations that Agent Lab can read. Use the next-page control for longer documents.
 3. Choose **Learn document** for each reference you want later chats in this workspace to consult. Other chats can search the saved passages without access to the conversation that learned them.
 
 | File | Where a citation points | What to check in the preview |
@@ -19,6 +19,10 @@ A request checklist records what the requester wants, which requirements apply, 
 Convert older binary Word and Excel files (`.doc`, `.xls`) to their modern formats first. For a single read, ask a chat with file access to read the workspace path. Learning a file is a separate, explicit action. Word and Excel parsing uses Python's standard library. PDF reading supports an approved installation of the pinned pypdf dependency and includes a licensed offline copy in the application. The source limit is 16 MiB per file. Split documents that exceed the documented reader limits or return a limit error.
 
 ## Draft, audit and download
+
+You can describe the request in one sentence, including any limits on access. If the approver is still unknown, ask for a draft now. The writer can save the supplied facts, keep the unanswered requirement with its policy citation and show what you still need to provide. For a new checklist the download includes the requester's wording.
+
+A successful save returns the checklist ID, revision and **Download checklist** in chat. The link opens the current HTML export for that ID. If you need a copy of a particular revision, download it before editing the checklist.
 
 1. Choose **Draft a request**. In the Request Writer chat, finish the prepared prompt. For example, `/draft-request Request read-only access to the demo reporting dashboard. The owner is the Reporting Team. Use access-policy.csv and flag any missing information.`
 2. When the writer returns a saved checklist ID, open **Request checklists** again. Choose **Audit** beside that checklist, then send the prepared message. The Request Auditor opens a separate conversation, reads the draft revision and checks the applicable learned sources for missing requirements.

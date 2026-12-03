@@ -2,7 +2,7 @@
 from pathlib import Path
 from secrets import token_urlsafe
 
-from .agent_formats import MAX_SOURCE
+from .agent_formats import CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, markdown
 from .agent_profiles import AGENT_DIRS, SKILL_DIRS, direct_agent_format
 from .errors import HarnessError
 
@@ -51,20 +51,34 @@ def register_builder_tools(add, profiles):
         ticket = token_urlsafe(24)
         draft.clear()
         draft[ticket] = args
-        return {**result, "ticket": ticket}
+        return {"saved": False, "ticket": ticket,
+                "next_step": "For a requested creation or update, call save_agent with this ticket.",
+                **result}
+
+    def create(instructions, **fields):
+        return {"saved": True, **profiles.save(content=markdown(fields, instructions))}
 
     def save(ticket):
         if ticket not in draft:
             raise HarnessError("agent_preview_expired", "Preview the exact agent source in this run before saving.", "agents")
-        return profiles.save(**draft.pop(ticket))
+        return {"saved": True, **profiles.save(**draft.pop(ticket))}
 
     def catalog():
         data = profiles.catalog()
         return {"agents": [{k: role[k] for k in ("id", "name", "description", "source_format", "source_path", "sha256")}
                            for role in data["agents"]], "warnings": data["warnings"]}
 
+    add("create_agent", "Create, validate and save a NEW reusable agent from these fields. "
+        "Use this for /create agent. For a chat-only role pass an empty tools array.",
+        {"name": {**identifier, "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Short lowercase id, e.g. note-editor."},
+         "description": {"type": "string", "minLength": 1, "maxLength": 2000},
+         "instructions": {"type": "string", "minLength": 1, "maxLength": MAX_BODY},
+         "tools": {"type": "array", "items": {"type": "string", "enum": list(CLAUDE_TOOLS)}, "uniqueItems": True},
+         "skills": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
+         "model": {"type": "string", "minLength": 1, "maxLength": 200}},
+        ["name", "description", "instructions", "tools"], create, "write")
     add("list_agents", "List built-in roles and workspace agent definitions.", {}, [], catalog)
-    add("preview_agent", "Validate a draft role. New roles are saved as Claude Code Markdown. Edit existing native files in their original format. "
+    add("preview_agent", "Validate a draft role and return a ticket. The preview leaves workspace files untouched. Edit existing native files in their original format. "
         "Use the existing source SHA256 for an intended update. Each preview replaces this run's previous ticket.",
         inputs, ["content"], preview)
     add("save_agent", "Save the most recent agent preview locally, at the workspace source path shown by the preview.",

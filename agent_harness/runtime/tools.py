@@ -10,6 +10,7 @@ from ..errors import HarnessError
 from ..hub_tools import HubTools
 from ..mcp_connections import register_mcp_tools
 from ..request_tools import register_request_tools
+from ..request_writer import WriterTurn
 from ..skill_import_routes import run_worker
 
 S = {"type": "string"}
@@ -19,8 +20,11 @@ def string(maximum=10000, minimum=0):
 
 class ToolRegistry:
     def __init__(self, settings, skills, *, hubs=None, session_id=None, imports=None,
-                 profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None, mcp=None):
+                 profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None, mcp=None,
+                 user_wording=None):
         self.entries = {}
+        self.writer = (WriterTurn(user_wording) if user_wording is not None and profile and
+                       profile["id"] == "request-writer" and request_knowledge is not None else None)
         self.changes = None
         self.profile, self.team_tools, self.operation_lock = profile, team_tools, operation_lock
         profiles = profiles or AgentProfiles(settings, skills)
@@ -46,7 +50,8 @@ class ToolRegistry:
             {"path": path, "start": {"type": "integer", "minimum": 1},
              "limit": {"type": "integer", "minimum": 1, "maximum": 60}}, ["path"], read_workspace_document)
         if request_knowledge is not None and profile is not None:
-            register_request_tools(add, request_knowledge, role_id=profile["id"], session_id=session_id, file_tools=self.files)
+            register_request_tools(add, request_knowledge, role_id=profile["id"], session_id=session_id,
+                                   file_tools=self.files, writer=self.writer)
         if mcp is not None and profile is not None:
             register_mcp_tools(add, mcp, profile)
         add("search_files", "Search literal text in workspace files.",
@@ -117,7 +122,7 @@ class ToolRegistry:
 
     def schemas(self):
         return [{"type":"function","function":{"name":name,"description":e["description"],
-                  "parameters":e["schema"]}} for name,e in self.entries.items()]
+                  "parameters":e.get("model_schema", e["schema"])}} for name,e in self.entries.items()]
 
     def validate(self, name, args):
         if name not in self.entries:

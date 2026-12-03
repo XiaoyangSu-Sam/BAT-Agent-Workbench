@@ -25,7 +25,7 @@ CODE = READ | {"write_file", "edit_file", "run_command", "run_python_script", "r
                "run_jupyter_cell", "run_jupyter_script", "run_jupyter_notebook_cell", "web_search"}
 BOARD = {"team_board", "read_team_chat", "send_team_message", "inspect_changes"}
 LEAD = {"delegate_task", "submit_plan", "prepare_release"}
-BUILDER = {"list_agents", "preview_agent", "save_agent", "export_agent"}
+BUILDER = {"create_agent", "list_agents", "preview_agent", "save_agent", "export_agent"}
 
 
 def direct_agent_format(relative):

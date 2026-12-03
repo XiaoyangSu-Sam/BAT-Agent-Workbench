@@ -2,7 +2,7 @@
 
 ## Endpoint and model
 
-Agentlab supports an OpenAI-compatible **Chat Completions** service. Endpoint may be a complete /v1/chat/completions URL, a /v1 base URL, or a host URL. A host URL receives /v1/chat/completions. Custom proxy prefixes are preserved.
+Agent Lab supports an OpenAI-compatible **Chat Completions** service. Endpoint may be a complete /v1/chat/completions URL, a /v1 base URL, or a host URL. A host URL receives /v1/chat/completions. Custom proxy prefixes are preserved.
 
 The model name must match the deployment’s accepted identifier. Find models requests the sibling /models route (for example /v1/models) and presents up to 300 entries in a dropdown. Not every service provides this route. Failure to list models does not prove that chat is unavailable; type the known model name and test it.
 

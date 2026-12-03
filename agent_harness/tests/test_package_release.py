@@ -69,10 +69,11 @@ def test_refresh_uses_staged_bytes_and_only_named_additions(source):
         release.package(source)
 
 
-def test_migration_stages_include_the_public_v0110_baseline():
+def test_migration_stages_include_the_public_v0111_baseline():
     stages = {name: (start, end) for name, start, end in migration.BASES}
     assert stages["M7"] == ("v0.10.1", "v0.11.0")
-    assert stages["M8"][0] == "v0.11.0"
+    assert stages["M8"] == ("v0.11.0", "v0.11.1")
+    assert stages["M9"] == ("v0.11.1", None)
     for previous, following in zip(migration.BASES, migration.BASES[1:]):
         assert previous[2] == following[1]
     assert migration.BASES[-1][2] is None

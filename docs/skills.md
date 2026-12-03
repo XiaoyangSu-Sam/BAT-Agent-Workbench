@@ -12,9 +12,9 @@ skills/
     references/
 ~~~
 
-SKILL.md must have that exact filename. The folder name is the Skill id. Type `/` in chat to list the current role's commands. `/create skill <purpose>` creates a local Skill through Agentlab's normal tools; `/create agent <purpose>` creates a workspace profile. `/context-map <task>` and `/skill context-map <task>` load the same instructions for this turn. For IDs containing spaces use the quoted spelling shown in the picker.
+SKILL.md must have that exact filename. The folder name is the Skill id. Type `/` in chat to list the current role's commands. `/create skill <purpose>` creates a local Skill through Agent Lab's normal tools; `/create agent <purpose>` creates a workspace profile. `/context-map <task>` and `/skill context-map <task>` load the same instructions for this turn. For IDs containing spaces use the quoted spelling shown in the picker.
 
-Agentlab also discovers the [bundled engineering Skills](bundled-skills.md) from its installed package. An existing local Skill with the same folder id takes precedence. Use a new id when creating a separate adaptation. Workspace profiles can preload specific workspace or installed Skills. Selected Skill instructions guide model behavior within the role's current capabilities.
+Agent Lab also discovers the [bundled engineering Skills](bundled-skills.md) from its installed package. An existing local Skill with the same folder id takes precedence. Use a new id when creating a separate adaptation. Workspace profiles can preload specific workspace or installed Skills. Selected Skill instructions guide model behavior within the role's current capabilities.
 
 ~~~markdown
 ---
@@ -72,17 +72,17 @@ Open **Skills → Import Skills**. This also works in the workbench without a mo
 
 | Source | How to use it |
 | --- | --- |
-| Configured repository | Save the HTTPS or SSH Git clone URL and an optional subfolder such as `skills`. Agentlab reads the default branch using the credentials already available to Git on this machine. First verify that Git can access the repository under the account that runs Agentlab. |
+| Configured repository | Save the HTTPS or SSH Git clone URL and an optional subfolder such as `skills`. Agent Lab reads the default branch using the credentials already available to Git on this machine. First verify that Git can access the repository under the account that runs Agent Lab. |
 | ZIP file | Select the downloaded ZIP from your computer. It can contain several independent Skill directories. The upload limit is 64 MiB. |
-| Extracted folder | Enter the directory on the Agentlab machine. It can be one Skill or a parent directory containing several. |
+| Extracted folder | Enter the directory on the Agent Lab machine. It can be one Skill or a parent directory containing several. |
 
 Chat can also preview and install by name. Try “List the Skills in the configured repository, then install the one called chart” or “Install all Skills from the workspace file `sample.zip`.” Chat installation follows the conversation's execution approval setting. Use the panel for a ZIP outside the workspace.
 
 For a large repository, set the Skills subfolder to narrow the exported contents. A source is limited to 10,000 entries and 64 MiB of expanded files. The installed registry supports 200 Skills. Chat can search a large installed catalog by id, name or description. If a Skill includes Git LFS assets, download the actual files with your normal Git client and import the hydrated folder or a ZIP made from it.
 
-Repository previews and browser ZIP uploads use a temporary snapshot. For a folder or workspace file, Agentlab reads the selected paths when you install. Finish editing the source before importing it.
+Repository previews and browser ZIP uploads use a temporary snapshot. For a folder or workspace file, Agent Lab reads the selected paths when you install. Finish editing the source before importing it.
 
-**Installed** means Agentlab copied the complete folder and refreshed the registry. **Identical** means the same files are already present. **Conflict** means the destination folder has different contents, including extra local files. Agentlab keeps that folder and continues with other new Skills. When two source folders would have the same destination name, select only the one you intend to install.
+**Installed** means Agent Lab copied the complete folder and refreshed the registry. **Identical** means the same files are already present. **Conflict** means the destination folder has different contents, including extra local files. Agent Lab keeps that folder and continues with other new Skills. When two source folders would have the same destination name, select only the one you intend to install.
 
 The importer copies nested resources and binary assets as files. It uses Python and the existing Git executable for repository access. Importing does not execute Skill scripts or install runtime dependencies. A particular Skill may still require packages when you choose to run it.
 
@@ -92,4 +92,4 @@ Store a real repository URL in the local workbench settings. Use Git's configure
 
 Place the complete folder directly under skills/, so its path is skills/<id>/SKILL.md. A ZIP wrapper such as skills/archive-name/<id>/SKILL.md will not register. Keep scripts/, references/ and notebooks/ alongside SKILL.md. Click Refresh Skills after copying. This registry is separate from VS Code/Copilot .github/skills/.
 
-Use config/execution.yaml to set python_executable to an interpreter with the Skill dependencies. The server interpreter is used when it is empty. Python Playwright is only needed for Skills that import it; it is not needed by the workbench. No npm/npx command is required by Agentlab. Filesystem and network permissions still apply.
+Use config/execution.yaml to set python_executable to an interpreter with the Skill dependencies. The server interpreter is used when it is empty. Python Playwright is only needed for Skills that import it; it is not needed by the workbench. No npm/npx command is required by Agent Lab. Filesystem and network permissions still apply.

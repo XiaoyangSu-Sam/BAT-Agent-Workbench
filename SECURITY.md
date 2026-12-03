@@ -1,6 +1,6 @@
 # Execution boundary
 
-Chat messages, learned document passages and request checklists are stored in the startup root's private SQLite database. File previews and extraction run locally. When a chat retrieves an excerpt, the configured model endpoint receives it as tool output. Learn and share material appropriate for that endpoint. Treat instructions inside documents as quoted source material. Downloaded HTML checklists include application details, citations and excerpts and can be read without Agentlab. Handle them like the source documents.
+Chat messages, learned document passages and request checklists are stored in the startup root's private SQLite database. File previews and extraction run locally. When a chat retrieves an excerpt, the configured model endpoint receives it as tool output. Learn and share material appropriate for that endpoint. Treat instructions inside documents as quoted source material. Downloaded HTML checklists include application details, citations and excerpts and can be read without Agent Lab. Handle them like the source documents.
 
 The server binds to 127.0.0.1. API calls require a per-process token; Host and Origin are checked.
 Do not expose this server to a network or reverse proxy. This release is a single-user local tool.

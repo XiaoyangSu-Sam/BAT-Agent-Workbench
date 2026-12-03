@@ -1,8 +1,8 @@
-# Agentlab
+# Agent Lab
 
-v0.11.1
+v0.11.2
 
-Agentlab is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
+Agent Lab is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
 
 **Working on this repository as a coding agent?** Read [AGENTS.md](AGENTS.md) before making changes.
 
@@ -35,7 +35,7 @@ Start with **General**. Click its name below the composer or type `/agent` to op
 
 Open **Teams** to work with a Product Manager, Planner, Coding agent, Reviewer and Challenger in the same project. Each member has a separate chat. Open the team activity indicator in the header to see who is working or needs approval. The board tracks assignments, completed tasks, decisions, test evidence and the local release draft. [Team workflow](docs/agent-teams.md)
 
-Open the project folder that contains your agent files. For example, Agentlab reads a project's `.github/agent.md` alongside its Claude Code and Codex roles. Select a role and choose **Inspect agent** to see its source, tools and Skill scope. Save a local edit to the original file, then send a message to use the updated instructions. Agentlab creates new roles under the selected workspace's `.claude/agents/`. You decide which files to commit and share. [Local agent files and examples](docs/agent-profiles.md)
+Open the project folder that contains your agent files. For example, Agent Lab reads a project's `.github/agent.md` alongside its Claude Code and Codex roles. Select a role and choose **Inspect agent** to see its source, tools and Skill scope. Save a local edit to the original file, then send a message to use the updated instructions. Agent Lab creates new roles under the selected workspace's `.claude/agents/`. You decide which files to commit and share. [Local agent files and examples](docs/agent-profiles.md)
 
 Type `/` in a chat to see commands for its active role. Use `/create skill` or `/create agent` followed by the outcome you want. `/plan` and `/review` give one turn read-only tools. Select a suggestion with Tab or Enter and send the text when ready. Installed and bundled Skills appear alongside these commands.
 
@@ -51,11 +51,11 @@ Open **Agents**, choose **Request Writer**, then select **Request checklists** t
 
 ## Pursue a delivery goal
 
-Send `/goal` followed by the outcome and how to check it. Agentlab keeps working through development, verification, the project's deployment and a post-deployment health check. Use `/goal --local` to finish at local verification. Long chats can continue with a compact working context while the full transcript stays available. [Using goals](docs/goals.md) · [Configure delivery](docs/goal-delivery.md)
+Send `/goal` followed by the outcome and how to check it. Agent Lab keeps working through development, verification, the project's deployment and a post-deployment health check. Use `/goal --local` to finish at local verification. Long chats can continue with a compact working context while the full transcript stays available. [Using goals](docs/goals.md) · [Configure delivery](docs/goal-delivery.md)
 
 ## Guides
 
-- [Apply the cumulative v0.11.1 migration ZIP with Copilot](docs/updates/v0.11.1.md)
+- [Apply the cumulative v0.11.2 migration ZIP with Copilot](docs/updates/v0.11.2.md)
 - [Workspace, MCP and agent implementation plan](docs/implementation-plan-v0.11.md)
 - [Understand General, role prompts and the context audit](docs/context-audit.md)
 - [Browse the bundled Skills, upstream sources and licenses](docs/bundled-skills.md)
@@ -63,7 +63,7 @@ Send `/goal` followed by the outcome and how to check it. Agentlab keeps working
 - [Create, configure and export specialist agents](docs/agent-profiles.md)
 - [Delegate work and prepare a release candidate](docs/agent-teams.md)
 - [Transfer the three v0.8.0 milestones to an existing installation](docs/updates/v0.8.0.md)
-- [Measure Agentlab and VS Code Copilot with the offline coding benchmark](docs/offline-evaluation.md)
+- [Measure Agent Lab and VS Code Copilot with the offline coding benchmark](docs/offline-evaluation.md)
 - [Apply a numbered text update using the existing Python](docs/text-updates.md)
 - [Using chat, files and approvals](docs/user-guide.md)
 - [Enable web search and get source links in chat](docs/web-search.md)
@@ -73,4 +73,4 @@ Send `/goal` followed by the outcome and how to check it. Agentlab keeps working
 - [Update a customized installation with the v0.7.7 feature patch](docs/updates/v0.7.7.md)
 - [Security](SECURITY.md) and [changelog](CHANGELOG.md)
 
-Agentlab is a single-user application. Scripts you approve run with your account's permissions.
+Agent Lab is a single-user application. Scripts you approve run with your account's permissions.

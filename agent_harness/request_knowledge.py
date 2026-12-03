@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import stat
 import time
 import uuid
@@ -248,6 +249,15 @@ class RequestKnowledge:
             row = db.execute("SELECT * FROM knowledge_documents WHERE workspace=? AND path=?",
                              (sources.workspace, path)).fetchone()
         return self._document(sources, row)
+
+    def mentioned_sources(self, wording, *, file_tools):
+        """Resolve explicitly mentioned learned paths within this agent's file access."""
+        sources = _Sources(self.settings, file_tools)
+        normalized = wording.replace("\\", "/")
+        with closing(self.store.connect()) as db:
+            paths = db.execute("SELECT path FROM knowledge_documents WHERE workspace=? ORDER BY path", (sources.workspace,))
+            return [row["path"] for row in paths if sources.visible(row["path"]) and re.search(
+                r"(?<![\w/.-])" + re.escape(row["path"]) + r"(?![\w/-]|\.\w)", normalized, re.IGNORECASE)]
 
     def list_knowledge(self, *, file_tools=None):
         sources = _Sources(self.settings, file_tools)

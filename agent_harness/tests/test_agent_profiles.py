@@ -166,10 +166,12 @@ def test_builder_previews_saves_and_reviewer_reads_exact_change(settings, skills
     profiles = registry(settings, skills)
     builder = ToolRegistry(settings, skills, profile=profiles.get("agent-builder"), profiles=profiles)
     first = asyncio.run(builder.call("preview_agent", {"content": markdown()}))
+    assert first["saved"] is False
     assert not (settings.workspace / ".claude").exists()
     with pytest.raises(HarnessError):
         asyncio.run(builder.call("save_agent", {"ticket": "unknown"}))
     saved = asyncio.run(builder.call("save_agent", {"ticket": first["ticket"]}))
+    assert saved["saved"] is True
     assert profiles.get("trace-reader")["sha256"] == saved["agent"]["sha256"]
     coding = ToolRegistry(settings, skills, profile=profiles.get("coding"), profiles=profiles)
     written = asyncio.run(coding.call("write_file", {"path": "notes.txt", "content": "actual change\n"}))
@@ -179,6 +181,21 @@ def test_builder_previews_saves_and_reviewer_reads_exact_change(settings, skills
     (settings.workspace / "notes.txt").write_text("newer")
     with pytest.raises(HarnessError):
         asyncio.run(reviewer.call("read_diff", {"path": "notes.txt", "change_id": written["change_id"]}))
+
+
+def test_builder_can_create_from_fields_and_cannot_replace_an_existing_role(settings, skills):
+    profiles = registry(settings, skills)
+    builder = ToolRegistry(settings, skills, profile=profiles.get("general"), profiles=profiles)
+    definition = {"name": "recap", "description": "Summarize a supplied passage.",
+                  "instructions": "Keep the author's main point and the stated date.", "tools": []}
+    saved = asyncio.run(builder.call("create_agent", definition))
+    role = profiles.get("recap")
+    assert saved["saved"] and saved["agent"]["sha256"] == role["sha256"]
+    assert role["instructions"] == definition["instructions"] and role["tools"] == []
+    assert (settings.workspace / ".claude/agents/recap.md").is_file()
+    with pytest.raises(HarnessError, match="current SHA256"):
+        asyncio.run(builder.call("create_agent", {**definition, "tools": ["Write"]}))
+    assert profiles.get("recap")["sha256"] == role["sha256"]
 
 
 @pytest.mark.parametrize("mode", ["native", "json"])

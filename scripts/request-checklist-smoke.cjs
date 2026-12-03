@@ -9,6 +9,7 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
   page.on("pageerror", err => errors.push(err.message));
   try {
     page.setDefaultTimeout(12000);
+    page.setDefaultNavigationTimeout(60000);
     await page.goto(origin);
     async function open() {
       await page.locator("#agentsButton").click();
@@ -31,9 +32,34 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
     assert.equal(await picker.getAttribute("value"), "request-writer");
     await input.fill("/draft-request I need read-only access to the demo dashboard. The owner is the Reporting Team.");
     await input.press("Control+Enter");
-    await result("Request checklist saved.").waitFor({timeout: 45000});
+    const receipt = page.locator(".message.assistant .message-body").filter({hasText: /Saved checklist [a-f0-9]{32}, revision 1\./});
+    await receipt.waitFor({timeout: 45000});
+    const id = (await receipt.innerText()).match(/Saved checklist ([a-f0-9]{32}), revision 1\./)[1];
+    const route = "/api/request-checklists/" + id + "/download";
+    async function checkReceiptDownload() {
+      const link = receipt.getByRole("link", {name: "Download checklist", exact: true});
+      assert.equal(await link.getAttribute("href"), route);
+      const [response, artifact] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname === route),
+        page.waitForEvent("download"),
+        link.click()
+      ]);
+      assert.equal(response.status(), 200);
+      assert.ok(await response.request().headerValue("x-harness-token"));
+      assert.match(await response.headerValue("content-type"), /text\/html/);
+      assert.equal(artifact.suggestedFilename(), "request-" + id + ".html");
+      const html = await fs.readFile(await artifact.path(), "utf8");
+      assert.match(html, /Draft revision 1/);
+      assert.match(html, /Grant read-only access to the fictional demo dashboard/);
+      assert.match(html, /access-policy\.csv.*row 2/s);
+    }
+    await checkReceiptDownload();
     const writer = await page.locator(".session-item.active").getAttribute("data-session-id");
     assert.ok(writer);
+    await page.reload();
+    await receipt.waitFor();
+    assert.equal(await page.locator(".session-item.active").getAttribute("data-session-id"), writer);
+    await checkReceiptDownload();
     await open();
     const record = page.locator("#requestList li").filter({hasText: "Example request for dashboard access"});
     await record.getByRole("button", {name: "Audit"}).click();
@@ -60,7 +86,7 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
     assert.match(await page.locator("main").innerText(), /Approval.*Attach written approval/s);
     assert.deepEqual(errors, []);
     if (exampleOutput) await fs.copyFile(downloaded, exampleOutput, fs.constants.COPYFILE_EXCL);
-    console.log("PASS: learned a CSV, saved a draft, independently found an omitted requirement and opened the cited HTML offline.");
+    console.log("PASS: downloaded the saved draft from its chat receipt before and after reload, independently audited it and opened the cited HTML offline.");
   } finally {
     await page.close();
   }

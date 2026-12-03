@@ -1,6 +1,6 @@
 # Offline coding comparison
 
-Run the established General workflow and VS Code Copilot on the same tasks before changing Agentlab. Add standalone Coding and Team results when those builds are available. The scoring pack runs on Windows with Python 3.11 or newer, without Git, network access or additional packages. Agentlab uses its configured model connection during generation. Copilot uses its actual signed-in IDE session. Grading only needs the frozen records and a trusted copy of the pack.
+Run the established General workflow and VS Code Copilot on the same tasks before changing Agent Lab. Add standalone Coding and Team results when those builds are available. The scoring pack runs on Windows with Python 3.11 or newer, without Git, network access or additional packages. Agent Lab uses its configured model connection during generation. Copilot uses its actual signed-in IDE session. Grading only needs the frozen records and a trusted copy of the pack.
 
 ## Trial design
 
@@ -10,7 +10,7 @@ Use one new workspace and one fresh conversation for every combination of case, 
 
 | Source identifier | What to run |
 | --- | --- |
-| `bat-general` | For M0, use the unmodified v0.7.7 Agentlab instance and its normal new conversation. Run these evaluation scripts from a separate folder. Later General builds may delegate. Record the build and observed child-run count. |
+| `bat-general` | For M0, use the unmodified v0.7.7 Agent Lab instance and its normal new conversation. Run these evaluation scripts from a separate folder. Later General builds may delegate. Record the build and observed child-run count. |
 | `bat-coding` | Create a new standalone Coding role conversation on a build supporting role selection. |
 | `bat-team` | Create a fresh project team with its coordinator, Product Manager, Planner, Coding, Reviewer and Challenger. Send the one prompt to its General coordinator. Record all delegated runs and each participating model if they differ. |
 | `copilot-ide` | Open only the candidate folder in a new VS Code window, select the local GitHub Copilot coding agent in Chat, and start a new conversation. Record the VS Code and Copilot versions, visible model and agent mode. A separate API client cannot supply this IDE measurement. [VS Code agent documentation](https://code.visualstudio.com/docs/agents/run/agent-harnesses) |
@@ -22,7 +22,7 @@ Run from a checkout containing the pack, or copy the whole `scripts/evaluation` 
 ```powershell
 $Python = Read-Host 'Full path to the approved python.exe'
 $Eval = (Resolve-Path '.\scripts\evaluation\offline_eval.py').Path
-$Study = Read-Host 'Full path for evaluation data outside the Agentlab checkout'
+$Study = Read-Host 'Full path for evaluation data outside the Agent Lab checkout'
 $Case = 'book-store'
 $Source = 'bat-general'
 $Trial = 1
@@ -37,23 +37,23 @@ $Prompt = [IO.File]::ReadAllText((Join-Path $Attempt 'prompt.txt')).TrimEnd()
 
 `prepare` requires two new directories. The candidate receives `TASK.md`, the starter sources and a small `ATTEMPT.json` binding. The private tests and upstream reference implementations are absent from that folder. The same English prompt is written for every source. Copy `$Prompt` exactly, give no hints, and withhold private check results until every paired attempt is frozen. Approval clicks may authorize ordinary workspace operations. Keep approval policy consistent and include waiting time.
 
-Open the candidate workspace in the producing tool and prepare the conversation before starting the timer. In Agentlab use **Open folder** with the absolute candidate path. In VS Code use **File → Open Folder** and open the Copilot Chat panel. Choose the model or deployment before timing.
+Open the candidate workspace in the producing tool and prepare the conversation before starting the timer. In Agent Lab use **Open folder** with the absolute candidate path. In VS Code use **File → Open Folder** and open the Copilot Chat panel. Choose the model or deployment before timing.
 
 ```powershell
 & $Python $Eval start $Attempt
 ```
 
-Send the prompt immediately. Stop at the first final response or the time limit, whichever comes first. Save all edits and stop outstanding work before capture. In Agentlab Team the limit covers the coordinator, all children, retries, review, typing and approval waits. Use the same total elapsed allowance as a single agent. Set Agentlab's execution step limit and any per-request token settings in the actual Agentlab configuration and hold them fixed across Agentlab trials where available. The evaluator's time and optional total-token budget are declarations for the whole attempt. Enforce the deadline in the client or with a stopwatch. Agentlab's per-response maximum tokens is a separate setting.
+Send the prompt immediately. Stop at the first final response or the time limit, whichever comes first. Save all edits and stop outstanding work before capture. In Agent Lab Team the limit covers the coordinator, all children, retries, review, typing and approval waits. Use the same total elapsed allowance as a single agent. Set Agent Lab's execution step limit and any per-request token settings in the actual Agent Lab configuration and hold them fixed across Agent Lab trials where available. The evaluator's time and optional total-token budget are declarations for the whole attempt. Enforce the deadline in the client or with a stopwatch. Agent Lab's per-response maximum tokens is a separate setting.
 
-## Drive Agentlab through its local API
+## Drive Agent Lab through its local API
 
-The Agentlab UI is sufficient. To exercise the same real conversations through the API, run this PowerShell in an operator shell with the variables above. The example uses the local Agentlab page's process token only in memory. Keep the existing provider credentials in Agentlab.
+The Agent Lab UI is sufficient. To exercise the same real conversations through the API, run this PowerShell in an operator shell with the variables above. The example uses the local Agent Lab page's process token only in memory. Keep the existing provider credentials in Agent Lab.
 
 ```powershell
 $BatUrl = 'http://127.0.0.1:8765'
 $Html = (Invoke-WebRequest -UseBasicParsing -Uri "$BatUrl/").Content
 $Token = [regex]::Match($Html, '<meta name="harness-token" content="([^"]+)"').Groups[1].Value
-if (-not $Token) { throw 'Unable to read the local Agentlab page token.' }
+if (-not $Token) { throw 'Unable to read the local Agent Lab page token.' }
 $Headers = @{ 'X-Harness-Token' = $Token; Origin = $BatUrl }
 function Invoke-BatPost($Route, $Body) {
     $Json = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Compress -Depth 5))
@@ -79,7 +79,7 @@ $State = Invoke-RestMethod -Uri "$BatUrl/api/runs/$RunId" -Headers $Headers
 $State.status
 ```
 
-Poll `GET /api/runs/{id}?after={last_event_seq}` until the final status, advancing through all pages. Review requested approvals in Agentlab. At the deadline call `POST /api/runs/{id}/cancel` and wait for the active writers to stop. For Team, inspect `GET /api/teams/{id}`, follow every delegated run, and capture the actual shared workspace. For usage, sum provider-reported `token_usage` events from each distinct run once, and count `tool_started` events. Context-size estimates cannot substitute for billed or reported token counts. Keep run IDs as private references. [Agentlab API conventions](configuration-api.md)
+Poll `GET /api/runs/{id}?after={last_event_seq}` until the final status, advancing through all pages. Review requested approvals in Agent Lab. At the deadline call `POST /api/runs/{id}/cancel` and wait for the active writers to stop. For Team, inspect `GET /api/teams/{id}`, follow every delegated run, and capture the actual shared workspace. For usage, sum provider-reported `token_usage` events from each distinct run once, and count `tool_started` events. Context-size estimates cannot substitute for billed or reported token counts. Keep run IDs as private references. [Agent Lab API conventions](configuration-api.md)
 
 ## Freeze the submission at its source
 
@@ -110,7 +110,7 @@ A `grade` exit code of 0 means every submitted solution passed its functional ch
 
 ## Optional Pydantic Evals view
 
-With `pydantic-evals` already installed in a separate approved Python environment, run the adapter below. It replays the functional outcomes from the same JSON, excludes infrastructure errors from functional assertions, and prints separate groups. It makes no model request and disables trace export. The scoring CLI and Agentlab application have no dependency on this package. [Pydantic Evals](https://ai.pydantic.dev/evals/)
+With `pydantic-evals` already installed in a separate approved Python environment, run the adapter below. It replays the functional outcomes from the same JSON, excludes infrastructure errors from functional assertions, and prints separate groups. It makes no model request and disables trace export. The scoring CLI and Agent Lab application have no dependency on this package. [Pydantic Evals](https://ai.pydantic.dev/evals/)
 
 ```powershell
 $EvalsPython = Read-Host 'Full path to the interpreter with pydantic-evals'

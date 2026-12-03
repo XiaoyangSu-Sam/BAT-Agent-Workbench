@@ -22,11 +22,26 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                                      hub_status=tools.hub_status, prompt_root=prompt_root, requested_skill=requested_skill)
     schema_prompt = "\nTools:\n" + json.dumps(schemas) if config.tool_mode == "json" and schemas else ""
     context = WorkingContext(store, session_id, messages, config, execution, schemas, client, prompt_root)
+    writer = getattr(tools, "writer", None)
+
+    async def deliver_writer_outcome():
+        result = writer.reply()
+        urls = [record["download_url"] for record in writer.saved.values()]
+        messages.append({"role": "assistant", "content": result, "_request_downloads": urls})
+        store.save_messages(session_id, messages)
+        await emit("assistant", {"content": result, "request_downloads": urls})
 
     async def prepare(**retry):
         goal = goal_context() if callable(goal_context) else goal_context
         instruction = base_instruction + ("\n\n" + goal if goal else "") + schema_prompt
-        return await context.prepare(messages, instruction, emit, **retry)
+        if writer and writer.correction:
+            instruction += "\n\n" + writer.correction
+        wire_input = messages
+        if writer and writer.form_context:
+            user_index = max(i for i, message in enumerate(messages) if message["role"] == "user")
+            wire_input = list(messages)
+            wire_input[user_index] = {**messages[user_index], "content": messages[user_index]["content"] + writer.form_context}
+        return await context.prepare(wire_input, instruction, emit, **retry)
 
     async def usage(view):
         await emit("context_usage", {"model": config.model, "model_context_window": config.context_window,
@@ -53,7 +68,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         try:
             for context_attempt in range(2):
                 try:
-                    reply = await client.complete(view.wire, schemas, emit, tools=bool(schemas))
+                    offered = schemas
+                    if writer and writer.correction and writer.fields and not writer.saved:
+                        offered = [s for s in tools.schemas() if s["function"]["name"] == "save_request_checklist"]
+                    reply = await client.complete(view.wire, offered, emit, tools=bool(offered))
                     break
                 except HarnessError as exc:
                     if exc.code != "model_context_overflow":
@@ -63,6 +81,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                     view = await prepare(rejection=exc, rejected_chars=view.characters)
                     await usage(view)
             outcome = "received"
+        except HarnessError:
+            if writer and (writer.saved or writer.failed):
+                await deliver_writer_outcome()
+            raise
         except asyncio.CancelledError:
             outcome = "cancelled"
             raise
@@ -82,6 +104,26 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 reply["tool_calls"] = calls
         if config.tool_mode == "disabled" and calls:
             raise HarnessError("tools_disabled", "Provider returned tools while chat-only mode is enabled.", "model")
+        if writer and not calls and (writer.unsupported_claim(text) or writer.redundant_confirmation(text)):
+            if not writer.correction and step + 1 < limit and "save_request_checklist" in tool_names:
+                if not writer.fields and writer.redundant_confirmation(text):
+                    record = next(iter(writer.snapshots.values()))
+                    if writer.open_read_record(record):
+                        writer.offer_form(tools.entries["save_request_checklist"])
+                        if config.tool_mode == "json":
+                            schema_prompt = "\nTools:\n" + json.dumps(tools.schemas())
+                writer.correction = ("No save receipt exists for this turn. The proposed completion was not delivered. "
+                                     "For an explicitly requested edit to the selected ticket, call save_request_checklist "
+                                     "with the user's changed answers now. Use the displayed A-fields when present. "
+                                     "Respect explicit requests to preview or wait. If the target is still ambiguous, ask which one.")
+                continue
+            writer.last_error = writer.last_error or "Agent Lab received no successful save result for this turn."
+        if writer and calls and text:
+            # Progress and write outcomes are visible through actual tool events.
+            text = reply["content"] = None
+        if writer and not calls and (writer.saved or writer.failed or writer.last_error):
+            text = reply["content"] = writer.reply()
+            reply["_request_downloads"] = [record["download_url"] for record in writer.saved.values()]
         # Local display metadata; wire_messages removes it from subsequent requests.
         reply["_model_elapsed_ms"] = elapsed_ms
         for call in calls:
@@ -91,7 +133,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         messages.append(reply)
         store.save_messages(session_id, messages)
         if text:
-            await emit("assistant", {"content":text})
+            event = {"content":text}
+            if reply.get("_request_downloads"):
+                event["request_downloads"] = reply["_request_downloads"]
+            await emit("assistant", event)
         if not calls:
             return
         for call in calls:
@@ -126,6 +171,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                              "content":json.dumps(output, ensure_ascii=False)})
             store.save_messages(session_id, messages)
             await emit("tool_result", {"call_id":call["id"],"name":name,**output})
+            if writer and name == "save_request_checklist":
+                writer.last_error = None if output["ok"] else output["error"]["message"]
             if not output["ok"] and output["error"]["code"] == "approval_denied":
                 # A denial stops the run so the model cannot route around it using a different tool.
                 raise HarnessError("approval_denied", "Operation declined; run stopped.", "approval")
@@ -135,4 +182,11 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 raise HarnessError("mcp_outcome_unknown", output["error"]["message"], "mcp")
             if not output["ok"] and output["error"]["code"] in {"hub_execution_unknown", "hub_output_not_saved"}:
                 raise HarnessError(output["error"]["code"], output["error"]["message"], "jupyterhub")
+        if writer and writer.failed:
+            # A store outage is a terminal tool outcome. Deliver the submitted draft even
+            # when the provider would fail or spend its remaining budget on a retry.
+            await deliver_writer_outcome()
+            return
+    if writer and (writer.saved or writer.failed):
+        await deliver_writer_outcome()
     raise HarnessError("step_limit", "Maximum model steps reached. Review results before continuing.", "runtime")
