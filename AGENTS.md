@@ -4,6 +4,8 @@ Use this guide when changing the Agent Lab repository. Start with the user's req
 
 Use **Agent Lab** (two words) as the product name in documentation, release notes and handoffs. Copy technical identifiers exactly as shipped, including the `bat-agent` package and `BAT_` environment variables.
 
+Use English for Agent Lab UI, agent instructions and replies, Skills, fixtures, reports and other deliverables. Preserve source quotations and technical identifiers in their original form.
+
 ## Find the implementation
 
 | If the change concerns | Start here |
