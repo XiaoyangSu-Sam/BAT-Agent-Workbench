@@ -63,3 +63,19 @@ def test_success_words_require_an_observed_write_for_requested_edits():
     assert not writer.unsupported_claim("The draft could not be saved.")
     assert not WriterTurn("Which revision was saved yesterday?").unsupported_claim("It was saved as revision 2.")
     assert WriterTurn("The owner is River. Update the same ticket.").unsupported_claim("It was saved as revision 2.")
+
+
+def test_retry_redundant_save_confirmation_after_selecting_a_record():
+    writer = WriterTurn("It is the visitor pass. Please update that one.")
+    writer.snapshots["x"] = {"id": "x"}
+    assert writer.redundant_confirmation("I will now save the updated checklist. Would you like me to proceed?")
+    assert not writer.redundant_confirmation("Which of the two passes should I update?")
+
+
+def test_null_in_a_cited_new_item_means_an_inapplicable_rule():
+    writer = WriterTurn("Book daytime access.")
+    writer.references({"matches": [{"path":"x.md","sha256":"a"*64,"location":"1","text":"Name the room."},
+                                   {"path":"x.md","sha256":"a"*64,"location":"2","text":"After hours, name a guard."}]})
+    writer.fields = {"S1":"Name the room.", "S2":"After hours, name a guard."}
+    draft = writer.draft(title="Entry", items=[{"id":"S1","response":"Maple"}, {"id":"S2","response":None}])
+    assert [row["response"] for row in draft["items"]] == ["Maple"]

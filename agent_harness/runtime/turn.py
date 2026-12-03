@@ -70,7 +70,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 try:
                     offered = schemas
                     if writer and writer.correction and writer.fields and not writer.saved:
-                        offered = [s for s in schemas if s["function"]["name"] == "save_request_checklist"]
+                        offered = [s for s in tools.schemas() if s["function"]["name"] == "save_request_checklist"]
                     reply = await client.complete(view.wire, offered, emit, tools=bool(offered))
                     break
                 except HarnessError as exc:
@@ -104,11 +104,18 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 reply["tool_calls"] = calls
         if config.tool_mode == "disabled" and calls:
             raise HarnessError("tools_disabled", "Provider returned tools while chat-only mode is enabled.", "model")
-        if writer and not calls and writer.unsupported_claim(text):
+        if writer and not calls and (writer.unsupported_claim(text) or writer.redundant_confirmation(text)):
             if not writer.correction and step + 1 < limit and "save_request_checklist" in tool_names:
+                if not writer.fields and writer.redundant_confirmation(text):
+                    record = next(iter(writer.snapshots.values()))
+                    if writer.open_read_record(record):
+                        writer.offer_form(tools.entries["save_request_checklist"])
+                        if config.tool_mode == "json":
+                            schema_prompt = "\nTools:\n" + json.dumps(tools.schemas())
                 writer.correction = ("No save receipt exists for this turn. The proposed completion was not delivered. "
-                                     "If the user asked to save, call save_request_checklist with the actual answers. "
-                                     "Otherwise explain or ask for the information needed without claiming a write.")
+                                     "For an explicitly requested edit to the selected ticket, call save_request_checklist "
+                                     "with the user's changed answers now. Use the displayed A-fields when present. "
+                                     "Respect explicit requests to preview or wait. If the target is still ambiguous, ask which one.")
                 continue
             writer.last_error = writer.last_error or "Agent Lab received no successful save result for this turn."
         if writer and calls and text:

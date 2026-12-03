@@ -29,11 +29,31 @@ class WriterTurn:
                            text, re.IGNORECASE)
         return bool(wants_write and wrote and not denied)
 
+    def redundant_confirmation(self, text):
+        if not text or self.saved or len(self.snapshots) != 1:
+            return False
+        requested = re.search(r"\b(?:please |can you |could you |^)(?:update|revise|change|fix)\b",
+                              self.wording, re.IGNORECASE)
+        reserved = re.search(r"\b(?:preview|ask me|confirm first|before saving|do not|don't|wait)\b",
+                             self.wording, re.IGNORECASE)
+        asking_again = re.search(r"\b(?:would you like me to|shall I|should I|want me to)\s+"
+                                 r"(?:go ahead|proceed|save|apply|make the change)", text, re.IGNORECASE)
+        return bool(requested and asking_again and not reserved)
+
+    def open_read_record(self, record):
+        if len(record["items"]) > 16 or any("source_status" in ref for item in record["items"] for ref in item["evidence"]):
+            return False
+        self.snapshots[record["id"]] = record
+        self.target = record
+        self.fields = {f"A{n}": item["criterion"] for n, item in enumerate(record["items"], 1)}
+        return True
+
     def prepare(self, service, files, entries):
         """Offer a short answer form for an explicitly named, bounded source or saved ticket."""
         save = entries.get("save_request_checklist")
         if not save:
             return
+        source_path = None
         ids = re.findall(r"(?<![a-zA-Z0-9])[a-f0-9]{32}(?![a-zA-Z0-9])", self.wording)
         if len(ids) == 1 and "get_request_checklist" in entries:
             try:
@@ -42,22 +62,24 @@ class WriterTurn:
                 if exc.code != "checklist_not_found":
                     raise
                 return
-            if len(record["items"]) > 16 or any("source_status" in ref for item in record["items"] for ref in item["evidence"]):
+            if not self.open_read_record(record):
                 return
-            self.snapshots[record["id"]] = record
-            self.target = record
-            self.fields = {f"A{n}": item["criterion"] for n, item in enumerate(record["items"], 1)}
         elif "search_knowledge" in entries:
             paths = service.mentioned_sources(self.wording, file_tools=files)
             if len(paths) != 1:
                 return
-            page = service.search_knowledge(path=paths[0], file_tools=files)
+            source_path = paths[0]
+            page = service.search_knowledge(path=source_path, file_tools=files)
             if page["next_offset"] is not None or page["warnings"] or not page["matches"] or len(page["matches"]) > 16:
                 return
             self.references(page)
             self.fields = {match["source"]: match["text"] for match in page["matches"]}
+        self.offer_form(save, source_path)
+
+    def offer_form(self, save, source_path=None):
         if not self.fields or sum(map(len, self.fields.values())) > 4000:
             self.fields.clear()
+            self.target = None
             return
         props = save["schema"]["properties"]
         for key, passage in self.fields.items():
@@ -81,7 +103,9 @@ class WriterTurn:
                         key: {"item_id": item["id"], "criterion": criterion, "answer": item["response"]}
                         for (key, criterion), item in zip(self.fields.items(), self.target["items"])}}
         else:
-            data = {"learned_file": paths[0], "policy_fields": self.fields}
+            data = {"learned_file": source_path, "policy_fields": self.fields}
+            response = props["items"]["items"]["properties"]["response"]
+            response.update(type=["string","null"], description="Answer, empty string for missing information, or null for an inapplicable cited rule.")
         self.form_context = "\n\n[Agent Lab retrieved reference data]\n" + json.dumps(data, ensure_ascii=False)
         if self.target:
             save["description"] = ("Update the named checklist with changed answers only. Use its displayed A-fields "
@@ -147,6 +171,8 @@ class WriterTurn:
             if key:
                 if key not in sources:
                     raise HarnessError("invalid_evidence", "Use a current source handle from search_knowledge.", "requests")
+                if not checklist_id and "response" in item and item["response"] is None:
+                    continue
                 reference, passage = sources[key]
                 item.setdefault("criterion", passage[:2000])
                 refs = item.get("evidence", [])
