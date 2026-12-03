@@ -137,3 +137,31 @@ def test_read_only_modes_restrict_actual_tools_for_one_turn(settings):
         assert not (settings.workspace / "forbidden.txt").exists()
         complete(client, session, "Continue the regular task.")
         assert "write_file" in calls[-1][1]
+
+
+@pytest.mark.parametrize("mode", ["native", "json"])
+def test_explicit_preview_cannot_register_a_role_even_if_the_model_tries(settings, mode):
+    class TriesToSave:
+        def __init__(self, _):
+            self.attempted = False
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            if not self.attempted:
+                self.attempted = True
+                args = {"name": "newsletter-helper", "description": "Shorten text.", "instructions": "Shorten it."}
+                if mode == "json":
+                    return {"role": "assistant", "content": json.dumps({"action": "tool", "name": "create_agent", "arguments": args})}
+                return {"role": "assistant", "content": None, "tool_calls": [{"id": "attempt", "type": "function",
+                        "function": {"name": "create_agent", "arguments": json.dumps(args)}}]}
+            return {"role": "assistant", "content": '{"action":"final","content":"Draft."}' if mode == "json" else "Draft."}
+
+    with client_for(settings.root, TriesToSave) as client:
+        demo(client, mode)
+        session = client.post("/api/sessions", json={}).json()["id"]
+        for prompt in ("/create agent Preview only: a helper that shortens newsletters.",
+                       "/skill create-agent Draft a newsletter helper. Wait for my approval before saving."):
+            run = complete(client, session, prompt)
+            offered = next(e["data"]["tool_names"] for e in run["events"] if e["type"] == "context_prepared")
+            assert "preview_agent" in offered and not {"create_agent", "save_agent"}.intersection(offered)
+            assert any(e["type"] == "tool_result" and not e["data"]["ok"] for e in run["events"])
+            assert not (settings.workspace / ".claude/agents/newsletter-helper.md").exists()

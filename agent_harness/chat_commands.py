@@ -21,6 +21,12 @@ AGENT_CREATION_TOOLS = BUILDER | SKILL_READ | {"list_files", "read_file", "read_
 SIMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 RESERVED = {"create", "creat", "skill", "goal", "agent", *MODES, *CREATORS}
 AGENT_ACTIONS = {"status", "list", "use", "bind", "unbind"}
+AGENT_DRAFT_REQUEST = re.compile(
+    r"(?:^|[.!?;\n])\s*(?:please\s+)?(?:"
+    r"(?:preview|draft|design)[ -]only\b|"
+    r"(?:do not|don't|don’t)\s+save\b|"
+    r"wait for (?:my|our) (?:approval|confirmation) before saving\b)"
+)
 
 
 def skill_available(skill_id, tool_names):
@@ -150,9 +156,12 @@ def select(prompt, skills, profile):
     """Unknown standalone paths remain ordinary chat. Explicit /skill requests fail closed."""
     text = re.sub(r"^/(create|creat|skill)[ \t]+", r"/\1 ", prompt.lstrip().casefold(), count=1)
     for entry in catalog(skills, profile)["commands"]:
-        if any(begins(text, value.casefold()) for value in (entry["command"], *entry["aliases"])):
+        spelling = next((value for value in (entry["command"], *entry["aliases"]) if begins(text, value.casefold())), None)
+        if spelling:
             if entry["kind"] in {"mode", "goal"}:
                 return entry, None
+            if entry.get("skill_id") == "create-agent" and AGENT_DRAFT_REQUEST.search(text[len(spelling):]):
+                entry = {**entry, "preview_only": True}
             selected = skills.read_skill(entry["skill_id"])
             if selected["truncated"]:
                 raise HarnessError("skill_too_large", "The selected Skill exceeds the 30,000 character turn limit.", "command")
