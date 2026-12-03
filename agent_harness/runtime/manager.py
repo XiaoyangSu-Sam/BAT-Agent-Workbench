@@ -121,6 +121,8 @@ class RunManager:
             command, requested_skill = chat_commands.select(prompt, self.profiles.scoped_skills(profile), profile)
             if command and command["kind"] == "mode":
                 profile = chat_commands.mode_profile(profile, command, self.settings.root)
+            elif requested_skill and requested_skill["id"] == "create-agent":
+                profile = {**profile, "tools": sorted(chat_commands.AGENT_CREATION_TOOLS.intersection(profile["tools"]))}
         parent = handoff and handoff["parent_run_id"]
         if not model_id and not profile.get("model_id") and parent:
             with self.store.connect() as db:

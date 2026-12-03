@@ -2,6 +2,7 @@
 import json
 import re
 
+from .agent_profiles import BUILDER, SKILL_READ
 from .errors import HarnessError
 
 
@@ -16,6 +17,7 @@ MODES = {
 READ_TOOLS = {"list_files", "read_file", "read_document", "list_knowledge", "search_knowledge",
               "list_request_checklists", "get_request_checklist", "search_files", "read_diff", "list_skills", "read_skill",
               "read_skill_resource", "team_board", "read_team_chat", "inspect_changes"}
+AGENT_CREATION_TOOLS = BUILDER | SKILL_READ | {"list_files", "read_file", "read_document", "search_files"}
 SIMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 RESERVED = {"create", "creat", "skill", "goal", "agent", *MODES, *CREATORS}
 AGENT_ACTIONS = {"status", "list", "use", "bind", "unbind"}

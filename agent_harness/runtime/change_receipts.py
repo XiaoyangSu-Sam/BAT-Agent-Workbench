@@ -14,7 +14,7 @@ from .paths import linked, sensitive
 DIRECT = {"write_file", "edit_file", "run_jupyter_notebook_cell"}
 LOCAL_COMMANDS = {"run_command", "run_python_script", "run_notebook", "verify_goal_project",
                   "deploy_goal_project", "retry_goal_deployment", "check_goal_health"}
-SCAN = LOCAL_COMMANDS | {"save_agent", "write_skill_file", "install_skills"}
+SCAN = LOCAL_COMMANDS | {"create_agent", "save_agent", "write_skill_file", "install_skills"}
 MAX_ENTRIES = 6000
 MAX_FILES = 100
 FILE_BYTES = 96_000

@@ -4,7 +4,7 @@ Click the agent name below the composer or type `/agent` to open the role picker
 
 General answers questions, translates and summarizes material, and can use tools or specialists for tasks that need them. The shared behavior and nine built-in role instructions can be edited as Markdown. [Customize role and system prompts](role-prompts.md)
 
-To create an engineer with a repeatable debugging workflow, send `/create agent Create a Python software engineer named python-engineer. Give it workspace read, edit, write and approved execution tools. Bind systematic-debugging for bug investigations and inherit the current model.` The builder previews its Claude-format file and reports the saved path. Select that profile for a new chat or bind it to a team's Coding seat. An installed private Skill can be named in the same request.
+To create an engineer with a repeatable debugging workflow, send `/create agent Create a Python software engineer named python-engineer. Give it workspace read, edit, write and approved execution tools. Bind systematic-debugging for bug investigations and inherit the current model.` The builder validates its Claude-format file and reports the saved path. Select that profile for a new chat or bind it to a team's Coding seat. An installed private Skill can be named in the same request.
 
 | Built-in role | Work |
 | --- | --- |
@@ -22,8 +22,8 @@ Request Writer and Request Auditor stand-alone chats belong to their original wo
 
 ## Create a specialist
 
-1. Open a General or Agent Builder chat. For example, ask “Create a release-notes editor that reads the changelog, groups user-facing changes and returns a draft. Give it read and search tools.”
-2. The model calls `preview_agent` with native source. The result shows the effective tools, Skills, model binding and canonical file content. A request to create the role can then use `save_agent`. Only the latest preview ticket from that run can be saved. The conversation’s normal write approval policy applies.
+1. Open a General or Agent Builder chat. Describe what you have and what you want back. For example, send `/create agent Make me a helper that reads the changelog and drafts release notes for customers.` The builder can choose a name, instructions and suitable tools from that brief.
+2. The builder uses `create_agent` to validate the definition and write a project profile. Draft-only requests and updates to an existing role use `preview_agent` to inspect the source, effective tools, Skills and model. Saving an update uses the latest preview ticket from that run. The conversation’s normal write approval policy applies.
 3. Open the role picker and select the saved profile to start a new chat. To continue a standalone conversation with that role, send `/agent <id>` or select **Use in this chat** in the Agents dialog. Agent Lab discovers the saved file in the active workspace. Existing role chats read the current definition at the beginning of the next run.
 
 For an existing role, choose **Inspect agent** beside the agent name below the composer. The inspector identifies the local file, allowed tools, named Skills and model binding. Preview and save to edit the original Markdown or TOML. Built-in roles can save an installation-local prompt override or be copied to a new workspace role. Saving uses the workspace, source path and file hash you opened. Reopen the source after an external edit. The next run in that role uses the saved instructions. Activity's `context_prepared` event records the actual tool names and preloaded Skill IDs for that run.

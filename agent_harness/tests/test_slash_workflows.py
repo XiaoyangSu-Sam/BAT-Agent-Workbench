@@ -69,12 +69,16 @@ def test_typing_creation_commands_registers_working_files_in_the_same_chat(setti
         complete(client, session, "/creat skill Count changes in a diff")
         assert (settings.root / "skills/count-changes/SKILL.md").is_file()
         assert "/count-changes" in [c["command"] for c in client.get("/api/commands", params={"session_id": session}).json()["commands"]]
-        complete(client, session, "/create agent Build a read-only count reader.")
+        creation = complete(client, session, "/create agent Build a read-only count reader.")
+        tools = next(e["data"]["tool_names"] for e in creation["events"] if e["type"] == "context_prepared")
+        assert {"create_agent", "preview_agent", "save_agent", "read_file", "list_skills"} <= set(tools)
+        assert {"delegate_task", "save_request_checklist", "run_command", "write_file"}.isdisjoint(tools)
         assert (settings.workspace / ".claude/agents/count-reader.md").is_file()
         invoked = complete(client, session, "/count-changes Please count this.")
         assert any(e["type"] == "command_selected" and e["data"]["skill_id"] == "count-changes" for e in invoked["events"])
         assert "Collect the amber change count." in requests[-1][1]
-        complete(client, session, "Ordinary follow-up.")
+        followup = complete(client, session, "Ordinary follow-up.")
+        assert any("run_command" in e["data"]["tool_names"] for e in followup["events"] if e["type"] == "context_prepared")
         assert "Collect the amber change count." not in requests[-1][1]
         stored = client.get("/api/sessions/" + session).json()
         assert [m["content"] for m in stored["messages"] if m["role"] == "user"] == [

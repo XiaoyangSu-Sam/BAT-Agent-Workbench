@@ -348,7 +348,7 @@ function renderEvent(event,initial,modelId){
  : (result.stdout||"")+(result.stderr?"\n[stderr]\n"+result.stderr:"")+"\nExit code: "+result.exit_code+(result.timed_out?" · Timed out":"");
  if($("output").textContent==="Process output will appear here.")$("output").textContent="";
  $("output").textContent+="> "+d.name+"\n"+report+"\n\n";$("output").scrollTop=$("output").scrollHeight;}
- if(d.ok&&["save_agent","save_agent_profile"].includes(d.name))agentWorkbench.refresh().catch(e=>error(e.message));
+ if(d.ok&&["create_agent","save_agent","save_agent_profile"].includes(d.name))agentWorkbench.refresh().catch(e=>error(e.message));
  if(result.scope==="skill"||(d.ok&&d.name==="install_skills")){loadSkills().catch(e=>error(e.message));}
  if(result.diff!==undefined){const displayPath=result.scope==="skill"?"skills/"+result.skill_id+"/"+result.path:result.path;changedPaths.add(displayPath);$("changeCount").textContent=changedPaths.size;const change=el("details",undefined,"change");change.open=true;const summary=el("summary",displayPath);summary.onclick=()=>{if(result.scope==="skill")showSkill(result.skill_id);else openFile(result.path).catch(e=>error(e.message));};change.append(summary,el("pre",result.diff||"No text changes"));$("changes").append(change);if(result.scope!=="skill")syncChangedFile(result.path).catch(e=>error(e.message));}
  }
