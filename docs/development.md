@@ -30,7 +30,7 @@ Long chats use automatic context compaction. A chat project groups conversations
 
 ## Build the local migration ZIP
 
-After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder reads the public stage revisions from the maintainer checkout, verifies their manifests and produces a reproducible ZIP and SHA-256. M7 ends at the v0.11.0 release tag and M8 starts there. Each archive includes the per-stage `CHANGES.txt`, offline merge tools and the English `COPILOT.txt`. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) includes the same prompt.
+After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder reads the public stage revisions from the maintainer checkout, verifies their manifests and produces a reproducible ZIP and SHA-256. M8 ends at the v0.11.1 release tag and M9 starts there. Each archive includes the per-stage `CHANGES.txt`, offline merge tools and the English `COPILOT.txt`. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) includes the same prompt.
 
 ## Release workflow
 
@@ -43,7 +43,7 @@ After committing the release manifest and sources, run `scripts/package_migratio
 
 Keep deployment-specific prompts and working notes outside the release repository. Before updating an installed app, back up ignored configuration, Skills, workspace data and the stopped SQLite state separately.
 
-Publish the cumulative ZIP and its checksum as assets on the versioned GitHub release. Download the published ZIP, compare its SHA-256 and verify the extracted package. Test the last stage on a checkout of the previous public baseline. Commit the transferred files in the destination and run the documented acceptance checks in a fresh checkout with the ZIP, extracted files, merge directory and source checkout unavailable. [Destination verification](updates/v0.11.1.md#verify-the-destination-commit)
+Publish the cumulative ZIP and its checksum as assets on the versioned GitHub release. Download the published ZIP, compare its SHA-256 and verify the extracted package. Test the last stage on a checkout of the previous public baseline. Commit the transferred files in the destination and run the documented acceptance checks in a fresh checkout with the ZIP, extracted files, merge directory and source checkout unavailable. [Destination verification](updates/v0.11.2.md#verify-the-destination-commit)
 
 ## Browser smoke check
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.2 — Request Writer
+
+- Request Writer instructions cover saving partially answered drafts, citing learned requirements, revising a saved checklist and handing the draft back when storage fails.
+- The cumulative migration adds M9 for installations on v0.11.1. [Migration and verification guide](docs/updates/v0.11.2.md)
+
 ## 0.11.1 — Agentlab workbench
 
 - Agentlab opens in light mode and remembers the chosen theme, sidebar width, editor and explorer sizes, conversation width and writing-area height in the browser.

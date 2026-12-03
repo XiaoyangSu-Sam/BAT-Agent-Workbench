@@ -1,6 +1,6 @@
 # Update an existing Agent Lab installation
 
-Download the cumulative `BAT-Agent-migration-v0.11.1.zip` from its GitHub release and place it in the destination root. An installation on v0.11.0 applies M8. Earlier supported baselines use the preceding stages in the same ZIP. The receiving copy of Copilot works from the local package and the destination checkout. [GitHub download](https://github.com/XiaoyangSu-Sam/BAT-Agent-Workbench/releases/download/v0.11.1/BAT-Agent-migration-v0.11.1.zip) · [Stage selection and verification](updates/v0.11.1.md)
+Download the cumulative `BAT-Agent-migration-v0.11.2.zip` from its GitHub release and place it in the destination root. An installation on v0.11.1 applies M9. From v0.11.0, apply M8 and M9. Earlier supported baselines use the preceding stages in the same ZIP. The receiving copy of Copilot works from the local package and the destination checkout. [GitHub download](https://github.com/XiaoyangSu-Sam/BAT-Agent-Workbench/releases/download/v0.11.2/BAT-Agent-migration-v0.11.2.zip) · [Stage selection and verification](updates/v0.11.2.md)
 
 If you are applying a historical package, follow its included instructions. [v0.11.0](updates/v0.11.0.md) · [v0.10.0](updates/v0.10.0.md) · [v0.8.0](updates/v0.8.0.md) · [v0.7.7](updates/v0.7.7.md) · [v0.7.6](updates/v0.7.6.md)
 
