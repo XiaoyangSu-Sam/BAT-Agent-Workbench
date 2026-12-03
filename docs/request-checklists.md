@@ -20,6 +20,10 @@ Convert older binary Word and Excel files (`.doc`, `.xls`) to their modern forma
 
 ## Draft, audit and download
 
+You can describe the request in one sentence, including any limits on access. If the approver is still unknown, ask for a draft now. The writer can save the supplied facts, keep the unanswered requirement with its policy citation and show what you still need to provide. For a new checklist the download includes the requester's wording.
+
+A successful save returns the checklist ID, revision and **Download checklist** in chat. The link opens the current HTML export for that ID. If you need a copy of a particular revision, download it before editing the checklist.
+
 1. Choose **Draft a request**. In the Request Writer chat, finish the prepared prompt. For example, `/draft-request Request read-only access to the demo reporting dashboard. The owner is the Reporting Team. Use access-policy.csv and flag any missing information.`
 2. When the writer returns a saved checklist ID, open **Request checklists** again. Choose **Audit** beside that checklist, then send the prepared message. The Request Auditor opens a separate conversation, reads the draft revision and checks the applicable learned sources for missing requirements.
 3. Choose **Download** for the same checklist. Each item shows the requirement, answer, cited file, location and available excerpt. The audit records **Pass**, **Missing** or **Needs review**. A rule the writer skipped appears under **Required items missing from the draft**. A download taken before audit shows **Awaiting audit**.

@@ -56,12 +56,15 @@ function initPolicyHelp() {
 function authorName(name, id) {
  return name || (id && (agentWorkbench.all().find(agent => agent.id === id)?.name || id)) || "Assistant";
 }
-function addMessage(role,content,reasoning,elapsedMs,author){
+function addMessage(role,content,reasoning,elapsedMs,author,downloads){
  if(!content&&!reasoning&&!Number.isFinite(elapsedMs))return;const box=el("article",undefined,"message "+role);
  box.append(el("div",role==="user"?"You":author || "Assistant","message-label"));const body=el("div",undefined,"message-body");
  content=(content||"").split("\n\n[Workspace context]\n")[0];
  if(role==="user")body.textContent=content;
- else BATMarkdown.render(body,content);
+ else {
+  BATMarkdown.render(body,content);
+  if(downloads?.length)requestWorkbench.bindDownloads(body,downloads,config.workspace);
+ }
  if(role==="assistant"&&Number.isFinite(elapsedMs))box.append(modelTimeElement(elapsedMs));
  if(reasoning)box.append(reasoningElement(reasoning));
  box.append(body);$("messages").append(box);$("welcome").classList.add("hidden");scrollChat();
@@ -370,7 +373,7 @@ async function poll(mine,initial=false){
   renderEvent(event,initial,data.model_id);
   if(!initial&&event.type==="assistant"){
    const actor = events.find(entry => entry.type === "run_started")?.data;
-   addMessage("assistant",event.data.content,undefined,undefined,authorName(actor?.role_name, actor?.profile_id || actor?.role_id));
+   addMessage("assistant",event.data.content,undefined,undefined,authorName(actor?.role_name, actor?.profile_id || actor?.role_id),event.data.request_downloads);
   }
  }
  if(!initial && sessionId && data.events.some(event=>event.type==="goal_round"||event.type==="goal_updated"))goalUI.load(sessionId);

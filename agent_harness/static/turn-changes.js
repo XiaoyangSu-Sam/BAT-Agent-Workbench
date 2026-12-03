@@ -71,7 +71,7 @@ function renderTranscriptWithChanges(messages, runs) {
     }
     if (["user", "assistant"].includes(message.role)) {
       addMessage(message.role, message.content, message._reasoning, message._model_elapsed_ms,
-        authorName(current?.agent_name, current?.agent_id));
+        authorName(current?.agent_name, current?.agent_id), message._request_downloads);
     }
     for (const call of message.tool_calls || []) {
       if (!call.function) continue;
