@@ -62,3 +62,4 @@ def test_success_words_require_an_observed_write_for_requested_edits():
     assert writer.unsupported_claim("The ticket has been updated and saved as revision 2.")
     assert not writer.unsupported_claim("The draft could not be saved.")
     assert not WriterTurn("Which revision was saved yesterday?").unsupported_claim("It was saved as revision 2.")
+    assert WriterTurn("The owner is River. Update the same ticket.").unsupported_claim("It was saved as revision 2.")

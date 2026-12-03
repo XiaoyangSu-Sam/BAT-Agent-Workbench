@@ -24,6 +24,13 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     context = WorkingContext(store, session_id, messages, config, execution, schemas, client, prompt_root)
     writer = getattr(tools, "writer", None)
 
+    async def deliver_writer_outcome():
+        result = writer.reply()
+        urls = [record["download_url"] for record in writer.saved.values()]
+        messages.append({"role": "assistant", "content": result, "_request_downloads": urls})
+        store.save_messages(session_id, messages)
+        await emit("assistant", {"content": result, "request_downloads": urls})
+
     async def prepare(**retry):
         goal = goal_context() if callable(goal_context) else goal_context
         instruction = base_instruction + ("\n\n" + goal if goal else "") + schema_prompt
@@ -74,6 +81,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                     view = await prepare(rejection=exc, rejected_chars=view.characters)
                     await usage(view)
             outcome = "received"
+        except HarnessError:
+            if writer and (writer.saved or writer.failed):
+                await deliver_writer_outcome()
+            raise
         except asyncio.CancelledError:
             outcome = "cancelled"
             raise
@@ -167,10 +178,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if writer and writer.failed:
             # A store outage is a terminal tool outcome. Deliver the submitted draft even
             # when the provider would fail or spend its remaining budget on a retry.
-            result = writer.reply()
-            urls = [record["download_url"] for record in writer.saved.values()]
-            messages.append({"role": "assistant", "content": result, "_request_downloads": urls})
-            store.save_messages(session_id, messages)
-            await emit("assistant", {"content": result, "request_downloads": urls})
+            await deliver_writer_outcome()
             return
+    if writer and (writer.saved or writer.failed):
+        await deliver_writer_outcome()
     raise HarnessError("step_limit", "Maximum model steps reached. Review results before continuing.", "runtime")

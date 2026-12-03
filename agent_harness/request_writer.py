@@ -21,7 +21,8 @@ class WriterTurn:
         if self.saved or not text:
             return False
         # A historical question can legitimately describe an earlier revision.
-        wants_write = re.search(r"\b(?:please |can you |could you |to |and |then |now |^)(?:save|draft|update|revise|fix|put)\b",
+        wants_write = re.search(r"(?:^|(?<=[.!?])\s+|\b(?:please|can you|could you|to|and|then|now)\s+)"
+                                r"(?:save|draft|update|revise|fix|put)\b",
                                 self.wording, re.IGNORECASE | re.MULTILINE)
         wrote = re.search(r"\b(?:saved|successfully updated|has been updated|was updated|have updated)\b", text, re.IGNORECASE)
         denied = re.search(r"\b(?:not|never|couldn.t|could not|cannot|unable to|failed to)\s+(?:be |been |confirm (?:a )?)?(?:sav|updat)",
