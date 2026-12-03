@@ -1,6 +1,8 @@
-# Working on Agentlab
+# Working on Agent Lab
 
-Use this guide when changing the Agentlab repository. Start with the user's requested outcome and the applicable instructions in the destination checkout. The [README](README.md) covers everyday use.
+Use this guide when changing the Agent Lab repository. Start with the user's requested outcome and the applicable instructions in the destination checkout. The [README](README.md) covers everyday use.
+
+Use **Agent Lab** (two words) as the product name in documentation, release notes and handoffs. Copy technical identifiers exactly as shipped, including the `bat-agent` package and `BAT_` environment variables.
 
 ## Find the implementation
 
@@ -22,7 +24,7 @@ Use this guide when changing the Agentlab repository. Start with the user's requ
 
 ## Make and verify a change
 
-1. Check the active workspace and `git status --short --branch`. Read relevant files and nearby tests. Preserve unrelated edits. For Agentlab's file tools, use the SHA256 from the latest read when changing an existing file.
+1. Check the active workspace and `git status --short --branch`. Read relevant files and nearby tests. Preserve unrelated edits. For Agent Lab's file tools, use the SHA256 from the latest read when changing an existing file.
 2. Use the project's existing approved Python 3.11+ interpreter. Keep its environment in place. From the checkout root, run the following in PowerShell, using the full interpreter path for both commands.
 
    ```powershell
@@ -35,13 +37,13 @@ Use this guide when changing the Agentlab repository. Start with the user's requ
 3. Use disposable workspace data for tests. Keep credentials, real configuration, conversations and private Skills out of diffs and reports. Keep public documentation and UI text in English.
 4. Report the changed paths, the commands that actually ran, their results, and what still needs a live endpoint or user review. A mock tool round trip and a successful live model request establish different things.
 
-## Porting Agentlab to another repository
+## Porting Agent Lab to another repository
 
 Use the migration archive and its extracted files only to transfer changes. Merge required code, prompts, agent profiles, Skills and their resources, UI assets, configuration templates, dependency declarations and tests into tracked paths in the destination repository. Resolve imports, launch commands and asset paths from that checkout. Keep secrets and runtime data in the destination's usual stores. Record this rule in the receiving project's instructions and use its normal commit and review process.
 
 Ship the profile framework, shared defaults and fictional test fixtures. Treat each operator's own agent files, prompt overrides and private Skills as local data. Exercise automatic workspace discovery and in-place editing with disposable files. The operator decides which definitions to commit and share.
 
-Verify the destination commit from a fresh checkout where the archive, extracted files, merge directory and source checkout are unavailable. Use the destination's approved dependencies and configuration. Build if required, start Agentlab, run the tests and exercise the transferred feature. The operator can then delete the transfer materials and retain rollback backups separately.
+Verify the destination commit from a fresh checkout where the archive, extracted files, merge directory and source checkout are unavailable. Use the destination's approved dependencies and configuration. Build if required, start Agent Lab, run the tests and exercise the transferred feature. The operator can then delete the transfer materials and retain rollback backups separately.
 
 ## Publishing code and prompts
 
@@ -49,6 +51,6 @@ Use fictional values and repository-relative paths in public code, tests, exampl
 
 Publish the cumulative migration ZIP on the versioned GitHub release. The archive includes the per-stage file list and a reusable English `COPILOT.txt` that uses only local inputs on the receiving computer. Keep the GitHub repository, `bat-agent` package, `agent_harness` entry points, `BAT_` environment variables and `BAT-Agent-migration-v<version>.zip` filename compatible with existing installations. Follow the [release workflow](docs/development.md#release-workflow).
 
-## Edit Agentlab from a running instance
+## Edit Agent Lab from a running instance
 
-Select a separate Agentlab source checkout as the workspace and start a new conversation. In Agentlab v0.7.3, explicitly ask the assistant to read this file with `read_file`. The runtime does not automatically load repository instructions. Keep the original server running for the editing session and use a separate process to test the candidate. The [local iteration guide](docs/harness-development.md) gives a first task, a prompt to paste, and a proposed Computer Use implementation.
+Select a separate Agent Lab source checkout as the workspace and start a new conversation. In Agent Lab v0.7.3, explicitly ask the assistant to read this file with `read_file`. The runtime does not automatically load repository instructions. Keep the original server running for the editing session and use a separate process to test the candidate. The [local iteration guide](docs/harness-development.md) gives a first task, a prompt to paste, and a proposed Computer Use implementation.

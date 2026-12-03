@@ -16,7 +16,7 @@ In v0.8.1, General can answer, translate, summarize or brainstorm directly. When
 
 Each conversation contributes its own previous messages. Assigning two chats to the same sidebar project leaves their model histories independent. Grouped conversations, team chats, workspace-defined roles and the two request specialists are scoped to their filesystem workspace. Ordinary ungrouped built-in chats remain available when switching folders. A delegated specialist receives its own previous turns and the explicit assignment. Members can request context through the shared team board or a permitted team-chat read. Document-backed requests share specifically learned passages and the saved checklist across the writer and auditor. [Team handoffs](agent-teams.md) · [Checklist evidence](request-checklists.md)
 
-The runtime enforces Agentlab file-tool boundaries on writes to the running installation's packaged prompts and operator overrides. The same relative paths in a separate development checkout remain editable. An approved local process runs with the operating-system account's access. [Editing Agentlab in a separate checkout](harness-development.md)
+The runtime enforces Agent Lab file-tool boundaries on writes to the running installation's packaged prompts and operator overrides. The same relative paths in a separate development checkout remain editable. An approved local process runs with the operating-system account's access. [Editing Agent Lab in a separate checkout](harness-development.md)
 
 For a delivery task, the shared team record carries the approved plan, the tested Coding revision and the Reviewer and Challenger decisions. Preparing a release candidate checks those records and produces a local PR draft. The operator's existing release process controls production deployment. [Team delivery workflow](agent-teams.md) · [Revision, rework and candidate tests](../agent_harness/tests/test_agent_teams_workflow.py)
 
@@ -29,7 +29,7 @@ The Windows checks used disposable workspaces and SQLite databases. The chat API
 1. In a new General chat on an approved connection, send **Translate “The meeting begins at noon” into French.** Read the answer and inspect the run's Activity events. A direct text answer can complete without a tool call.
 2. In the same chat, type `/`, choose `/plan` and request a plan. Open `context_prepared` to see its role, read-only tool names, history count and system-message SHA256. On the next ordinary turn, compare the tool list. A `model_request` event confirms the connected client attempted dispatch.
 3. Open a custom specialist bound to a known local model configuration. Check the served model in `run_started`, the role's named Skills in `context_prepared`, and the member's own history. A team slot also records its bound profile ID and source fingerprint. Use `tool_result` or the actual output file to verify a claimed action.
-4. To run the repeatable transport checks, use the destination's existing Agentlab Python from the checkout root.
+4. To run the repeatable transport checks, use the destination's existing Agent Lab Python from the checkout root.
 
 ```powershell
 & $BatPython -m pytest -q agent_harness/tests/test_context_routing.py agent_harness/tests/test_role_prompts.py agent_harness/tests/test_slash_workflows.py agent_harness/tests/test_offline_demo_scope.py

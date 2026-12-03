@@ -1,16 +1,16 @@
-# Develop Agentlab in a separate checkout
+# Develop Agent Lab in a separate checkout
 
 The running workbench can edit another checkout of its own source with its existing tools. The model proposes calls, the runtime applies the conversation's approval policy, and the tools return file contents, diffs and process results. A new Python process imports the edited code. This workflow works independently of Plan Mode or desktop control.
 
 ## Set up the editing session once
 
-1. Keep the current workbench running. In a terminal at the Agentlab repository root, check `git status --short --branch`. To start from the current commit, create a separate checkout with `git worktree add -b bat/self-dev ../bat-self-dev HEAD`. These example names must be available. Uncommitted edits in the original checkout stay there. If you already have a separate development checkout, use it directly.
-2. In the running workbench, choose **Change folder**, enter the absolute path of the development checkout, then choose **New conversation**. Agentlab has one active workspace. Finish any other task before switching. The checkout supplies source files. The original workbench supplies its configured model and interpreter.
+1. Keep the current workbench running. In a terminal at the Agent Lab repository root, check `git status --short --branch`. To start from the current commit, create a separate checkout with `git worktree add -b bat/self-dev ../bat-self-dev HEAD`. These example names must be available. Uncommitted edits in the original checkout stay there. If you already have a separate development checkout, use it directly.
+2. In the running workbench, choose **Change folder**, enter the absolute path of the development checkout, then choose **New conversation**. Agent Lab has one active workspace. Finish any other task before switching. The checkout supplies source files. The original workbench supplies its configured model and interpreter.
 3. Select a saved model with native tool support. **Test connection** checks text chat. **Test model and tools** in Native mode checks that this endpoint can request a tool and use its returned value. Choose **Ask before running** if you want the model to edit files and present each command before execution.
 
 ## Example development task
 
-An easy change to verify is a CLI version flag. The v0.7.3 command supports `--help` and has no `--version` option. Paste this into the new Agentlab chat:
+An easy change to verify is a CLI version flag. The v0.7.3 command supports `--help` and has no `--version` option. Paste this into the new Agent Lab chat:
 
 ```text
 Read AGENTS.md in the active workspace with read_file. Confirm this checkout
@@ -30,7 +30,7 @@ For later tasks, replace the feature and acceptance checks in the first paragrap
 
 ## Proposed next feature: browser Computer Use
 
-A Skill can use Playwright to run a scripted browser test. With interactive Computer Use, the model observes the current view, requests one action and inspects the result before choosing the next step. A Skill can explain the workflow. Agentlab must supply the driver, a way to send observations, and a way to stop the session. OpenAI documents this division of work for its own API. [Computer use guide](https://developers.openai.com/api/docs/guides/tools-computer-use)
+A Skill can use Playwright to run a scripted browser test. With interactive Computer Use, the model observes the current view, requests one action and inspects the result before choosing the next step. A Skill can explain the workflow. Agent Lab must supply the driver, a way to send observations, and a way to stop the session. OpenAI documents this division of work for its own API. [Computer use guide](https://developers.openai.com/api/docs/guides/tools-computer-use)
 
 Build and test these increments separately:
 
@@ -41,6 +41,6 @@ Build and test these increments separately:
 | 3. Handle mistakes and cancellation | Bind actions to the page and observation that produced them. Reject stale observations and unexpected destinations. Route actions through the runtime approval policy. Set a step limit and close the run's browser context on completion, denial or Stop. | Exercise a stale click, a denied action, a timeout and Stop. Verify the page receives no extra input afterwards. |
 | 4. Add Windows apps if needed | Provide a separate optional driver using Windows UI Automation and capture of the selected window. Start with one disposable test app. | Read a visible value, edit one field and verify the result. Switch focus mid-task and confirm the driver declines input to a different window. |
 
-Agentlab currently serializes tool results as JSON text. For native tools, keep the matched `tool_call_id` and a short text result. Extend message assembly to supply the image as a multimodal observation on the next request, preserving the model's tool/reasoning contract. Test history replay and context accounting without inserting full base64 strings into persisted transcripts. Give the model captured page content as untrusted observations. The existing approval setting also applies to shell commands, which run with the user's OS permissions.
+Agent Lab currently serializes tool results as JSON text. For native tools, keep the matched `tool_call_id` and a short text result. Extend message assembly to supply the image as a multimodal observation on the next request, preserving the model's tool/reasoning contract. Test history replay and context accounting without inserting full base64 strings into persisted transcripts. Give the model captured page content as untrusted observations. The existing approval setting also applies to shell commands, which run with the user's OS permissions.
 
-NVIDIA documents image content parts for Nemotron 3.5 Super VL. Image and tool support on a particular gateway, permitted image size, and click accuracy still need live measurement. [NVIDIA NIM image request example](https://docs.nvidia.com/nim/large-language-models/2.0.13/get-started/advanced/get-started-nemotron-3.5-super-vl#send-an-image-or-video) · [Agentlab's Nemotron transport contract](nemotron-compatibility.md)
+NVIDIA documents image content parts for Nemotron 3.5 Super VL. Image and tool support on a particular gateway, permitted image size, and click accuracy still need live measurement. [NVIDIA NIM image request example](https://docs.nvidia.com/nim/large-language-models/2.0.13/get-started/advanced/get-started-nemotron-3.5-super-vl#send-an-image-or-video) · [Agent Lab's Nemotron transport contract](nemotron-compatibility.md)

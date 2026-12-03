@@ -2,11 +2,11 @@
 
 ## Current behavior
 
-Agentlab is a single-user local application with one active workspace. Conversation is the primary screen. History is searchable on the left. Files open only when requested, in a right pane that can resize, expand, or close without discarding open drafts.
+Agent Lab is a single-user local application with one active workspace. Conversation is the primary screen. History is searchable on the left. Files open only when requested, in a right pane that can resize, expand, or close without discarding open drafts.
 
 The model writes a Python file with write_file or edit_file, then requests run_python_script to execute it with the configured interpreter. A displayed code block is not evidence that a file was created or executed. Report actual tool results, exit status and relevant output. Skills supply instructions and resources; their dependencies must be available to the interpreter that runs them. This release does not add a package installer or change Playwright setup.
 
-Independent conversations can read the workspace and talk to the model concurrently. Agentlab queues filesystem writes and local or Jupyter execution for the active workspace. A team records its assignments, approved plan, revision-specific reviews and local candidate in SQLite. [Team workflow](agent-teams.md)
+Independent conversations can read the workspace and talk to the model concurrently. Agent Lab queues filesystem writes and local or Jupyter execution for the active workspace. A team records its assignments, approved plan, revision-specific reviews and local candidate in SQLite. [Team workflow](agent-teams.md)
 
 New conversations inherit the project approval policy. An explicit selection applies only to that conversation and clears its earlier Allow all grant. A pending execution approval can grant Allow all when the policy permits it. The grant persists across reloads and restarts. Keep approval decisions in the runtime and outside model output or Skill instructions.
 
@@ -21,7 +21,7 @@ Long chats use automatic context compaction. A chat project groups conversations
 ## README rules
 
 - Write public UI, source comments and documentation in English.
-- Write the [README](../README.md) for people using Agentlab. Near the top, direct coding agents to [AGENTS.md](../AGENTS.md) for repository instructions. Review the two files together when commands or entry points change.
+- Write the [README](../README.md) for people using Agent Lab. Near the top, direct coding agents to [AGENTS.md](../AGENTS.md) for repository instructions. Review the two files together when commands or entry points change.
 - Keep the README focused on the product name, version, features, startup command and links to the guides.
 - Put setup details, API contracts, architecture, validation and future plans in docs. Link them rather than duplicating long instructions.
 - Prefer the existing project Python environment. Do not require a new environment or dependency sync for a source-only update.
@@ -51,7 +51,7 @@ From the repository root, run `node scripts/workbench-smoke.cjs <path-to-install
 
 Run `node scripts/agent-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for role creation, native source inspection and editing, exports, team messaging and role-specific session history. To use the original single-argument commands, start `scripts/workbench_fixture.py` manually for each check. The native routing tests send requests to a disposable loopback model endpoint to inspect the actual role instructions, tools and Skill content.
 
-The slash-command browser check starts Agentlab and a scripted HTTP model on disposable loopback ports. Run `node scripts/slash-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` to exercise keyboard and mouse selection, role scope, one-turn modes and creation from chat.
+The slash-command browser check starts Agent Lab and a scripted HTTP model on disposable loopback ports. Run `node scripts/slash-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` to exercise keyboard and mouse selection, role scope, one-turn modes and creation from chat.
 
 Run `node scripts/layout-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for panel sizing, saved dimensions, keyboard handles and narrow viewports. Run `node scripts/team-activity-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for team progress and approvals across conversations.
 
@@ -59,4 +59,4 @@ The slash-command check also learns a policy, saves a request, audits it from a 
 
 Run `node scripts/goal-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for the persistent goal and context-handoff check. The fixture runs a disposable release and independently reads its loopback endpoint. Add `--unattended` to exercise an operator-authorized target.
 
-For an Agentlab-driven change, follow the [local iteration guide and Computer Use proposal](harness-development.md).
+For an Agent Lab-driven change, follow the [local iteration guide and Computer Use proposal](harness-development.md).

@@ -5,7 +5,7 @@ A request checklist records what the requester wants, which requirements apply, 
 ## Learn the documents
 
 1. Open the filesystem workspace that contains your references. Place the documents in that workspace using your usual file manager.
-2. Open **Agents** in the sidebar, choose **Request Writer** and select **Request checklists**. The same action is available on profiles with checklist-writing or auditing tools. Enter or choose a relative file path. **Preview** shows the text and source locations that Agentlab can read. Use the next-page control for longer documents.
+2. Open **Agents** in the sidebar, choose **Request Writer** and select **Request checklists**. The same action is available on profiles with checklist-writing or auditing tools. Enter or choose a relative file path. **Preview** shows the text and source locations that Agent Lab can read. Use the next-page control for longer documents.
 3. Choose **Learn document** for each reference you want later chats in this workspace to consult. Other chats can search the saved passages without access to the conversation that learned them.
 
 | File | Where a citation points | What to check in the preview |

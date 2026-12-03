@@ -1,24 +1,24 @@
 # Continue a long conversation
 
-Agentlab shortens the history sent to the model as a conversation grows. Keep using the same chat. Earlier messages, tool requests, results and the conversation ID stay in its local SQLite transcript. This applies to ordinary conversations, specialists, delegated chats and each round of a persistent goal.
+Agent Lab shortens the history sent to the model as a conversation grows. Keep using the same chat. Earlier messages, tool requests, results and the conversation ID stay in its local SQLite transcript. This applies to ordinary conversations, specialists, delegated chats and each round of a persistent goal.
 
 ## When a handoff happens
 
-Before each model step, Agentlab counts the serialized messages and the effective tool definitions. Native definitions are counted in the tools field and JSON-mode definitions in the system message. Agentlab normally starts compacting at 85% of the smaller applicable input allowance and aims to leave room for several more exchanges.
+Before each model step, Agent Lab counts the serialized messages and the effective tool definitions. Native definitions are counted in the tools field and JSON-mode definitions in the system message. Agent Lab normally starts compacting at 85% of the smaller applicable input allowance and aims to leave room for several more exchanges.
 
-| Setting | How Agentlab uses it |
+| Setting | How Agent Lab uses it |
 | --- | --- |
 | **Local character limit** | The installation's **max_context_chars** bounds the serialized working input. |
-| **Model context window** | When configured, Agentlab reserves the actual **Max output tokens** and estimates input at three serialized characters per token, plus 16 tokens for message formatting. The endpoint's tokenizer determines the actual usage. |
-| **Unreported model capacity** | Agentlab uses the local character limit. A specific context-length rejection from the endpoint can trigger one smaller retry of the model step. |
+| **Model context window** | When configured, Agent Lab reserves the actual **Max output tokens** and estimates input at three serialized characters per token, plus 16 tokens for message formatting. The endpoint's tokenizer determines the actual usage. |
+| **Unreported model capacity** | Agent Lab uses the local character limit. A specific context-length rejection from the endpoint can trigger one smaller retry of the model step. |
 
-Each handoff records a bounded account of earlier work and keeps recent exchanges. The latest user request stays intact. If you pause a goal to give Agentlab a restriction or correction, its next rounds retain your latest substantive message in full. The **/goal resume** command remains visible in the transcript and the runtime distinguishes it from those instructions. The runtime supplies the current role, tool list, selected Skills and goal state from their normal sources. A historical note cannot supply approval or establish that an action succeeded.
+Each handoff records a bounded account of earlier work and keeps recent exchanges. The latest user request stays intact. If you pause a goal to give Agent Lab a restriction or correction, its next rounds retain your latest substantive message in full. The **/goal resume** command remains visible in the transcript and the runtime distinguishes it from those instructions. The runtime supplies the current role, tool list, selected Skills and goal state from their normal sources. A historical note cannot supply approval or establish that an action succeeded.
 
-When sufficient space is available, Agentlab asks the selected model for a short handoff using an ordinary tool-free Chat Completions request. This request sees bounded historical excerpts and the prior checkpoint. Its response budget is capped at 512 tokens. The offline provider, an unavailable or malformed summary response, and a provider-limit retry use excerpts of the original conversation. Operators can customize the summarizer and the guidance for interpreting a compacted history through the installation's prompt overrides. [Summarizer prompt](../agent_harness/prompts/context-handoff.md) · [Compacted history guidance](../agent_harness/prompts/compacted-history.md) · [Role and system prompts](role-prompts.md)
+When sufficient space is available, Agent Lab asks the selected model for a short handoff using an ordinary tool-free Chat Completions request. This request sees bounded historical excerpts and the prior checkpoint. Its response budget is capped at 512 tokens. The offline provider, an unavailable or malformed summary response, and a provider-limit retry use excerpts of the original conversation. Operators can customize the summarizer and the guidance for interpreting a compacted history through the installation's prompt overrides. [Summarizer prompt](../agent_harness/prompts/context-handoff.md) · [Compacted history guidance](../agent_harness/prompts/compacted-history.md) · [Role and system prompts](role-prompts.md)
 
 ## Tool results and restarts
 
-Agentlab retains the latest tool request together with its matching results before requesting the next model step. Large results can appear as JSON previews carrying the success or error status and fields such as path, revision, SHA256 or exit code when present. Oversized arguments and reasoning from retained tool exchanges can also be abbreviated. The Activity view and saved chat still refer to the original tool operation. Compaction never dispatches a historical call.
+Agent Lab retains the latest tool request together with its matching results before requesting the next model step. Large results can appear as JSON previews carrying the success or error status and fields such as path, revision, SHA256 or exit code when present. Oversized arguments and reasoning from retained tool exchanges can also be abbreviated. The Activity view and saved chat still refer to the original tool operation. Compaction never dispatches a historical call.
 
 A per-conversation checkpoint records the covered prefix, its digest and the handoff text. Appending messages reuses it. Replacing a covered record invalidates it. Each delegated specialist has a separate checkpoint keyed to its own session. The current turn's role guidance, approval state and execution target follow that chat's normal routing.
 
