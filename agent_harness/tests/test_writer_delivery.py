@@ -213,6 +213,45 @@ def test_explicit_id_supports_the_same_metadata_edit_as_a_title(writer_library):
     assert (result["title"], result["revision"], result["id"]) == ("Dawn Crew", 2, first["id"])
 
 
+def test_explicit_id_answer_edit_identifies_loaded_record_and_accepts_only_its_changed_item(writer_library):
+    import asyncio
+    import json
+    service, prepare = writer_library
+    selected, other = service.checklist_titles()
+    turn = prepare(f"For the checklist {selected['id']}, the shift lead is now Avery Park. Update that same checklist.")
+    reference = json.loads(turn.writer.form_context.split("\n")[-1])
+    assert reference.get("id") == selected["id"] and reference["current_revision"] == 1
+    assert reference["current_answers"]["A2"] == {
+        "item_id": "lead", "criterion": "Name the shift lead.", "answer": "Sam Doe"}
+    assert reference["current_answers"]["A1"]["answer"] == "Maple Hill"
+    save = "save_request_checklist"
+    for args in ({"title": "Wrong title", "A2": "Avery Park"}, {"items": [{"id": "event", "response": "Avery Park"}]},
+                 {"items": [{"id": "lead", "response": "Avery Park"}], "A2": "Someone else"}):
+        with pytest.raises(HarnessError):
+            asyncio.run(turn.call(save, args))
+    updated = asyncio.run(turn.call(save, {"items": [{"id": "lead", "response": "Avery Park"}]}))
+    assert updated["id"] == selected["id"] and updated["revision"] == 2
+    assert [row["response"] for row in updated["items"]] == ["Maple Hill", "Avery Park"]
+    assert service.get_request_checklist(other["id"])["revision"] == 1
+
+
+def test_equivalent_flat_and_item_answers_apply_one_revision(writer_library):
+    import asyncio
+    service, prepare = writer_library
+    selected, _ = service.checklist_titles()
+    turn = prepare(f"Change the lead on checklist {selected['id']} to Taylor Gray.")
+    result = asyncio.run(turn.call("save_request_checklist", {
+        "A2": "Taylor Gray", "items": [{"id": "lead", "response": "Taylor Gray"}]}))
+    assert result["revision"] == 2 and result["items"][1]["response"] == "Taylor Gray"
+
+
+def test_presenting_an_updated_record_requires_a_receipt_on_a_bound_edit():
+    writer = WriterTurn("The Harbor Orchard one, please.")
+    writer.patch_keys = {"A2"}
+    assert writer.unsupported_claim("Here is the updated draft with the contact changed to Ash Rivera.")
+    assert not writer.unsupported_claim("Who should I enter as the contact?")
+
+
 def test_negative_followup_cannot_be_promoted_by_an_earlier_affirmative_clause(writer_library):
     _, prepare = writer_library
     choice = prepare("Can you fix my roster? Change the lead to Lee.").writer.clarification
