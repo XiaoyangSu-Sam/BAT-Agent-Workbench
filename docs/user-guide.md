@@ -24,6 +24,8 @@ Drag the right edge of the conversation sidebar to change its width. The top gri
 
 The editor supports tabs, syntax highlighting, line numbers, folding, search, undo and Ctrl+S. A dot means unsaved changes. Editable files must be UTF-8 text and at most 1 MB. Word, PDF and Excel files open a read-only document preview. Open **Agents**, choose **Request Writer** and select **Request checklists** to preview CSV content or learn a document for future requests. [Prepare and audit a checklist](request-checklists.md) Binary/protected files are rejected. If the file changed on disk, the app preserves your draft and reports a conflict. Reload from disk explicitly discards that draft after confirmation.
 
+An unsent chat message stays with its conversation when you switch chats. Refreshing the same browser tab restores the draft. A new conversation also keeps its unsent message for the selected workspace and chat project. A successful submission clears the submitted text. A failed submission leaves the draft available to retry. Closing the browser tab ends its draft storage session.
+
 ## Where chats are saved
 
 Agent Lab stores the transcript in `.harness/runs.sqlite3` under the Agent Lab startup root. The default root is the directory where you start `python -m agent_harness`. An explicit `--root` selects a different root. Changing the folder in the workbench changes the workspace for file tools. It does not relocate this database. The database also holds run events, projects, learned reference passages and request checklists. Stop Agent Lab and back up the entire `.harness/` directory together with its SQLite sidecar files. Keep that backup private.

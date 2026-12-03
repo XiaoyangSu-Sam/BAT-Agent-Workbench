@@ -126,6 +126,7 @@ const agentWorkbench = (() => {
         !all().some(agent => agent.id === id) || id === $("rolePicker").value) return;
     if (sessionId) await loadSession(null, id);
     else {
+      openComposerDraft(null, id);
       showRole({role_id: id});
       await loadSkills();
     }
@@ -146,17 +147,14 @@ const agentWorkbench = (() => {
       if (!sessionId) {
         const created = await createDraftSession("New task");
         if (revision !== config.workspace_revision || sessionId) return;
-        openedSession = created;
-        sessionId = created.id;
-        rememberSession(sessionId);
-        draftApprovalMode = null;
+        adoptDraftSession(created);
       }
       const id = sessionId, previous = $("rolePicker").value;
       const statusOnly = /^\/agent(?:\s+(?:status|list))?$/i.test(prompt.trim());
       const data = await api("/sessions/" + id + "/runs",
         {prompt, expected_role_id: statusOnly ? undefined : previous});
       if (id !== sessionId || revision !== config.workspace_revision) return;
-      if (fromComposer && $("prompt").value === draft) $("prompt").value = "";
+      if (fromComposer && $("prompt").value === draft) { $("prompt").value = ""; saveComposerDraft(); }
       if (!data.team_id && openedSession) openedSession.role_id = data.agent.id;
       if (previous !== data.agent.id) selectedSkills.clear();
       await listSessions();
@@ -165,7 +163,7 @@ const agentWorkbench = (() => {
       if (id !== sessionId || revision !== config.workspace_revision) return;
       error("");
       addMessage("user", prompt);
-      addMessage("assistant", data.message, undefined, undefined, "Agentlab");
+      addMessage("assistant", data.message, undefined, undefined, "Agent Lab");
       slashCommands.update();
     } catch (err) {
       if (revision === config.workspace_revision) error(err.message);
@@ -248,10 +246,10 @@ const agentWorkbench = (() => {
     const source = el("textarea"); source.id = "profileSource";
     source.rows = 10; source.maxLength = 80000; source.spellcheck = false;
     const sourceLabel = labeledControl("Profile definition", source);
-    const imports = el("div"), connectionField = labeledControl("Agentlab model connection", connection);
+    const imports = el("div"), connectionField = labeledControl("Agent Lab model connection", connection);
     imports.append(el("p", "New profiles are saved in .claude/agents/ as Claude Code Markdown.", "muted"),
       labeledControl("Source format", format), labeledControl("Open a local profile", file));
-    const promptHint = el("p", "These instructions apply to this Agentlab installation. Create a custom copy to change tools or preloaded Skills.", "muted");
+    const promptHint = el("p", "These instructions apply to this Agent Lab installation. Create a custom copy to change tools or preloaded Skills.", "muted");
     const definition = el("details"), editorTitle = el("summary");
     definition.open = true;
     const previewText = el("pre", "", "agent-preview");

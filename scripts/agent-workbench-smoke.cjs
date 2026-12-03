@@ -31,7 +31,7 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin, root}) => {
     const source = ["---", "name: " + name, "description: Read workspace facts.", "tools: [Read, Grep]", "---",
       "Report the relevant source lines."].join("\n");
     await agents.locator("#profileSource").fill(source);
-    await agents.getByLabel("Agentlab model connection").selectOption("specialist");
+    await agents.getByLabel("Agent Lab model connection").selectOption("specialist");
     await agents.getByRole("button", {name:"Preview", exact:true}).click();
     await agents.getByText("Reviewed profile: " + name).waitFor();
     await agents.getByRole("button", {name:"Save agent"}).click();

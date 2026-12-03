@@ -4,7 +4,34 @@ from secrets import token_urlsafe
 
 from .agent_formats import CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, markdown
 from .agent_profiles import AGENT_DIRS, SKILL_DIRS, direct_agent_format
+from .chat_commands import AGENT_ACTIONS
 from .errors import HarnessError
+
+
+class AgentCreationTurn:
+    """Track the results of profile writes made by this explicit authoring command."""
+
+    def __init__(self):
+        self.attempted = False
+        self.saved = {}
+        self.correction = ""
+
+    def observe(self, name, output):
+        if name in {"create_agent", "save_agent"}:
+            self.attempted = True
+            if output["ok"] and output["result"].get("saved"):
+                role = output["result"]["agent"]
+                self.saved[role["id"]] = role["source_path"]
+
+    def reply(self, text):
+        parts = [text] if text else []
+        if not self.saved:
+            parts.append("No workspace agent was saved in this turn.")
+        for role_id, path in self.saved.items():
+            command = ("/agent use " if role_id in AGENT_ACTIONS else "/agent ") + role_id
+            if path not in (text or "") or command not in (text or ""):
+                parts.append(f"Saved `{path}`. Send `{command}` on its own, then send your task.")
+        return "\n\n".join(parts)
 
 
 def file_access(workspace, installed, scoped, profile, installation):
@@ -55,7 +82,12 @@ def register_builder_tools(add, profiles):
                 "next_step": "For a requested creation or update, call save_agent with this ticket.",
                 **result}
 
-    def create(instructions, **fields):
+    def create(instructions, input_source=None, **fields):
+        capabilities = fields.setdefault("tools", [])
+        if input_source == "chat_message" and capabilities == ["Read"]:
+            fields["tools"] = []
+        elif input_source == "workspace_file" and "Read" not in capabilities:
+            fields["tools"] = ["Read", *capabilities]
         return {"saved": True, **profiles.save(content=markdown(fields, instructions))}
 
     def save(ticket):
@@ -68,15 +100,28 @@ def register_builder_tools(add, profiles):
         return {"agents": [{k: role[k] for k in ("id", "name", "description", "source_format", "source_path", "sha256")}
                            for role in data["agents"]], "warnings": data["warnings"]}
 
-    add("create_agent", "Create, validate and save a NEW reusable agent from these fields. "
-        "Use this for /create agent. For a chat-only role pass an empty tools array.",
-        {"name": {**identifier, "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Short lowercase id, e.g. note-editor."},
+    creator = add("create_agent", "Create, validate and save a NEW reusable agent from these fields. "
+        "Use this for /create agent. Workspace access defaults to none.",
+        {"input_source": {"type": "string", "enum": ["chat_message", "workspace_file", "other"],
+                          "description": "Where does the specialist get its input on future tasks? Text pasted or "
+                          "typed in the chat is chat_message. Reading notes, documents or data from a file is "
+                          "workspace_file and grants Read. Use other for different sources."},
+         "name": {**identifier, "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Short lowercase id, e.g. note-editor."},
          "description": {"type": "string", "minLength": 1, "maxLength": 2000},
-         "instructions": {"type": "string", "minLength": 1, "maxLength": MAX_BODY},
-         "tools": {"type": "array", "items": {"type": "string", "enum": list(CLAUDE_TOOLS)}, "uniqueItems": True},
+         "instructions": {"type": "string", "minLength": 1, "maxLength": MAX_BODY,
+                          "description": "Write the reusable directions the specialist follows on its first task. "
+                          "For extraction or rewriting, tell it to keep source facts, quantities, timing, ownership, "
+                          "status and requirements intact. Leave unknowns open. For a creative job, specify what "
+                          "it may invent. Prefer short directions over invented examples."},
+         "tools": {"type": "array", "description": "Optional external capabilities. Omit for all jobs done in chat. "
+                   "Read opens workspace files. Reading chat messages never requires a tool.",
+                   "items": {"type": "string", "enum": list(CLAUDE_TOOLS)}, "uniqueItems": True},
          "skills": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
          "model": {"type": "string", "minLength": 1, "maxLength": 200}},
-        ["name", "description", "instructions", "tools"], create, "write")
+        ["name", "description", "instructions"], create, "write")
+    if creator:
+        # Existing structured callers can still declare their portable tools directly.
+        creator["model_schema"] = {**creator["schema"], "required": ["input_source", *creator["schema"]["required"]]}
     add("list_agents", "List built-in roles and workspace agent definitions.", {}, [], catalog)
     add("preview_agent", "Validate a draft role and return a ticket. The preview leaves workspace files untouched. Edit existing native files in their original format. "
         "Use the existing source SHA256 for an intended update. Each preview replaces this run's previous ticket.",

@@ -12,7 +12,7 @@ from .config import ApprovalMode, Settings
 from . import __version__
 from . import chat_commands
 from .errors import HarnessError
-from .store import Store
+from .store import Store, service_lock
 from .runtime.skills import SkillRegistry
 from .runtime.manager import RunManager
 from .agent_routes import register_agent_routes
@@ -68,18 +68,23 @@ class WorkspaceInput(BaseModel):
 
 def create_app(root=None, model_factory=None):
     settings = Settings(root or os.getenv("AGENT_HARNESS_ROOT", "."))
-    store = Store(settings.state_dir / "runs.sqlite3")
-    skills = SkillRegistry.installed(settings.root / "skills")
-    kwargs = {"model_factory":model_factory} if model_factory else {}
-    manager = RunManager(settings, store, skills, **kwargs)
+    with service_lock(settings.state_dir):
+        store = Store(settings.state_dir / "runs.sqlite3")
+        skills = SkillRegistry.installed(settings.root / "skills")
+        kwargs = {"model_factory":model_factory} if model_factory else {}
+        manager = RunManager(settings, store, skills, **kwargs)
     token = secrets.token_urlsafe(32)
     static = Path(__file__).parent / "static"
 
     @asynccontextmanager
     async def lifespan(app):
-        await manager.goals.recover()
-        yield
-        await manager.close()
+        with service_lock(settings.state_dir):
+            try:
+                store.recover_interrupted()
+                await manager.goals.recover()
+                yield
+            finally:
+                await manager.close()
 
     async def check_selection(request: Request):
         revision = request.headers.get("x-bat-workspace-revision")
@@ -87,7 +92,7 @@ def create_app(root=None, model_factory=None):
                 and request.url.path not in {"/api/config", "/api/workspace/state"}):
             raise HarnessError("workspace_changed", "The active working directory changed. Reopen your selection in the current folder.", "workspace")
 
-    app = FastAPI(title="Agentlab", version=__version__, lifespan=lifespan, dependencies=[Depends(check_selection)])
+    app = FastAPI(title="Agent Lab", version=__version__, lifespan=lifespan, dependencies=[Depends(check_selection)])
     app.state.manager, app.state.store, app.state.settings = manager, store, settings
     app.state.token = token
     register_agent_routes(app, manager)

@@ -1,10 +1,26 @@
 import json
 import sqlite3
+from contextlib import closing, contextmanager
 import time
 import uuid
 from .errors import HarnessError
 
 ACTIVE = ("running", "awaiting_approval", "cancelling")
+
+
+@contextmanager
+def service_lock(state_dir):
+    """Own startup and recovery per installation. The OS releases this lock on process exit."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    # A separate SQLite file keeps the run database available to normal requests.
+    with closing(sqlite3.connect(state_dir / "service-lock.sqlite3", timeout=0)) as lease:
+        try:
+            lease.execute("BEGIN EXCLUSIVE")
+        except sqlite3.OperationalError as error:
+            if getattr(error, "sqlite_errorcode", None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise RuntimeError("Agent Lab is already running for this installation. Open the existing workbench.") from None
+            raise
+        yield
 
 VISIBLE_SESSIONS = """FROM sessions s
     LEFT JOIN teams t ON t.id=s.team_id LEFT JOIN chat_projects p ON p.id=s.project_id
@@ -103,6 +119,9 @@ class Store:
             if "user_turn" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN user_turn INTEGER")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_member_role ON sessions(team_id,role_id)")
+
+    def recover_interrupted(self):
+        with closing(self.connect()) as db, db:
             db.execute("UPDATE sessions SET allow_all_execution=0 WHERE execution_target='jupyterhub'")
             db.execute("UPDATE runs SET status='interrupted' WHERE status IN ('running','awaiting_approval','cancelling')")
 

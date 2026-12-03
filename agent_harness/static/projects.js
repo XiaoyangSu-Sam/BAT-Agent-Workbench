@@ -28,6 +28,12 @@ const chatProjects = (() => {
 
   function selectFilter(value) {
     sessionStorage.setItem(storageKey(), value);
+    if (!sessionId) {
+      const role = sessionStorage.getItem(newChatRoleKey()) || $("rolePicker").value || "general";
+      openComposerDraft(null, role);
+      agentWorkbench.showRole({role_id:role});
+      loadSkills().catch(err => error(err.message));
+    }
     renderSessions();
     return listSessions();
   }

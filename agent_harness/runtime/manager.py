@@ -236,7 +236,7 @@ class RunManager:
                                  request_knowledge=self.request_knowledge, mcp=self.mcp,
                                  user_wording=next((m["content"] for m in reversed(messages) if m["role"] == "user"), ""))
             if tools.writer and config.tool_mode != "disabled":
-                await run_worker(tools.writer.prepare, self.request_knowledge, tools.files, tools.entries)
+                await run_worker(tools.writer.prepare, self.request_knowledge, tools.files, tools.entries, messages)
             def save_receipt(report):
                 self.store.save_receipt(key, clean(report, secrets))
             tools.changes = TurnChanges(tools.files, save_receipt, self.store.receipt(key))

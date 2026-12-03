@@ -9,6 +9,23 @@ from agent_harness.runtime.files import FileTools
 from agent_harness.store import Store
 
 
+def test_file_save_claim_uses_evidence_for_the_named_file_only(settings):
+    store = Store(settings.state_dir / "claim.sqlite3")
+    run = store.create_run(store.create_session()["id"], "demo")
+    prompt = "Please save `action list.md` and notes.txt."
+    reply = "I saved `action list.md` and notes.txt."
+    check = lambda text: change_receipts.unconfirmed_file_claim(prompt, text, store, run)
+    store.save_receipt(run, {"files": [{"path": "notes.txt", "status": "added"}]})
+    assert check(reply) == ["action list.md"]
+    store.event(run, "tool_result", {"ok": True, "name": "write_file", "result": {"path": "action list.md"}})
+    assert check(reply) == []
+    store.save_receipt(run, {"files": [{"path": "notes.txt", "status": "deleted"}]})
+    assert check("I saved notes.txt.") == ["notes.txt"]
+    assert check("I couldn't save notes.txt.") == []
+    assert check("Here is an example:\n```text\nI saved notes.txt.\n```") == []
+    assert change_receipts.unconfirmed_file_claim("Explain the text in notes.txt.", reply, store, run) == []
+
+
 def test_observed_command_uses_current_dirty_bytes_and_records_failure(settings):
     root = settings.workspace
     (root / "untouched.txt").write_text("existing dirty work")

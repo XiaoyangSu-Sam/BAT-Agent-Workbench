@@ -120,7 +120,7 @@
         <label>Display name<input id="mcpName" required maxlength="80" autocomplete="off"></label>
         <label>HTTP endpoint<input id="mcpUrl" type="url" required placeholder="https://mcp.example.com/mcp"></label>
         <label>Authentication<select id="mcpAuth"></select></label><p id="mcpAuthHint" class="muted"></p>
-        <div id="mcpAuthFields"><p class="muted">Enter a value for this Agentlab process or name an environment variable.</p>
+        <div id="mcpAuthFields"><p class="muted">Enter a value for this Agent Lab process or name an environment variable.</p>
           <div id="mcpEmailFields"><label>Account email<input type="email" id="mcpEmail" autocomplete="off"></label>
           <label>Email environment variable<input id="mcpEmailEnv" autocomplete="off" placeholder="ATLASSIAN_EMAIL"></label></div>
           <label>Token for this process<input type="password" id="mcpToken" autocomplete="off"></label>

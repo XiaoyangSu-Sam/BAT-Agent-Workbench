@@ -3,8 +3,10 @@ import hashlib
 import json
 import time
 from .compaction import WorkingContext, limit_error
+from .change_receipts import unconfirmed_file_claim
 from .context import system_prompt, json_action
 from .model import ModelClient
+from ..agent_tools import AgentCreationTurn
 from ..errors import HarnessError
 from ..skill_import_routes import run_worker
 
@@ -23,6 +25,15 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     schema_prompt = "\nTools:\n" + json.dumps(schemas) if config.tool_mode == "json" and schemas else ""
     context = WorkingContext(store, session_id, messages, config, execution, schemas, client, prompt_root)
     writer = getattr(tools, "writer", None)
+    file_correction = ""
+    user_prompt = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
+    creation = (AgentCreationTurn() if requested_skill and requested_skill["id"] == "create-agent"
+                and "create_agent" in tool_names else None)
+    if writer and writer.clarification:
+        messages.append(writer.clarification)
+        store.save_messages(session_id, messages)
+        await emit("assistant", {"content": writer.clarification["content"]})
+        return
 
     async def deliver_writer_outcome():
         result = writer.reply()
@@ -34,8 +45,12 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     async def prepare(**retry):
         goal = goal_context() if callable(goal_context) else goal_context
         instruction = base_instruction + ("\n\n" + goal if goal else "") + schema_prompt
+        if file_correction:
+            instruction += "\n\n" + file_correction
         if writer and writer.correction:
             instruction += "\n\n" + writer.correction
+        if creation and creation.correction and not creation.attempted:
+            instruction += "\n\n" + creation.correction
         wire_input = messages
         if writer and writer.form_context:
             user_index = max(i for i, message in enumerate(messages) if message["role"] == "user")
@@ -71,6 +86,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                     offered = schemas
                     if writer and writer.correction and writer.fields and not writer.saved:
                         offered = [s for s in tools.schemas() if s["function"]["name"] == "save_request_checklist"]
+                    if creation and creation.correction and not creation.attempted and config.tool_mode == "native":
+                        offered = [s for s in schemas if s["function"]["name"] in {"create_agent", "preview_agent", "save_agent"}]
                     reply = await client.complete(view.wire, offered, emit, tools=bool(offered))
                     break
                 except HarnessError as exc:
@@ -104,7 +121,18 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 reply["tool_calls"] = calls
         if config.tool_mode == "disabled" and calls:
             raise HarnessError("tools_disabled", "Provider returned tools while chat-only mode is enabled.", "model")
-        if writer and not calls and (writer.unsupported_claim(text) or writer.redundant_confirmation(text)):
+        if creation and not calls:
+            if not creation.attempted and not creation.correction and step + 1 < limit:
+                creation.correction = ("You are Agent Builder. The user selected /create agent. If they asked for a new "
+                                       "role, return a create_agent call now with a name, description and reusable "
+                                       "instructions. For an update, use its preview ticket. Omit tools for chat, and use "
+                                       "Read when the job opens a workspace file. Inputs are supplied when the role is "
+                                       "used. Follow explicit requests to preview or wait. Ask only about a decision "
+                                       "needed to define the role itself.")
+                continue
+            text = reply["content"] = creation.reply(text)
+        selected_edit = writer and writer.patch_keys is not None and not writer.saved and not writer.correction
+        if writer and not calls and (selected_edit or writer.unsupported_claim(text) or writer.redundant_confirmation(text)):
             if not writer.correction and step + 1 < limit and "save_request_checklist" in tool_names:
                 if not writer.fields and writer.redundant_confirmation(text):
                     record = next(iter(writer.snapshots.values()))
@@ -124,6 +152,20 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if writer and not calls and (writer.saved or writer.failed or writer.last_error):
             text = reply["content"] = writer.reply()
             reply["_request_downloads"] = [record["download_url"] for record in writer.saved.values()]
+        unconfirmed = unconfirmed_file_claim(user_prompt, text, store, run_id) if not writer else []
+        if unconfirmed:
+            if calls:
+                text = reply["content"] = None
+            elif not file_correction and step + 1 < limit and "write_file" in tool_names:
+                file_correction = ("No workspace save was recorded for " + ", ".join(unconfirmed) +
+                                   ". For an authorized write, use the appropriate tool. Otherwise describe what remains.")
+                continue
+            else:
+                notice = "Agent Lab could not verify that this turn saved " + ", ".join(unconfirmed) + "."
+                messages.append({"role": "assistant", "content": notice})
+                store.save_messages(session_id, messages)
+                await emit("assistant", {"content": notice})
+                raise HarnessError("file_save_unconfirmed", notice)
         # Local display metadata; wire_messages removes it from subsequent requests.
         reply["_model_elapsed_ms"] = elapsed_ms
         for call in calls:
@@ -171,6 +213,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                              "content":json.dumps(output, ensure_ascii=False)})
             store.save_messages(session_id, messages)
             await emit("tool_result", {"call_id":call["id"],"name":name,**output})
+            if creation:
+                creation.observe(name, output)
             if writer and name == "save_request_checklist":
                 writer.last_error = None if output["ok"] else output["error"]["message"]
             if not output["ok"] and output["error"]["code"] == "approval_denied":
@@ -182,9 +226,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 raise HarnessError("mcp_outcome_unknown", output["error"]["message"], "mcp")
             if not output["ok"] and output["error"]["code"] in {"hub_execution_unknown", "hub_output_not_saved"}:
                 raise HarnessError(output["error"]["code"], output["error"]["message"], "jupyterhub")
-        if writer and writer.failed:
-            # A store outage is a terminal tool outcome. Deliver the submitted draft even
-            # when the provider would fail or spend its remaining budget on a retry.
+        if writer and (writer.failed or (writer.patch_keys is not None and writer.saved)):
+            # The final receipt or recoverable draft is already known for this operation.
             await deliver_writer_outcome()
             return
     if writer and (writer.saved or writer.failed):

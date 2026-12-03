@@ -2,7 +2,7 @@ import argparse
 import os
 
 def main():
-    parser = argparse.ArgumentParser(description="Agentlab")
+    parser = argparse.ArgumentParser(description="Agent Lab")
     parser.add_argument("--root", default=".", help="Project config/skills root")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--demo", action="store_true", help="Explicit offline scripted model")

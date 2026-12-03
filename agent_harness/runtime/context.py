@@ -28,6 +28,8 @@ def system_prompt(skills, mode, profile=None, *, tool_names=None, hub_status=Non
     sections = [prompt_text("shared", prompt_root)]
     if profile is not None:
         sections.append(f"Active agent: {profile['name']} ({profile['id']})\n{profile['instructions']}")
+        if profile.get("builtin") is False:
+            sections.append(prompt_text("workspace-agent", prompt_root))
     sections.extend(prompt_text(guide, prompt_root) for guide, tools in TOOL_GUIDES.items() if names & tools)
     if not names:
         sections.append(prompt_text("text-only", prompt_root))

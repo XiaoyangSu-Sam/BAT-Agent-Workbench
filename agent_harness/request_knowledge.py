@@ -354,6 +354,14 @@ class RequestKnowledge:
                                 "audit_status": view["audit"]["status"] if view["audit"] else "unaudited"})
         return {"checklists": records}
 
+    def checklist_titles(self, *, file_tools=None):
+        """Look up titles without opening all the supporting documents."""
+        sources = _Sources(self.settings, file_tools)
+        with closing(self.store.connect()) as db:
+            return [dict(row) for row in db.execute(
+                "SELECT id,title,revision FROM request_checklists WHERE workspace=? ORDER BY title COLLATE NOCASE,id",
+                (sources.workspace,))]
+
     def save_request_checklist(self, title, request, items, checklist_id=None, expected_revision=None, *,
                                author_session, file_tools=None):
         sources = _Sources(self.settings, file_tools)

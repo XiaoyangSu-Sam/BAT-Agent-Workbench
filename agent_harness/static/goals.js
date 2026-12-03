@@ -39,7 +39,7 @@ const goalUI = (() => {
     const id = sessionId, draft = $("prompt").value;
     if (!id) {
       render(null, "No goal in this conversation. Type /goal followed by the outcome you want.");
-      if (fromComposer) $("prompt").value = "";
+      if (fromComposer) { $("prompt").value = ""; saveComposerDraft(); }
       return;
     }
     if (action === "resume" && hasDirty()) { error("Save your open files before resuming this goal."); return; }
@@ -48,7 +48,7 @@ const goalUI = (() => {
       const data = await api("/sessions/" + id + "/runs", {prompt: "/goal " + action});
       if (id !== sessionId) return;
       ++request;
-      if (fromComposer && $("prompt").value === draft) $("prompt").value = "";
+      if (fromComposer && $("prompt").value === draft) { $("prompt").value = ""; saveComposerDraft(); }
       render(data.goal, data.goal ? "" : "No goal in this conversation. Type /goal followed by the outcome you want.");
       error("");
       if (data.run_id) {

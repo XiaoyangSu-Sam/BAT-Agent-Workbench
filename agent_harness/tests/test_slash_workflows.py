@@ -49,9 +49,9 @@ def test_typing_creation_commands_registers_working_files_in_the_same_chat(setti
                         "content": "---\nname: count-changes\ndescription: Count edits.\n---\nCollect the amber change count."}
             elif task.startswith("/create agent"):
                 assert "preview_agent" in system and "create-agent" in system
-                if self.step == 0:
+                if self.step == 1:
                     name, args = "preview_agent", {"content": "---\nname: count-reader\ndescription: Count project changes.\ntools: [Read]\n---\nInspect the count."}
-                elif self.step == 1:
+                elif self.step == 2:
                     previous = messages[-1]["content"].removeprefix("TOOL_RESULT ")
                     name, args = "save_agent", {"ticket": json.loads(previous)["result"]["ticket"]}
             self.step += 1
@@ -74,12 +74,15 @@ def test_typing_creation_commands_registers_working_files_in_the_same_chat(setti
         assert {"create_agent", "preview_agent", "save_agent", "read_file", "list_skills"} <= set(tools)
         assert {"delegate_task", "save_request_checklist", "run_command", "write_file"}.isdisjoint(tools)
         assert (settings.workspace / ".claude/agents/count-reader.md").is_file()
+        final = [event["data"]["content"] for event in creation["events"] if event["type"] == "assistant"][-1]
+        assert ".claude/agents/count-reader.md" in final and "/agent count-reader" in final
         invoked = complete(client, session, "/count-changes Please count this.")
         assert any(e["type"] == "command_selected" and e["data"]["skill_id"] == "count-changes" for e in invoked["events"])
         assert "Collect the amber change count." in requests[-1][1]
         followup = complete(client, session, "Ordinary follow-up.")
         assert any("run_command" in e["data"]["tool_names"] for e in followup["events"] if e["type"] == "context_prepared")
         assert "Collect the amber change count." not in requests[-1][1]
+        assert not any("count-reader.md" in e["data"]["content"] for e in followup["events"] if e["type"] == "assistant")
         stored = client.get("/api/sessions/" + session).json()
         assert [m["content"] for m in stored["messages"] if m["role"] == "user"] == [
             "/creat skill Count changes in a diff", "/create agent Build a read-only count reader.",
