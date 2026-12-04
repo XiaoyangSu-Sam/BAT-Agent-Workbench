@@ -147,9 +147,11 @@ class ToolRegistry:
             self.files.target(args["path"], write=name == "run_jupyter_notebook_cell")
         return self.entries[name]
 
-    async def call(self, name, args):
+    async def call(self, name, args, *, check_current=None):
         entry = self.validate(name, args)
         async def invoke():
+            if check_current is not None:
+                check_current()
             if name in ("list_files", "read_file", "read_document", "search_files", "read_diff"):
                 return await run_worker(lambda: entry["fn"](**args))
             result = entry["fn"](**args)
@@ -158,7 +160,8 @@ class ToolRegistry:
         async def observed():
             return await self.changes.observe(name, args, invoke) if self.changes is not None else await invoke()
 
-        if self.operation_lock is not None and (entry["kind"] in MUTATIONS or name == "list_available_skills"):
+        request_changes = {"learn_document", "save_request_checklist", "audit_request_checklist"}
+        if self.operation_lock is not None and (entry["kind"] in MUTATIONS or name in request_changes | {"list_available_skills"}):
             async with self.operation_lock:
                 if self.team_tools is not None and entry["kind"] in MUTATIONS:
                     self.team_tools.check_operation()

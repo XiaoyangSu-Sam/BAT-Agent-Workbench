@@ -11,6 +11,10 @@ from ..errors import HarnessError
 from ..skill_import_routes import run_worker
 
 
+class RunSteered(Exception):
+    """The user queued a correction before this action could start."""
+
+
 def writer_outcome(writer, store, run_id):
     parts = [writer.reply()]
     targets = workspace_export_targets(writer.wording)
@@ -37,7 +41,8 @@ async def deliver_writer_outcome(writer, messages, store, run_id, session_id, em
 async def run_turn(run_id, session_id, messages, config, tools, skills, execution,
                    store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None,
                    claim_step=None, prompt_root=None, requested_skill=None, selected_skills=(), authoring_request=None,
-                   goal_context=None, seen_calls=None):
+                   goal_context=None, seen_calls=None, check_current=None):
+    check_current = check_current or (lambda **_: None)
     seen = set() if seen_calls is None else seen_calls
     if config.tool_mode == "native" and not config.supports_native_tools():
         config = config.model_copy(update={"tool_mode": "disabled"})
@@ -63,6 +68,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     creation = (AgentCreationTurn() if (creating and "create_agent" in tool_names)
                 or (teaching and "save_agent" in tool_names) else None)
     if writer and writer.clarification:
+        check_current(final=True)
         messages.append(writer.clarification)
         store.save_messages(session_id, messages)
         await emit("assistant", {"content": writer.clarification["content"]})
@@ -121,6 +127,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         return view, adjusted
 
     for step in range(limit):
+        check_current()
         if claim_step is not None:
             claim_step()
         offered = schemas
@@ -155,6 +162,12 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                     skill_inputs = skill_input_evidence(view.history, preloaded, explicit)
                     if skill_inputs:
                         await emit("skill_model_input", {"step": step + 1, "attempt": context_attempt + 1, "skills": skill_inputs})
+                    check_current()
+                    for message in view.history:
+                        message_id = message.get("_steering_id")
+                        if message_id and store.apply_run_message(run_id, message_id):
+                            await emit("run_message_applied", {"message_id": message_id, "content": message["content"],
+                                                               "step": step + 1})
                     reply = await client.complete(view.wire, offered, emit, tools=bool(offered))
                     break
                 except HarnessError as exc:
@@ -177,6 +190,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         finally:
             elapsed_ms = max(0, round((time.monotonic()-started)*1000))
             await emit("model_wait_finished", {"step":step+1, "elapsed_ms":elapsed_ms, "outcome":outcome})
+        check_current()
         if reply.get("_usage"):
             await emit("token_usage", {"model":config.model, "model_context_window":context.context_window, **reply["_usage"]})
         reasoning = reply.get("_reasoning")
@@ -237,6 +251,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 store.save_messages(session_id, messages)
                 await emit("assistant", {"content": notice})
                 raise HarnessError("file_save_unconfirmed", notice)
+        if not calls:
+            check_current(final=True)
         # Local display metadata; wire_messages removes it from subsequent requests.
         reply["_model_elapsed_ms"] = elapsed_ms
         for call in calls:
@@ -257,6 +273,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             raw = call["function"]["arguments"]
             args = None
             try:
+                check_current()
                 try:
                     args = json.loads(raw)
                 except (ValueError, TypeError) as exc:
@@ -269,12 +286,15 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                     needs = not (execution_allowed and execution_allowed())
                 if needs and not await approve(call["id"], name, args):
                     raise HarnessError("approval_denied", "The user declined this operation. Do not retry it without new authorization.", "tool")
+                check_current()
                 if kind == "preauthorized_deployment" and not needs:
                     await run_worker(entry["authorize_preconfigured"], args, run_id, call["id"])
                 # Persist the start event before touching the filesystem/process.
                 await emit("tool_started", {"call_id":call["id"],"name":name})
-                result = await tools.call(name, args)
+                result = await tools.call(name, args, check_current=check_current)
                 output = {"ok":True,"result":result}
+            except RunSteered:
+                output = {"ok": False, "error": HarnessError("run_steered", "Skipped after a user correction.", "tool").as_dict()}
             except HarnessError as exc:
                 output = {"ok":False,"error":exc.as_dict()}
             except (OSError, ValueError, TypeError):
@@ -300,7 +320,9 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 raise HarnessError("mcp_outcome_unknown", output["error"]["message"], "mcp")
             if not output["ok"] and output["error"]["code"] in {"hub_execution_unknown", "hub_output_not_saved"}:
                 raise HarnessError(output["error"]["code"], output["error"]["message"], "jupyterhub")
+        check_current()
         if writer and (writer.failed or (writer.patch_keys is not None and writer.saved)):
+            check_current(final=True)
             # The final receipt or recoverable draft is already known for this operation.
             await deliver_writer_outcome(writer, messages, store, run_id, session_id, emit)
             return

@@ -1,5 +1,6 @@
 "use strict";
 let boardInitialized=false,submitting=false;
+let pendingRunMessage=null;
 async function enterWorkbench(){
  const entryGeneration = generation, entryRole = $("rolePicker").value;
  $("workbench").classList.remove("hidden");showConfig();await refreshFiles();await loadSkills();await agentWorkbench.refresh();
@@ -21,6 +22,7 @@ async function send(event){
  if (await slashCommands.consumeAgentCommand()) return;
  const goalAction=goalUI.control(prompt);
  if(goalAction){await goalUI.command(goalAction,true);return;}
+ if(busy&&runId){await sendRunMessage(prompt);return;}
  if(busy||submitting||savingApprovalMode)return;
  const modelId=agentWorkbench.current()?.model_id||$("model").value;
  if(!modelId){showConnection(false);return;}
@@ -40,6 +42,22 @@ async function send(event){
  }catch(e){error(e.message);setBusy(false);setRunStatus("failed");communication("failed","Request failed · "+e.message);}
  finally{submitting=false;}
  if(submittedGeneration!==undefined)await poll(submittedGeneration);
+}
+async function sendRunMessage(content){
+ if(submitting)return;
+ const target=runId, mine=generation, delivery=$("runMessageTiming").value;
+ if(!pendingRunMessage||pendingRunMessage.target!==target||pendingRunMessage.content!==content||pendingRunMessage.delivery!==delivery)
+  pendingRunMessage={target,content,delivery,message_id:crypto.randomUUID()};
+ const {message_id}=pendingRunMessage;
+ submitting=true;goalUI.updateSend();
+ try{
+  await api("/runs/"+target+"/messages",{message_id,content,delivery});
+  pendingRunMessage=null;
+  if(mine!==generation)return;
+  if($("prompt").value.trim()===content){$("prompt").value="";saveComposerDraft();}
+  communication("sending",delivery==="steer"?"Correction queued":"Message queued for after success");
+ }catch(err){if(mine===generation)error(err.message);}
+ finally{submitting=false;goalUI.updateSend();}
 }
 async function decide(approved,allowAll=false){
  const mine=generation, selectedRun=runId, selectedApproval=approvalId;

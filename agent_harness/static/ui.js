@@ -304,7 +304,7 @@ async function listSessions(){
 function createDraftSession(title){
  return api("/sessions",{title,approval_mode:draftApprovalMode,role_id:$("rolePicker").value||"general",project_id:chatProjects.draftProject(),workspace:config.workspace});
 }
-function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");setRunStatus("ready");contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
+function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runMessageTiming").classList.add("hidden");$("runMessageTiming").value="steer";$("unsentRunMessages").classList.add("hidden");$("unsentRunMessages").replaceChildren();setRunStatus("ready");contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
 function clearMessages(){$("messages").replaceChildren();$("welcome").classList.remove("hidden");}
 async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged=false){if(submitting&&!workspaceChanged)return;$("workArea").classList.remove("history-open");const mine=++generation;
  openComposerDraft(id, draftRoleId || $("rolePicker").value || "general");
@@ -368,6 +368,8 @@ function renderEvent(event,initial,modelId){
  if(event.type==="tool_result"&&["read_skill","read_skill_resource"].includes(d.name))
   title=d.ok?"Skill read · "+d.result.skill_id:"Skill read failed";
  if(event.type==="skill_catalog")title="Skill catalog metadata · "+d.count+" entries";
+ if(event.type==="run_message_queued")title=d.delivery==="steer"?"Correction queued":"Message queued for after success";
+ if(event.type==="run_message_applied")title="Correction applied";
  detail.append(el("summary",title+" · "+new Date(event.time*1000).toLocaleTimeString()));
  if(event.type==="skill_model_input"){
   const included=el("ul"), sources={user_selection:"selected for this turn",preload:"always loaded",tool_read:"retained tool result"};
@@ -402,6 +404,7 @@ function renderEvent(event,initial,modelId){
  }
  if(event.type==="completed")communication("idle","Ready · Last task completed");
  if(event.type==="cancelled")communication("idle","Stopped · No request in progress");
+ if(event.type==="run_message_applied"&&!initial){addMessage("user",d.content);scrollChat();}
  if(event.type==="model_retry")communication("retrying","Retrying connection…");
  if(event.type==="tool_requested"){addToolCard(d.call_id,d.name,d.arguments);$("thinkingText").textContent=toolLabels[d.name]||d.name;scrollChat();}
  if(event.type==="tool_result"){
@@ -444,7 +447,23 @@ async function poll(mine,initial=false){
  }else{
   $("approvalCommand").hidden=true;$("approvalCommand").textContent="";
  }
- const active=["running","awaiting_approval","cancelling"].includes(data.status);setBusy(active);setRunStatus(data.status);
+ const active=["running","awaiting_approval","cancelling"].includes(data.status);
+ const timing=$("runMessageTiming"), steering=Boolean(data.accepts_steering);
+ timing.classList.toggle("hidden",!active);
+ if(timing.options[0].disabled&&steering)timing.value="steer";
+ timing.options[0].disabled=!steering;
+ if(!steering)timing.value="after_success";
+ setBusy(active);setRunStatus(data.status);
+ const held=$("unsentRunMessages");
+ held.classList.toggle("hidden",active||!data.queued_messages?.length);
+ if(!active){
+  held.replaceChildren(...(data.queued_messages||[]).map(item=>{
+   const row=el("div"), use=el("button","Use as draft","secondary");use.type="button";
+   use.onclick=()=>{const input=$("prompt");input.value=[input.value.trim(),item.content].filter(Boolean).join("\n\n");input.dispatchEvent(new Event("input"));input.focus();};
+   row.append(el("span",item.content),use);return row;
+  }));
+  if(data.followup_run_id&&data.followup_run_id!==runId){await loadSession(sessionId);return;}
+ }
  if(!active){$("approval").classList.add("hidden");if(data.events.length<200){showTurnChanges(data,true);scrollChat();}await refreshFiles();await syncOpenFiles();}
  if(data.error)error(data.error.message+(data.error.suggestions?" "+data.error.suggestions.join(" "):""));
  if(active||data.events.length===200)setTimeout(()=>poll(mine,initial&&data.events.length===200),data.events.length===200?20:700);

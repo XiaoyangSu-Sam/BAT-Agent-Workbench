@@ -115,7 +115,8 @@
      <div id="contextChips" class="context-chips"></div>
      <span id="composerHelp" class="sr-only">Type / to choose an agent, Skill or command. Press Control or Command and Enter to send.</span>
      <textarea id="prompt" rows="2" placeholder="Message the agent, or type / for agents and Skills…" aria-label="Message to the agent" aria-describedby="composerHelp" aria-autocomplete="list" aria-controls="slashList" aria-haspopup="listbox"></textarea>
-     <div class="composer-footer"><label class="context-check" title="Include the open file’s path with your message"><input id="attachFile" type="checkbox">Current file</label><span id="runStatus" class="agent-run-state" data-state="ready" role="status">Ready</span><span class="key-hint">Ctrl ↵</span><button id="cancel" type="button" class="stop-btn hidden">Stop</button><button id="send" class="send-btn" aria-label="Send message" title="Send message"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button></div>
+     <div id="unsentRunMessages" aria-label="Unsent run messages" class="hidden"></div>
+     <div class="composer-footer"><label class="context-check" title="Include the open file’s path with your message"><input id="attachFile" type="checkbox">Current file</label><span id="runStatus" class="agent-run-state" data-state="ready" role="status">Ready</span><span class="key-hint">Ctrl ↵</span><select id="runMessageTiming" class="hidden" aria-label="When to send"><option value="steer">Current task</option><option value="after_success">After success</option></select><button id="cancel" type="button" class="stop-btn hidden">Stop</button><button id="send" class="send-btn" aria-label="Send message" title="Send message"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button></div>
     </form>
     <div class="chat-meta">
      <div class="model-and-policy">

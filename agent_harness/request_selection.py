@@ -14,7 +14,7 @@ _HOLD = re.compile(
     r"|\b(?:hypothetically|hypothetical|what if|thinking (?:of|about)|might (?:want|change|edit))\b"
     r"|^(?:no\b|not\b|wait\b|stop\b|skip\b)|\b(?:just|only)\s+(?:explain|show|preview|list)\b"
     r"|\b(?:only|just)\s+(?:want|need)\s+(?:an?\s+)?(?:explanation|preview|list|summary)\b"
-    r"|\b(?:ask me|confirm first|preview first|before saving|changed my mind|only if|after I approve)\b"
+    r"|\b(?:ask me|confirm first|preview first|preview only|before saving|changed my mind|only if|after I approve)\b"
     r"|\b(?:leave|keep)\s+[^.!?;\n]{0,75}?\b(?:unchanged|alone|as (?:it is|they are))\b"
     r"|(?:不要|先别|暂不|别|不用)(?:直接)?(?:改|修|更新|保存)|取消|只(?:想|需)?(?:解释|看)|不是", re.I)
 _QUESTION = re.compile(r"^(?:who|what|where|which|why|how|when|is (?:it|this|that)|has|was|did|"

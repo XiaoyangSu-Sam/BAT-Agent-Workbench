@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import NamedTuple
 from .context import repair_incomplete
 from .model import ModelClient
-from .turn import deliver_writer_outcome, run_turn
+from .turn import RunSteered, deliver_writer_outcome, run_turn
 from .change_receipts import TurnChanges
 from .tools import MUTATIONS, ToolRegistry
 from .. import chat_commands
@@ -117,7 +117,27 @@ class RunManager:
         pending = self.approvals.get(run_id)
         if pending and not pending.future.done() and pending.delivery_preview:
             run["pending_delivery_approval"] = pending.delivery_preview
+        budget = self.budgets.get(run_id)
+        run["accepts_steering"] = (run["status"] in {"running", "awaiting_approval"} and bool(run["steering_open"])
+                                   and not (budget and budget.goal_run == run_id))
+        run["queued_messages"] = self.store.queued_run_messages(run_id, "steer") + self.store.queued_run_messages(run_id, "after_success")
+        run["followup_run_id"] = self.store.followup_run(run_id)
         return run
+
+    def queue_run_message(self, key, message_id, content, delivery):
+        self.run(key, 2**63 - 1)
+        if delivery not in {"steer", "after_success"} or not content.strip():
+            raise HarnessError("invalid_run_message", "Enter a message and choose when to apply it.", "runtime")
+        budget = self.budgets.get(key)
+        if delivery == "steer" and budget and budget.goal_run == key:
+            raise HarnessError("run_input_closed", "Use Stop or queue a message for after this goal finishes.", "runtime")
+        message, added = self.store.queue_run_message(key, message_id, content.strip(), delivery)
+        if added:
+            self.store.event(key, "run_message_queued", {"message_id": message_id, "delivery": delivery})
+        pending = self.approvals.get(key)
+        if added and delivery == "steer" and pending and not pending.future.done():
+            pending.future.set_result(None)
+        return message
 
     def session_busy(self, session_id):
         self._check_session(self.store.session_scope(session_id))
@@ -126,7 +146,7 @@ class RunManager:
                              (session_id, *ACTIVE)).fetchone()
         return row is not None
 
-    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=()):
+    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=(), followup_parent=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
@@ -215,7 +235,7 @@ class RunManager:
             execution.approval_mode = max((execution.approval_mode, budget.goal_policies[parent]), key=modes.index)
         key = self.store.begin_run(session_id, model_id, messages, handoff,
                                    bind_goal=(lambda db, rid, model: self.goals.bind(db, goal, rid, model)) if goal else None,
-                                   recover_run=goal["run_id"] if recovery else None)
+                                   recover_run=goal["run_id"] if recovery else None, followup_parent=followup_parent)
         if goal:
             budget.goal_run = key
         if budget.goal_run:
@@ -231,6 +251,13 @@ class RunManager:
         session_id = session["id"]
         pursuit = None
         tools = None
+        def check_current(*, final=False):
+            if final and goal is None:
+                if not self.store.seal_steering(key):
+                    raise RunSteered()
+            elif self.store.steer_pending(key):
+                raise RunSteered()
+
         async def emit(kind, data):
             safe = clean(data, secrets)
             self.store.event(key, kind, safe)
@@ -257,6 +284,7 @@ class RunManager:
                           "delivery_revision": details.get("revision"),
                           "delivery_stage": details.get("approval_operation") or name}
                 preview = clean({"approval_id": approval_id, "cwd": details["cwd"], "argv": details["argv"]}, secrets)
+            check_current()
             can_allow_all = kind == "execute" and not always_ask
             if kind == "mcp_write":
                 target["execution_target"] = self.mcp.approval_target(args["server"])
@@ -275,6 +303,11 @@ class RunManager:
             try:
                 accepted = await asyncio.wait_for(future, 600)
                 self.store.status(key, "running")
+                if accepted is None:
+                    await emit("approval_resolved", {"approved": False, "superseded": True,
+                                                     "approval_id": approval_id, "call_id": call_id})
+                    raise RunSteered()
+                check_current()
                 await emit("approval_resolved", {"approved":accepted, "approval_id":approval_id, "call_id":call_id})
                 if accepted and entry.get("approve_once"):
                     entry["approve_once"](args, approval_id, key, call_id)
@@ -299,25 +332,42 @@ class RunManager:
                            "skill_id": command.get("skill_id"), "skill_sha256": (requested_skill or {}).get("sha256")})
             coordinates = profile["id"] in ("general", "product-manager")
             team_tools = TeamTools(self, session, key) if session["team_id"] or coordinates else None
-            tools = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
-                                 profiles=self.profiles, profile=profile, team_tools=team_tools, operation_lock=self.workspace_lock,
-                                 request_knowledge=library, mcp=self.mcp,
-                                 user_wording=next((m["content"] for m in reversed(messages) if m["role"] == "user"), ""),
-                                 teaching=teaching)
-            if tools.writer and config.tool_mode != "disabled":
-                await run_worker(tools.writer.prepare, library, tools.files, tools.entries, messages)
+            async def registry():
+                wording = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+                result = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
+                                      profiles=self.profiles, profile=profile, team_tools=team_tools,
+                                      operation_lock=self.workspace_lock, request_knowledge=library, mcp=self.mcp,
+                                      user_wording=wording, teaching=teaching)
+                if result.writer and config.tool_mode != "disabled":
+                    await run_worker(result.writer.prepare, library, result.files, result.entries, messages)
+                return result
+
+            tools = await registry()
             def save_receipt(report):
                 self.store.save_receipt(key, clean(report, secrets))
             tools.changes = TurnChanges(tools.files, save_receipt, self.store.receipt(key))
             save_receipt(tools.changes.report())
             async def run_round(*, claim_step=budget.claim, **options):
-                await run_turn(key, session_id, messages, config, tools, self.skills,
-                               execution, self.store, emit, approve, self.model_factory,
-                               execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
-                               profile=profile, claim_step=claim_step, requested_skill=requested_skill,
-                               selected_skills=selected_skills,
-                               authoring_request=command and command["kind"],
-                               prompt_root=self.settings.root, **options)
+                nonlocal tools
+                options.setdefault("seen_calls", set())
+                while True:
+                    try:
+                        await run_turn(key, session_id, messages, config, tools, self.skills,
+                                       execution, self.store, emit, approve, self.model_factory,
+                                       execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
+                                       profile=profile, claim_step=claim_step, requested_skill=requested_skill,
+                                       selected_skills=selected_skills, authoring_request=command and command["kind"],
+                                       prompt_root=self.settings.root, check_current=check_current, **options)
+                        return
+                    except RunSteered:
+                        if tools.writer and (tools.writer.saved or tools.writer.failed):
+                            await deliver_writer_outcome(tools.writer, messages, self.store, key, session_id, emit)
+                        messages[:] = repair_incomplete(messages)
+                        self.store.apply_steering(key, session_id, messages)
+                        if tools.writer:
+                            changes = tools.changes
+                            tools = await registry()
+                            tools.changes = changes
             if goal:
                 pursuit = GoalRun(self.goals, goal, key, tools, secrets)
                 await pursuit.run(messages, run_round, budget)
@@ -327,6 +377,17 @@ class RunManager:
             await self.teams.finish(key, "completed", clean(result, secrets))
             self.store.status(key, "completed")
             await emit("completed", {})
+            followups = self.store.queued_run_messages(key, "after_success")
+            if followups and not self.closing:
+                prompt = "\n\n".join(item["content"] for item in followups)
+                try:
+                    followup_id = self.start(session_id, prompt, model_id, followup_parent=key)
+                except HarnessError as exc:
+                    await emit("run_followup_waiting", {"message": exc.message})
+                except Exception:
+                    await emit("run_followup_waiting", {"message": "Could not start the queued message. Open it as a draft."})
+                else:
+                    await emit("run_followup_started", {"run_id": followup_id, "count": len(followups)})
         except asyncio.CancelledError:
             if tools and tools.writer and (tools.writer.saved or tools.writer.failed):
                 await deliver_writer_outcome(tools.writer, messages, self.store, key, session_id, emit)

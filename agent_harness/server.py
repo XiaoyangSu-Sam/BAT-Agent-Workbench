@@ -45,6 +45,11 @@ class Decision(BaseModel):
     approved: bool
     allow_all_execution: bool = False
 
+class RunMessageInput(BaseModel):
+    message_id: str = Field(min_length=1, max_length=128)
+    content: str = Field(min_length=1, max_length=50000)
+    delivery: Literal["steer", "after_success"] = "steer"
+
 class ExecutionApprovalInput(BaseModel):
     allow_all: bool
 
@@ -520,6 +525,10 @@ def create_app(root=None, model_factory=None):
     @app.get("/api/runs/{run_id}")
     async def run_status(run_id: str, after: int=0):
         return manager.run(run_id, max(0, after))
+
+    @app.post("/api/runs/{run_id}/messages")
+    async def run_message(run_id: str, value: RunMessageInput):
+        return manager.queue_run_message(run_id, value.message_id, value.content, value.delivery)
 
     @app.get("/api/runs/{run_id}/changes")
     async def run_changes(run_id: str):
