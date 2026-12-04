@@ -4,7 +4,7 @@ from .files import FileTools
 from .documents import read_document
 from .processes import ProcessTools
 from .skills import SKILL_PAGE_SIZE
-from .web_search import MAX_QUERY_CHARS, configured_search_provider, web_search
+from .web_search import MAX_QUERY_CHARS, configured_search_provider, fallback_search_provider, web_search
 from ..agent_profiles import AgentProfiles
 from ..browser_testing import register_browser_tools
 from ..agent_tools import file_access, register_builder_tools
@@ -73,8 +73,17 @@ class ToolRegistry:
             if team_tools is not None:
                 team_tools.register(add)
         if configured_search_provider():
-            add("web_search", "Send a public search query to the configured search provider and return up to five source titles, URLs and snippets.",
-                {"query":string(MAX_QUERY_CHARS,1)}, ["query"], web_search, "execute")
+            attempted_searches = set()
+
+            async def search(query, alternate=False, *, check_current=None):
+                return await web_search(query, alternate, attempted=attempted_searches, check_current=check_current)
+
+            search_properties = {"query": string(MAX_QUERY_CHARS, 1)}
+            description = "Search for public sources. Verify the source matches the requested date, location and facts before relying on it."
+            if fallback_search_provider():
+                search_properties["alternate"] = {"type": "boolean", "description": "Use the alternate provider when the previous results do not answer the request."}
+                description += " If the primary provider is temporarily unavailable or returns no results, try the configured alternate once."
+            add("web_search", description, search_properties, ["query"], search, "execute")
         add("write_file", "Create a file; overwrite requires the current SHA256 from read_file.",
             {"path":path,"content":string(1000000),"expected_sha256":sha},
             ["path","content"], self.files.write_file, "write")
@@ -159,6 +168,8 @@ class ToolRegistry:
                 check_current()
             if name in ("list_files", "read_file", "read_document", "search_files", "read_diff"):
                 return await run_worker(lambda: entry["fn"](**args))
+            if name == "web_search":
+                return await entry["fn"](**args, check_current=check_current)
             result = entry["fn"](**args)
             return await result if inspect.isawaitable(result) else result
 

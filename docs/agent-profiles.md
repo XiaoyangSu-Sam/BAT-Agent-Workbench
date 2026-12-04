@@ -2,7 +2,7 @@
 
 Click the agent name below the composer or type `/agent` to open the role picker. Choosing another role in a saved conversation opens a new draft and keeps the original chat in history. To change who answers in the same standalone chat, send `/agent <id>` or select **Agents → Use in this chat**. Send `/agent status` to inspect the active profile and its Skills. A team chat keeps its assigned seat. [Agent commands and terminal access](agent-commands.md)
 
-General answers questions, translates and summarizes material, and can use tools or specialists for tasks that need them. The shared behavior and nine built-in role instructions can be edited as Markdown. [Customize role and system prompts](role-prompts.md)
+General answers questions, translates and summarizes material, and can use tools or specialists for tasks that need them. The shared behavior and ten built-in role instructions can be edited as Markdown. [Customize role and system prompts](role-prompts.md)
 
 To create an engineer with a repeatable debugging workflow, send `/create agent Create a Python software engineer named python-engineer. Give it workspace read, edit, write and approved execution tools. Bind systematic-debugging for bug investigations and inherit the current model.` The builder validates its Claude-format file and reports the saved path. Select that profile for a new chat or bind it to a team's Coding seat. An installed private Skill can be named in the same request.
 

@@ -3,7 +3,7 @@
 <script src="/static/layout.js"></script>
 <link rel="stylesheet" href="/static/requests.css">
 <link rel="stylesheet" href="/static/turn-changes.css"><link rel="stylesheet" href="/static/mcp.css">
-<link rel="stylesheet" href="/static/workspace.css">
+<link rel="stylesheet" href="/static/workspace.css"><link rel="stylesheet" href="/static/source-control.css">
 <meta name="harness-token" content="__HARNESS_TOKEN__"><title>Agent Lab</title>
 <link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/chat-layout.css"><link rel="stylesheet" href="/static/agents.css"><link rel="stylesheet" href="/static/slash.css"><link rel="stylesheet" href="/static/goals.css"></head><body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -15,6 +15,7 @@
  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Zm0 1h18"/></symbol>
  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-14-2 18"/></symbol>
+ <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M6 8.5v7M18 8.5v1A5.5 5.5 0 0 1 12.5 15H6"/></symbol>
  <symbol id="i-note" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/></symbol>
  <symbol id="i-agent" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="4"/><path d="M12 4v3m-4 6h1m6 0h1m-6 4h4"/></symbol>
  <symbol id="i-team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5"/></symbol>
@@ -86,6 +87,7 @@
     <button id="agentsButton" class="sidebar-action" type="button"><svg class="icon" aria-hidden="true"><use href="#i-agent"/></svg>Agents</button>
     <button id="teamsButton" class="sidebar-action" type="button"><svg class="icon" aria-hidden="true"><use href="#i-team"/></svg>Teams</button>
     <button id="skillsToggle" class="sidebar-action" type="button" aria-expanded="false" aria-controls="skillsPanel"><svg class="icon" aria-hidden="true"><use href="#i-skills"/></svg>Skills</button>
+    <button id="sourceControlButton" class="sidebar-action" type="button" aria-haspopup="dialog" aria-controls="sourceControlDialog"><svg class="icon" aria-hidden="true"><use href="#i-branch"/></svg>Source control</button>
     <button id="mcpSettings" class="sidebar-action" type="button" aria-haspopup="dialog" aria-controls="mcpDialog"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>MCP servers</button>
    </nav>
   </aside>
@@ -173,6 +175,48 @@
 <dialog id="skillImportDialog" aria-labelledby="skillImportHeading"></dialog>
 <dialog id="agentsDialog" class="agents-dialog" aria-labelledby="agentsHeading"></dialog>
 <dialog id="teamsDialog" class="agents-dialog" aria-labelledby="teamsHeading"></dialog>
+<dialog id="sourceControlDialog" aria-labelledby="sourceControlHeading">
+ <div class="dialog-head"><h3 id="sourceControlHeading">Source control</h3><button id="closeSourceControl" class="icon-btn" type="button" aria-label="Close source control">×</button></div>
+ <div class="source-toolbar" role="group" aria-label="Source control view">
+  <button id="sourceGitView" class="secondary" type="button" aria-controls="sourceGit" aria-pressed="true">Repository</button>
+  <button id="sourceIssueView" class="secondary" type="button" aria-controls="sourceIssue" aria-pressed="false">GitHub issue</button>
+ </div>
+ <section id="sourceGit" aria-label="Repository">
+  <div class="source-toolbar">
+   <strong id="sourceBranch"></strong>
+   <button id="refreshSourceGit" class="text-btn" type="button">Refresh</button>
+   <button id="sourceOpenFolder" class="text-btn" type="button" hidden>Open folder</button>
+  </div>
+  <p id="sourceGitStatus" class="muted" role="status"></p>
+  <div id="sourceGitDetails" hidden>
+   <p id="sourceRepository"></p>
+   <p id="sourceUpstream" class="muted"></p>
+   <div class="source-columns">
+    <section aria-labelledby="sourceChangesTitle"><h4 id="sourceChangesTitle">Changes</h4><ul id="sourceChanges" class="source-rows"></ul></section>
+    <div>
+     <details><summary>Recent commits</summary><ul id="sourceHistory" class="source-rows"></ul></details>
+     <details><summary>Local branches</summary><ul id="sourceBranches" class="source-rows"></ul></details>
+     <details><summary>Remotes</summary><ul id="sourceRemotes" class="source-rows"></ul></details>
+    </div>
+   </div>
+   <div class="source-toolbar"><label for="sourceDiffMode">Diff</label><select id="sourceDiffMode"><option value="working">Working tree</option><option value="staged">Staged</option></select></div>
+   <pre id="sourceDiff" tabindex="0" aria-label="Git diff" aria-live="polite"></pre>
+  </div>
+ </section>
+ <section id="sourceIssue" aria-label="GitHub issue" hidden>
+  <form id="sourceIssueForm">
+   <label for="sourceIssueReference">GitHub issue URL or number</label>
+   <div class="source-toolbar"><input id="sourceIssueReference" type="text" required maxlength="2048" autocomplete="off"><button id="readSourceIssue" type="submit" class="secondary">Read issue</button></div>
+  </form>
+  <p id="sourceIssueStatus" class="muted" role="status"></p>
+  <article id="sourceIssuePreview" hidden>
+   <h4 id="sourceIssueTitle"></h4><p id="sourceIssueInfo" class="muted"></p>
+   <pre id="sourceIssueBody"></pre>
+   <details id="sourceIssueComments"><summary id="sourceIssueCommentCount"></summary><div id="sourceIssueCommentList"></div></details>
+   <div class="source-toolbar"><button id="useSourceIssue" class="primary" type="button">Add to draft</button><a id="sourceIssueLink" target="_blank" rel="noopener noreferrer">Open on GitHub</a></div>
+  </article>
+ </section>
+</dialog>
 <dialog id="hubDialog" aria-labelledby="hubHeading"></dialog>
 <dialog id="mcpDialog" aria-labelledby="mcpHeading"></dialog>
 <dialog id="requestDialog" class="agents-dialog" aria-labelledby="requestHeading">
@@ -189,4 +233,5 @@
 <script src="/static/requests.js"></script>
 <script src="/static/turn-changes.js"></script><script src="/static/mcp-oauth.js"></script><script src="/static/mcp.js"></script>
 <script src="/static/editor.bundle.js"></script><script src="/static/markdown.bundle.js"></script><script src="/static/ui.js"></script><script src="/static/workspace.js"></script><script src="/static/connection.js"></script><script src="/static/skill-import.js"></script><script src="/static/hub.js"></script><script src="/static/agents.js"></script><script src="/static/teams.js"></script><script src="/static/slash.js"></script><script src="/static/goals.js"></script><script src="/static/app.js"></script>
+<script src="/static/source-control.js"></script>
 </body></html>

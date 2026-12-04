@@ -15,7 +15,7 @@ from agent_harness.tests.test_runtime import wait_approval
 
 @pytest.fixture(autouse=True)
 def search_environment(monkeypatch):
-    for name in ("BAT_SEARXNG_URL", "BRAVE_SEARCH_API_KEY"):
+    for name in ("BAT_SEARXNG_URL", "BRAVE_SEARCH_API_KEY", "BAT_WEB_SEARCH_FALLBACK"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -25,6 +25,55 @@ def mock_provider(monkeypatch, respond):
 
 def streamed_response(status, body, headers=None):
     return httpx.Response(status, stream=httpx.ByteStream(body), headers=headers)
+
+
+def test_requested_search_recovers_from_early_answer_and_provider_failure(monkeypatch, settings, skills):
+    monkeypatch.setenv("BAT_SEARXNG_URL", "https://primary.test/search")
+    monkeypatch.setenv("BRAVE_SEARCH_API_KEY", "example-search-key")
+    monkeypatch.setenv("BAT_WEB_SEARCH_FALLBACK", "1")
+    hosts = []
+    source = "https://weather.example/toronto"
+
+    def respond(request):
+        hosts.append(request.url.host)
+        if request.url.host == "primary.test":
+            return streamed_response(503, b"")
+        return streamed_response(200, json.dumps({"web": {"results": [
+            {"title": "Toronto forecast", "url": source, "description": "Toronto today, as of 10:00: 4°C."}
+        ]}}).encode())
+
+    mock_provider(monkeypatch, respond)
+
+    class SearchModel:
+        def __init__(self, config):
+            self.requests = 0
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            self.requests += 1
+            if self.requests == 1:
+                return {"role": "assistant", "content": "I cannot check the current weather."}
+            if self.requests == 2:
+                assert "Search before answering" in messages[0]["content"]
+                return {"role": "assistant", "content": None, "tool_calls": [{
+                    "id": "weather-1", "type": "function",
+                    "function": {"name": "web_search", "arguments": '{"query":"Toronto forecast today"}'}}]}
+            result = json.loads(messages[-1]["content"])["result"]
+            assert [(row["provider"], row["outcome"]) for row in result["attempts"]] == [
+                ("searxng", "search_unavailable"), ("brave", "results")]
+            assert result["results"][0]["url"] == source
+            return {"role": "assistant", "content": f"Toronto's 10:00 forecast is 4°C. {source}"}
+
+    store = Store(settings.state_dir / "runs.sqlite3")
+    manager = RunManager(settings, store, skills, SearchModel)
+    session = store.create_session(approval_mode="trusted")
+
+    async def scenario():
+        run = manager.start(session["id"], "Look up today's Toronto weather online.")
+        await asyncio.wait_for(manager.tasks[run], 8)
+        assert store.run(run)["status"] == "completed", store.run(run)
+        assert hosts == ["primary.test", "api.search.brave.com"]
+
+    asyncio.run(scenario())
 
 
 def test_search_disabled_without_configuration(settings, skills):

@@ -26,6 +26,12 @@ The editor supports tabs, syntax highlighting, line numbers, folding, search, un
 
 An unsent chat message stays with its conversation when you switch chats. Refreshing the same browser tab restores the draft. A new conversation also keeps its unsent message for the selected workspace and chat project. A successful submission clears the submitted text. A failed submission leaves the draft available to retry. Closing the browser tab ends its draft storage session.
 
+## Git and GitHub issues
+
+Open **Source control** from the workspace sidebar. **Repository** shows the current branch, changes under the selected folder, recent commits, local branches and remotes. Use **Diff** to switch between staged and working tree changes. Ahead and behind counts use the local tracking ref. Inspection uses local Git objects and disables external content filters.
+
+Under **GitHub issue**, enter a full issue URL or an issue number for the workspace's origin. **Read issue** previews the description and up to ten comments. **Add to draft** copies the source into the current conversation for review before sending. Agent Lab uses the installed GitHub CLI and its sign-in when available, with the public API as a fallback for GitHub.com.
+
 ## Where chats are saved
 
 Agent Lab stores the transcript in `.harness/runs.sqlite3` under the Agent Lab startup root. The default root is the directory where you start `python -m agent_harness`. An explicit `--root` selects a different root. Changing the folder in the workbench changes the workspace for file tools. It does not relocate this database. The database also holds run events, projects, learned reference passages and request checklists. Stop Agent Lab and back up the entire `.harness/` directory together with its SQLite sidecar files. Keep that backup private.

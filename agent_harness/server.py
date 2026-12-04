@@ -27,6 +27,7 @@ from .mcp_oauth import register_mcp_oauth
 from .team_routes import register_team_routes
 from .hub_routes import register_hub_routes
 from .skill_import_routes import register_skill_import_routes
+from .source_control import register_source_control_routes
 from .model_settings import ModelInput, save_model, connection_config
 from .diagnostics import diagnose, diagnose_vision
 from .model_discovery import deployment_capabilities, discover_models
@@ -147,6 +148,7 @@ def create_app(root=None, model_factory=None):
     register_team_routes(app, manager)
     register_hub_routes(app, manager)
     register_skill_import_routes(app, manager)
+    register_source_control_routes(app, settings)
 
     def require_idle():
         if manager.busy():
@@ -197,7 +199,7 @@ def create_app(root=None, model_factory=None):
     @app.get("/static/{name}")
     async def asset(name: str):
         if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","workspace.css","hub.js","skill-import.js","agents.js","teams.js","agents.css","slash.js","slash.css","goals.js","goals.css","markdown.bundle.js","projects.js","requests.js","requests.css",
-                        "turn-changes.js","turn-changes.css","mcp.js","mcp.css","mcp-oauth.js"):
+                        "turn-changes.js","turn-changes.css","mcp.js","mcp.css","mcp-oauth.js","source-control.js","source-control.css"):
             return JSONResponse({}, status_code=404)
         return FileResponse(static / name)
 

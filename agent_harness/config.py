@@ -12,7 +12,7 @@ from typing import Literal
 from .capabilities import EndpointCapabilities
 from .capability_scope import scope_binding
 from .errors import HarnessError
-from .runtime.web_search import configured_search_provider
+from .runtime.web_search import configured_search_provider, fallback_search_provider
 
 class ModelConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -292,6 +292,7 @@ class Settings:
         return {"models": models,
                 "default_model": self.default_model,
                 "web_search_provider": configured_search_provider(),
+                "web_search_fallback_provider": fallback_search_provider(),
                 "setup_required": not any(model["ready"] for model in models),
                 "workspace": str(self.workspace), "workspace_revision": self.workspace_revision,
                 "execution": self.execution.model_dump()}

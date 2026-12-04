@@ -54,6 +54,7 @@ function setRunStatus(state) {
  badge.setAttribute("aria-label", badge.title);
 }
 const toolLabels={list_available_skills:"List importable Skills",install_skills:"Install Skills",write_skill_file:"Write Skill file",list_files:"Explore files",read_file:"Read file",search_files:"Search code",web_search:"Search the web",write_file:"Write file",edit_file:"Edit code",run_command:"Run command",run_python_script:"Run Python",run_notebook:"Run notebook",list_skills:"List Skills",read_skill:"Read Skill",read_skill_resource:"Read Skill resource",draft_product_feedback:"Product feedback draft",save_request_checklist:"Save request checklist"};
+const searchProviderNames = {searxng: "SearXNG", brave: "Brave Search"};
 async function api(path,body,method=body===undefined?"GET":"POST",signal){
  const upload=body instanceof File;
  const revision=path==="/config"||path==="/workspace/state"?null:config?.workspace_revision;
@@ -115,9 +116,10 @@ function setBusy(value){
  if (changed) slashCommands.update();
 }
 function showConfig(){
- const searchProvider = {searxng: "SearXNG", brave: "Brave Search"}[config.web_search_provider];
+ const searchProvider = searchProviderNames[config.web_search_provider];
+ const alternateSearch = searchProviderNames[config.web_search_fallback_provider];
  $("webSearchStatus").textContent = searchProvider
-   ? searchProvider + " is configured. Ask a tool-enabled model to search the web and cite its sources."
+   ? searchProvider + " is configured." + (alternateSearch ? " " + alternateSearch + " is available as the alternate." : "")
    : "Off. Set BAT_SEARXNG_URL to a SearXNG search endpoint, or set BRAVE_SEARCH_API_KEY, then restart Agent Lab.";
  const selected=$("model").value || localStorage.getItem("bat.model");$("model").replaceChildren();
  for(const m of config.models){const o=el("option",m.model+(m.id!=="default"?" · "+m.id:""));o.value=m.id;o.disabled=!m.ready;$("model").append(o);}
@@ -354,6 +356,15 @@ function showToolResult(id, output) {
  const passed = output.ok && output.result?.ok !== false;
  card.classList.add(passed ? "done" : "failed");
  card.querySelector("summary").prepend(passed ? "✓ " : "× ");
+ const attempts = (output.ok ? output.result : output.error)?.attempts;
+ if (card.dataset.tool === "web_search" && attempts?.length) {
+  const routes = el("ul");
+  for (const attempt of attempts) {
+   const outcome = attempt.message || (attempt.outcome === "results" ? "Sources received" : "No usable results");
+   routes.append(el("li", searchProviderNames[attempt.provider] + " · " + outcome));
+  }
+  card.append(routes);
+ }
  if (output.ok && card.dataset.tool === "web_search" && Array.isArray(output.result?.results)) {
   card.append(searchSources(output.result.results));
  } else if (output.ok && card.dataset.tool === "draft_product_feedback") {
@@ -395,6 +406,7 @@ function renderEvent(event,initial,modelId){
  if(event.type==="skill_catalog")title="Skill catalog metadata · "+d.count+" entries";
  if(event.type==="run_message_queued")title=d.delivery==="steer"?"Correction queued":"Message queued for after success";
  if(event.type==="run_message_applied")title="Correction applied";
+ if(event.type==="search_recovery")title="Web search follow-up";
  if(event.type==="request_audit_handoff")title="Independent audit · Draft revision "+d.revision;
  if(["browser_report","browser_report_returned"].includes(event.type))title="Browser test · "+d.verdict.replaceAll("_", " ");
  detail.append(el("summary",title+" · "+new Date(event.time*1000).toLocaleTimeString()));
@@ -461,6 +473,11 @@ function renderEvent(event,initial,modelId){
   $("approvalText").textContent=d.delivery_target
    ? [d.delivery_stage+" · "+d.delivery_target,"Revision "+d.delivery_revision].join("\n")
    : hub.approvalTarget(d)+d.name+"\n"+JSON.stringify(d.arguments,null,2);
+  if (d.name === "web_search") {
+   const primary = searchProviderNames[config.web_search_provider], fallback = searchProviderNames[config.web_search_fallback_provider];
+   const providers = d.arguments.alternate ? fallback : [primary, fallback && fallback + " if needed"].filter(Boolean).join(", ");
+   if (providers) $("approvalText").textContent += "\nSearch providers · " + providers;
+  }
   $("approvalCommand").hidden=true;$("approval").classList.remove("hidden");
  }
  if(event.type==="approval_policy_changed")listSessions().catch(e=>error(e.message));

@@ -1,0 +1,79 @@
+#sourceControlDialog {
+  width: min(760px, 92vw);
+}
+
+#sourceControlDialog .source-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+#sourceControlDialog .source-toolbar [aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-subtle);
+  border-color: var(--accent-border);
+}
+
+#sourceControlDialog .source-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 16px;
+  margin: 12px 0;
+}
+
+#sourceControlDialog h4,
+#sourceControlDialog summary {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+#sourceControlDialog .source-rows {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  max-height: 26dvh;
+  overflow: auto;
+}
+
+#sourceControlDialog .source-rows li {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+#sourceControlDialog .source-rows small {
+  display: block;
+  color: var(--muted);
+}
+
+#sourceRepository, #sourceIssueInfo {
+  overflow-wrap: anywhere;
+}
+
+#sourceIssueReference {
+  flex: 1 1 230px;
+  min-width: 0;
+}
+
+#sourceControlDialog pre {
+  max-height: 34dvh;
+  padding: 10px;
+  background: var(--subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+#sourceIssue pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 580px) {
+  #sourceControlDialog .source-columns {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}

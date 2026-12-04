@@ -67,15 +67,21 @@ class ProcessTools:
     def __init__(self, workspace, config, skills):
         self.workspace, self.config, self.skills = workspace, config, skills
 
-    async def execute(self, argv, cwd=None):
+    async def execute(self, argv, cwd=None, *, env_overrides=None):
         if not argv or any("\x00" in a for a in argv):
             raise HarnessError("invalid_command", "Provide a nonempty argv array.", "tool")
         cwd = inside(self.workspace, cwd or ".", True)
         if not cwd.is_dir():
             raise HarnessError("invalid_cwd", "cwd must be a workspace directory.", "tool")
         kwargs = {"start_new_session": True} if os.name != "nt" else {"creationflags": 0x08000000}
+        env = child_environment()
+        for name, value in (env_overrides or {}).items():
+            if value is None:
+                env.pop(name, None)
+            else:
+                env[name] = value
         try:
-            proc = await asyncio.create_subprocess_exec(*argv, cwd=cwd, env=child_environment(),
+            proc = await asyncio.create_subprocess_exec(*argv, cwd=cwd, env=env,
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE, **kwargs)
         except (OSError, ValueError) as exc:

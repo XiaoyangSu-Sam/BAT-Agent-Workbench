@@ -28,6 +28,13 @@ def configured_search_provider():
     return None
 
 
+def fallback_search_provider():
+    if (os.environ.get("BAT_WEB_SEARCH_FALLBACK") == "1" and configured_search_provider() == "searxng"
+            and os.environ.get("BRAVE_SEARCH_API_KEY", "").strip()):
+        return "brave"
+    return None
+
+
 def _http_url(value):
     if not isinstance(value, str) or len(value) > 2048 or not value.isprintable():
         return False
@@ -140,11 +147,43 @@ async def _read_body(response):
     return body
 
 
-async def web_search(query):
+async def web_search(query, alternate=False, *, attempted=None, check_current=None):
     query = query.strip()
     if not query or not query.isprintable() or len(query) > MAX_QUERY_CHARS:
         raise HarnessError("invalid_tool_arguments", "Enter a single-line search query of 1 to 400 printable characters.", "tool")
-    provider = configured_search_provider()
+    primary, fallback = configured_search_provider(), fallback_search_provider()
+    if not primary or (alternate and not fallback):
+        raise HarnessError("search_configuration", "Configure web search and its alternate provider before using this route.", "tool")
+    attempted = set() if attempted is None else attempted
+    query_key = " ".join(query.casefold().split())
+    first = fallback if alternate else primary
+    if (first, query_key) in attempted:
+        raise HarnessError("search_already_attempted", "This provider has already received this query in this turn.", "tool")
+    routes = [first]
+    if not alternate and fallback and (fallback, query_key) not in attempted:
+        routes.append(fallback)
+    attempts = []
+    for provider in routes:
+        if check_current is not None:
+            check_current()
+        attempted.add((provider, query_key))
+        try:
+            result = await _search_provider(query, provider)
+        except HarnessError as error:
+            attempts.append({"provider": provider, "outcome": error.code, "message": error.message})
+            if not error.retryable or provider == routes[-1]:
+                if fallback:
+                    error.details["attempts"] = attempts
+                raise
+        else:
+            attempts.append({"provider": provider, "outcome": "results" if result["results"] else "empty"})
+            if result["results"] or provider == routes[-1]:
+                if fallback:
+                    result["attempts"] = attempts
+                return result
+
+
+async def _search_provider(query, provider):
     headers = {"Accept": "application/json", "Accept-Encoding": "gzip, identity"}
     params = {"q": query}
     if provider == "searxng":
@@ -159,9 +198,6 @@ async def web_search(query):
             raise HarnessError("search_configuration", "Check the characters in BRAVE_SEARCH_API_KEY.", "tool")
         headers["X-Subscription-Token"] = token
         params["count"] = MAX_RESULTS
-    else:
-        raise HarnessError("search_configuration", "Configure BAT_SEARXNG_URL or BRAVE_SEARCH_API_KEY to enable web search.", "tool")
-
     try:
         async with asyncio.timeout(SEARCH_TIMEOUT), httpx.AsyncClient(timeout=SEARCH_TIMEOUT, follow_redirects=False) as client:
             async with client.stream("GET", url, params=params, headers=headers) as response:
