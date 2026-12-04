@@ -3,6 +3,7 @@ from jsonschema import Draft202012Validator
 from .files import FileTools
 from .documents import read_document
 from .processes import ProcessTools
+from .skills import SKILL_PAGE_SIZE
 from .web_search import MAX_QUERY_CHARS, configured_search_provider, web_search
 from ..agent_profiles import AgentProfiles
 from ..agent_tools import file_access, register_builder_tools
@@ -82,16 +83,19 @@ class ToolRegistry:
                 return await run_worker(lambda: imports.chat_preview(session_id, **args))
             async def install(ticket, selected):
                 return await run_worker(imports.chat_apply, session_id, ticket, selected)
-            add("list_available_skills", "Preview Skills from the configured repository or a workspace-relative folder or ZIP. Search by query. Reuse ticket and next_offset for further pages.",
-                {"source": {"type": "string", "enum": ["repository", "workspace"]}, "path": path, "ticket": string(128, 1),
+            add("list_available_skills", "Preview a GitHub link, configured repository or workspace-relative folder or ZIP. Search by query. Reuse ticket and next_offset for further pages.",
+                {"source": {"type": "string", "enum": ["github", "repository", "workspace"]}, "path": string(4096), "ticket": string(128, 1),
                  "query": string(500), "offset": {"type": "integer", "minimum": 0}}, [], available)
             add("install_skills", "Install complete folders by exact preview path. ['*'] installs the entire source, including unlisted pages: use only when explicitly requested. Differing local folders are preserved.",
                 {"ticket": string(128, 1), "selected": {"type": "array", "items": string(4096, 1), "minItems": 1, "maxItems": 10000}},
                 ["ticket", "selected"], install, "execute")
-        add("read_skill", "Load instructions and resource names for an installed skill.",
-            {"skill_id":path}, ["skill_id"], skills.read_skill)
-        add("read_skill_resource", "Read a skill resource relative to its own directory.",
-            {"skill_id":path,"path":path}, ["skill_id","path"], skills.read_skill_resource)
+        skill_page = {"offset": {"type": "integer", "minimum": 0},
+                      "limit": {"type": "integer", "minimum": 1, "maximum": SKILL_PAGE_SIZE},
+                      "expected_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+        add("read_skill", "Load instructions and resource names. Follow next_offset with the same SHA256 for more instructions.",
+            {"skill_id":path, **skill_page}, ["skill_id"], skills.read_skill)
+        add("read_skill_resource", "Read a resource within its Skill. Follow next_offset with the same SHA256 for more text.",
+            {"skill_id":path, "path":path, **skill_page}, ["skill_id","path"], skills.read_skill_resource)
         add("write_skill_file", "Create or update SKILL.md or a skill resource. Existing files require SHA256 from read_skill/read_skill_resource. Registers valid skills immediately.",
             {"skill_id":string(80,1), "path":path, "content":string(1000000), "expected_sha256":sha},
             ["skill_id","path","content"], skills.write_skill_file, "write")

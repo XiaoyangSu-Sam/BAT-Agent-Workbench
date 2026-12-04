@@ -21,6 +21,7 @@ REQUEST_GRANTS = {
 }
 REQUEST_READ = set().union(*REQUEST_GRANTS.values())
 REQUEST_GRANTS["checklist-draft"] = REQUEST_READ | {"save_request_checklist"}
+SKILL_LOAD_MODES = ("on-demand", "always")
 COPILOT_TOOLS = {
     "read": ("Read",), "search": ("Glob", "Grep"), "edit": ("Edit", "Write"),
     "execute": ("Bash",), "web": ("WebSearch",),
@@ -140,7 +141,7 @@ def markdown(meta, body):
     return "---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True) + "---\n\n" + body + "\n"
 
 
-def with_skill_names(content, format, names):
+def with_profile_field(content, format, field, value):
     """Change one validated YAML field while retaining the other source text."""
     before, header, after = "", content, ""
     if format == "claude":
@@ -148,24 +149,28 @@ def with_skill_names(content, format, names):
         end = next(i for i in range(1, len(lines)) if lines[i].rstrip() == "---")
         before, header, after = lines[0], "".join(lines[1:end]), "".join(lines[end:])
     node = yaml.compose(header, Loader=FrontmatterLoader)
-    value = json.dumps(names, ensure_ascii=False)
+    value = json.dumps(value, ensure_ascii=False)
     for key, old in node.value:
-        if key.value != "skills":
+        if key.value != field:
             continue
         start = header.index(":", key.end_mark.index) + 1
         # A block sequence ends at the next key, after intervening comments.
-        last = old.value[-1] if isinstance(old, yaml.SequenceNode) and not old.flow_style else old
+        last = old
+        if isinstance(old, yaml.SequenceNode) and not old.flow_style:
+            last = old.value[-1]
+        elif isinstance(old, yaml.MappingNode) and not old.flow_style:
+            last = old.value[-1][1]
         end = last.end_mark.index
         end = start + len(header[start:end].rstrip())
         return before + header[:start] + " " + value + header[end:] + after
     if node.flow_style:
         end = node.end_mark.index - 1
-        return before + header[:end] + ", skills: " + value + header[end:] + after
+        return before + header[:end] + ", " + field + ": " + value + header[end:] + after
     # Insert at the first mapping key, after any YAML directives and leading comments.
     start = node.value[0][0].start_mark.index
     indent = " " * node.value[0][0].start_mark.column
     newline = "\r\n" if "\r\n" in header else "\n"
-    return before + header[:start] + "skills: " + value + newline + indent + header[start:] + after
+    return before + header[:start] + field + ": " + value + newline + indent + header[start:] + after
 
 
 def copilot_details(meta, filename, body, warnings):
@@ -213,7 +218,7 @@ def parse_profile(content, format, filename="", *, source_info=None):
     base = {"name", "description", "model"}
     supported = {
         "claude": base | {"tools", "disallowedTools", "skills", "maxTurns", "permissionMode", "color", "effort",
-                          "x-bat-model-connection", "x-bat-mcp", "x-bat-request-grants"},
+                          "x-bat-model-connection", "x-bat-mcp", "x-bat-request-grants", "x-bat-skill-load"},
         "copilot": COPILOT_FIELDS,
         "codex": base | {"features", "sandbox_mode"} | CODEX_MODEL_OPTIONS,
     }
@@ -255,6 +260,12 @@ def parse_profile(content, format, filename="", *, source_info=None):
         warnings.append("Claude Code effort is preserved in the canonical file. Agentlab uses the connection's model defaults.")
     if "skills" in meta:
         fields["skills"] = as_names(meta["skills"], "skills", maximum=16)
+    if "x-bat-skill-load" in meta:
+        modes = meta["x-bat-skill-load"]
+        if (not isinstance(modes, dict) or set(modes) - set(fields.get("skills", ()))
+                or any(mode not in SKILL_LOAD_MODES for mode in modes.values())):
+            raise invalid("Use x-bat-skill-load to give a bound Skill the mode on-demand or always.")
+        fields["x-bat-skill-load"] = modes
     portable = []
     if format == "codex":
         sandbox = meta.get("sandbox_mode")
@@ -365,6 +376,8 @@ def export_profile(fields, body, runtime_tools, format, *, model_bound=False):
             warnings.append("The local Agentlab connection binding is excluded from the portable file.")
         if fields.get("skills") and "Skill" in allowed:
             warnings.append("Claude preloads the named Skills and can discover other host Skills through Skill. Agentlab scopes Skill tools to the named list.")
+        if "on-demand" in fields.get("x-bat-skill-load", {}).values():
+            warnings.append("On-demand Skill bindings apply in Agent Lab. Claude Code preloads named Skills.")
         result = markdown(fields, body)
         filename = name + ".md"
     elif format == "codex":

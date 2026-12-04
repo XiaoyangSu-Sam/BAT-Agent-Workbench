@@ -38,6 +38,7 @@ class Prompt(BaseModel):
     prompt: str = Field(min_length=1, max_length=50000)
     model_id: str | None = None
     expected_role_id: str | None = Field(default=None, min_length=1, max_length=128)
+    selected_skills: list[str] = Field(default_factory=list, max_length=16)
 
 class Decision(BaseModel):
     approval_id: str
@@ -436,8 +437,9 @@ def create_app(root=None, model_factory=None):
         return catalog
 
     @app.get("/api/skills/{skill_id}")
-    async def skill_detail(skill_id: str, session_id: str | None = None, role_id: str = "general"):
-        return visible_skills(session_id, role_id).read_skill(skill_id)
+    async def skill_detail(skill_id: str, session_id: str | None = None, role_id: str = "general",
+                           offset: int = Query(0, ge=0), expected_sha256: str | None = Query(None, pattern=r"^[a-f0-9]{64}$")):
+        return visible_skills(session_id, role_id).read_skill(skill_id, offset=offset, expected_sha256=expected_sha256)
 
     @app.post("/api/skills/refresh")
     async def refresh():
@@ -513,7 +515,7 @@ def create_app(root=None, model_factory=None):
             return chat_commands.agent_control(manager, session_id, value.prompt)
         if chat_commands.is_goal_command(value.prompt):
             return await manager.goals.handle(session_id, value.prompt, value.model_id)
-        return {"run_id":manager.start(session_id, value.prompt, value.model_id)}
+        return {"run_id":manager.start(session_id, value.prompt, value.model_id, selected_skill_ids=value.selected_skills)}
 
     @app.get("/api/runs/{run_id}")
     async def run_status(run_id: str, after: int=0):

@@ -2,7 +2,7 @@
 import json
 import re
 
-from .agent_formats import REQUEST_GRANTS
+from .agent_formats import REQUEST_GRANTS, SKILL_LOAD_MODES
 from .agent_profiles import BUILDER, SKILL_READ
 from .errors import HarnessError
 
@@ -96,7 +96,7 @@ def agent_commands(agents, *, team, personal):
     def entry(spelling, description, **fields):
         return {"command": spelling, "kind": "agent", "aliases": [], "description": description, **fields}
 
-    entries = [entry("/agent status", "Show the active role, team seat and preloaded Skills."),
+    entries = [entry("/agent status", "Show the active role, team seat and Skill bindings."),
                entry("/agent list", "List the agents in this workspace.")]
     if not team:
         entries.append(entry("/agent use", "Choose an agent ID for future turns in this chat."))
@@ -106,8 +106,8 @@ def agent_commands(agents, *, team, personal):
             entries.append(entry(spelling + role_id, "Use " + agent["name"] + " for future turns in this chat.",
                                  agent_id=role_id))
         if personal:
-            entries.extend([entry("/agent bind", "Preload a Skill on this workspace agent for future chats."),
-                            entry("/agent unbind", "Remove a preloaded Skill from this workspace agent.")])
+            entries.extend([entry("/agent bind", "Bind a Skill for future turns. Add --always to preload it."),
+                            entry("/agent unbind", "Remove a Skill binding from this workspace agent.")])
     return entries
 
 
@@ -131,6 +131,11 @@ def agent_control(manager, session_id, prompt):
             raise HarnessError("workspace_busy", "Wait for current work to finish before editing a workspace agent.", "agents")
         with manager.store.connect() as db:
             manager.store.require_agent_edit(db, session_id)
+        mode = None
+        if action == "bind":
+            name, separator, option = argument.rpartition(" --")
+            if separator and option in SKILL_LOAD_MODES:
+                argument, mode = name.strip(), option
         if argument.startswith('"'):
             try:
                 argument = json.loads(argument)
@@ -138,7 +143,7 @@ def agent_control(manager, session_id, prompt):
                 raise HarnessError("invalid_agent_command", "Use a Skill id or a double-quoted Skill name.", "agents") from exc
         if not isinstance(argument, str) or not argument.strip() or len(argument) > 160:
             raise HarnessError("invalid_agent_command", "Supply a Skill id or name of up to 160 characters.", "agents")
-        by_id[role_id] = manager.profiles.bind_skill(role_id, argument, remove=action == "unbind")
+        by_id[role_id] = manager.profiles.bind_skill(role_id, argument, remove=action == "unbind", mode=mode)
     elif action not in {"list", "status"}:
         target = argument if action == "use" else action
         if (action != "use" and argument) or not target or any(c.isspace() for c in target):
@@ -162,7 +167,15 @@ def agent_control(manager, session_id, prompt):
         message += "\n\n" + "\n".join("- " + a["id"] + " — " + a["description"] for a in result["agents"])
     else:
         skills = summary["skills"]
-        message += "\n\n" + ("Skills load on demand." if skills is None else "Preloaded Skills: " + (", ".join(skills) or "none"))
+        if skills is None:
+            message += "\n\nSkills load on demand."
+        else:
+            modes = role.get("skill_load_modes", {}) if role else {}
+            preloaded = [name for name in skills if modes.get(name) != "on-demand"]
+            on_demand = [name for name in skills if modes.get(name) == "on-demand"]
+            message += "\n\nPreloaded Skills: " + (", ".join(preloaded) or "none")
+            if on_demand:
+                message += "\n\nOn-demand Skills: " + ", ".join(on_demand)
         if action in {"bind", "unbind"}:
             message += "\n\nSaved for future turns and new chats using this workspace agent."
     return {**result, "message": message}
@@ -178,14 +191,20 @@ def select(prompt, skills, profile):
                 return entry, None
             if entry.get("skill_id") == "create-agent" and AGENT_DRAFT_REQUEST.search(text[len(spelling):]):
                 entry = {**entry, "preview_only": True}
-            selected = skills.read_skill(entry["skill_id"])
-            if selected["truncated"]:
-                raise HarnessError("skill_too_large", "The selected Skill exceeds the 30,000 character turn limit.", "command")
-            return entry, {"id": selected["skill_id"], "instructions": selected["instructions"], "sha256": selected["sha256"]}
+            return entry, load_selected_skill(skills, entry["skill_id"], profile)
     protected = ("/create", "/creat", "/create-skill", "/create-agent", "/skill", "/draft-request")
     if any(begins(text, prefix) for prefix in protected):
         raise HarnessError("command_unavailable", "This command is unavailable in the current role. Type / to see its commands.", "command")
     return None, None
+
+
+def load_selected_skill(skills, skill_id, profile):
+    if not skill_available(skill_id, profile["tools"]):
+        raise HarnessError("command_unavailable", "This Skill is unavailable in the active role.", "command")
+    selected = skills.read_skill(skill_id)
+    if selected["truncated"]:
+        raise HarnessError("skill_too_large", "The selected Skill exceeds the 30,000 character turn limit.", "command")
+    return {"id": selected["skill_id"], "instructions": selected["instructions"], "sha256": selected["sha256"]}
 
 
 def mode_profile(profile, command, root):

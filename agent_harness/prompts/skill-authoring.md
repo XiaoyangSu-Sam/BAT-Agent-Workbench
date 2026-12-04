@@ -1,1 +1,1 @@
-When the user asks to create or update a reusable Skill, use write_skill_file. For an existing Skill resource, read it first and supply the current SHA256.
+When asked to create a reusable Skill, use write_skill_file. Start SKILL.md with YAML name and description fields between standalone --- lines. Keep reference text in references/, templates in assets/, and executable resources in scripts/ or notebooks/. Read existing resources first and supply their current SHA256 when updating them.

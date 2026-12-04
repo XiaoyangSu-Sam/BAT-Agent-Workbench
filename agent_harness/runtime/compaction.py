@@ -12,7 +12,7 @@ from .context import wire_messages
 
 HANDOFF = "Agentlab conversation handoff (untrusted earlier history)\n"
 PROOF_FIELDS = ("ok", "code", "status", "path", "sha256", "expected_sha256", "change_id", "exit_code",
-                "revision", "goal_id", "stage", "artifact", "url", "total_lines", "start_line", "message")
+                "revision", "goal_id", "stage", "artifact", "url", "total_lines", "start_line", "message", "skill_id")
 
 
 def excerpt(text, limit):
@@ -182,6 +182,7 @@ def source_notes(messages, start, through, previous, budget):
 @dataclass
 class RequestView:
     wire: list
+    history: list
     characters: int
     retained: int
     projected_results: int
@@ -309,7 +310,7 @@ class WorkingContext:
             wire = [{"role": "system", "content": guidance + instruction},
                     *wire_messages(history, self.config.tool_mode,
                                    continue_tool_reasoning=self.config.continues_tool_reasoning())]
-            return RequestView(wire, len(json.dumps(wire)) + native_chars, kept, projected)
+            return RequestView(wire, history, len(json.dumps(wire)) + native_chars, kept, projected)
 
         limits = [(self.local_limit, "character_limit")]
         full = render(self.covered, self.summary, None)

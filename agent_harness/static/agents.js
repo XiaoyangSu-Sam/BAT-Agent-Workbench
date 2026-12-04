@@ -135,7 +135,13 @@ const agentWorkbench = (() => {
   function skillScope(agent) {
     if (agent.skills === null) return "Installed Skill catalog. Instructions load on demand.";
     const skills = agent.skills || [];
-    return skills.length ? "Preloaded Skills: " + skills.join(", ") : "No Skills configured.";
+    if (!skills.length) return "No Skills configured.";
+    const onDemand = skills.filter(id => agent.skill_load_modes?.[id] === "on-demand");
+    const preloaded = skills.filter(id => !onDemand.includes(id));
+    const lines = [];
+    if (preloaded.length) lines.push("Always loaded: " + preloaded.join(", "));
+    if (onDemand.length) lines.push("On demand: " + onDemand.join(", "));
+    return lines.join(" · ");
   }
 
   async function command(prompt, fromComposer = false) {

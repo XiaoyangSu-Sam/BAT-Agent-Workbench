@@ -158,6 +158,21 @@ def test_codex_copilot_import_narrows_tools_and_rejects_unhandled_security(setti
     assert preview["agent"]["tools"] == ["read_document", "read_file"]
 
 
+def test_new_skill_binding_is_on_demand_and_legacy_binding_still_loads(settings, skills):
+    profiles = registry(settings, skills)
+    legacy = profiles.save(markdown("legacy-helper", {"tools": ["Skill"], "skills": ["local-coding"]}))["agent"]
+    fresh = profiles.save(markdown("translation-helper", {"tools": ["Skill"]}))["agent"]
+    profiles.bind_skill(fresh["id"], "local-coding")
+    fresh = profiles.get(fresh["id"])
+    for profile, preloaded in [(legacy, True), (fresh, False)]:
+        tools = ToolRegistry(settings, skills, profile=profile, profiles=profiles)
+        prompt = system_prompt(tools.skills, "native", profile, tool_names=tools.entries)
+        assert ("Read, edit and verify." in prompt) is preloaded
+        assert "local-coding" in prompt
+        read = asyncio.run(tools.call("read_skill", {"skill_id": "local-coding"}))
+        assert "Read, edit and verify." in read["instructions"]
+
+
 def test_scoped_skill_preload_discovery_resources_and_script_access(settings, skills):
     project = settings.workspace / ".claude/skills/selected"
     project.mkdir(parents=True)

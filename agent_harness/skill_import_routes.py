@@ -42,6 +42,7 @@ class Preview:
     skills: list[dict]
     expires: float
     workspace_source: bool
+    revision: str | None = None
 
 
 async def run_worker(fn, *args):
@@ -80,10 +81,13 @@ class SkillImports:
         self._expire()
         with ExitStack() as resources:
             subdir = ""
+            revision = None
             if source == "repository":
                 if path:
                     raise HarnessError("invalid_source", "The repository is selected in Skills settings.")
                 selected, subdir = resources.enter_context(self.repository.snapshot())
+            elif source == "github":
+                selected, subdir, revision = resources.enter_context(self.repository.snapshot_link(path))
             elif source == "upload":
                 folder = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="bat-skills-")))
                 selected = folder / path  # The upload route validates the filename.
@@ -97,13 +101,15 @@ class SkillImports:
                 if not selected.is_dir():
                     raise HarnessError("invalid_source", "Select an existing Skill source folder.")
             else:
-                raise HarnessError("invalid_source", "Choose a configured repository or a workspace-relative folder or ZIP.")
+                raise HarnessError("invalid_source", "Choose a GitHub link, configured repository or workspace-relative folder or ZIP.")
             result = preview_skills(selected, subdir)
             ticket = secrets.token_urlsafe(18)
             while len(self.previews) >= 8:
                 self.previews.pop(next(iter(self.previews))).resources.close()
             self.previews[ticket] = Preview(resources.pop_all(), owner, self.settings.workspace, selected,
-                                           subdir, result["skills"], time.monotonic() + 900, source == "workspace")
+                                           subdir, result["skills"], time.monotonic() + 900, source == "workspace", revision)
+            if revision:
+                result["revision"] = revision
             return {"ticket": ticket, **result}
 
     def _entry(self, owner, ticket):
@@ -116,13 +122,17 @@ class SkillImports:
     def chat_preview(self, owner, source="repository", path="", ticket="", query="", offset=0):
         if not ticket:
             ticket = self.preview(owner, source, path)["ticket"]
-        skills = self._entry(owner, ticket).skills
+        entry = self._entry(owner, ticket)
+        skills = entry.skills
         term = query.casefold()
         matches = [row for row in skills if term in (row["id"] + " " + row["path"]).casefold()]
         page = _chat_rows(matches[offset:offset + 25])
         end = offset + len(page)
-        return {"ticket": ticket, "skills": page, "matches": len(matches), "source_total": len(skills),
-                "next_offset": end if end < len(matches) else None}
+        result = {"ticket": ticket, "skills": page, "matches": len(matches), "source_total": len(skills),
+                  "next_offset": end if end < len(matches) else None}
+        if entry.revision:
+            result["revision"] = entry.revision
+        return result
 
     def apply(self, owner, ticket, selected):
         entry = self._entry(owner, ticket)
@@ -133,6 +143,8 @@ class SkillImports:
         if entry.workspace_source:
             inside(entry.workspace, entry.source, True)
         result = install_skills(self.registry, entry.source, paths, entry.subdir)
+        if entry.revision:
+            result["revision"] = entry.revision
         self.previews.pop(ticket).resources.close()
         return result
 
@@ -154,7 +166,7 @@ class SourceSettings(BaseModel):
 
 
 class SourcePreview(BaseModel):
-    source: Literal["repository", "folder"]
+    source: Literal["github", "repository", "folder"]
     path: str = Field(default="", max_length=4096)
 
 

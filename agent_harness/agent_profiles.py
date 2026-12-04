@@ -3,9 +3,9 @@ from codecs import BOM_UTF8
 from pathlib import Path
 from threading import RLock
 
-from .agent_formats import (CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, REQUEST_GRANTS, REQUEST_READ, agent_id,
+from .agent_formats import (CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, REQUEST_GRANTS, REQUEST_READ, SKILL_LOAD_MODES, agent_id,
                             export_profile, invalid, markdown, parse_profile)
-from .agent_formats import with_skill_names
+from .agent_formats import with_profile_field
 from .errors import HarnessError
 from .prompts import prompt_path, prompt_text
 from .runtime.files import FileTools
@@ -60,10 +60,12 @@ BUILTINS = {
 
 
 class ScopedSkills(SkillRegistry):
-    """A snapshot of the explicitly selected Skill directories. Resource reads share the normal registry checks."""
-    def __init__(self, workspace, installed, names):
+    """A snapshot of the permitted Skills and any instructions configured for preload."""
+    def __init__(self, workspace, installed, names, modes=None):
         self.root = installed.root
         self.skills, self.warnings, self.preloaded = {}, [], []
+        self.load_modes = {}
+        modes = modes or {}
         if not names:
             return
         catalogs = [installed]
@@ -82,16 +84,22 @@ class ScopedSkills(SkillRegistry):
                 raise invalid(f"Skill '{name}' {reason}. Use a unique installed or workspace Skill id or name.")
             entry = next(iter(matches.values()))
             key = entry["id"]
+            mode = modes.get(name, modes.get(key, "always"))
             if key in self.skills:
                 if self.skills[key]["root"] == entry["root"]:
+                    if self.load_modes[key] != mode:
+                        raise invalid(f"Choose one load mode for Skill '{key}'.")
                     continue
                 raise invalid(f"Two selected Skills have the same folder id '{key}'. Use distinct folder ids.")
             self.skills[key] = entry
-            _, instructions = text_file(inside(entry["root"], "SKILL.md", True))
+            self.load_modes[key] = mode
+            if mode == "on-demand":
+                continue
+            data, instructions = text_file(inside(entry["root"], "SKILL.md", True))
             length += len(instructions)
             if length > 30000:
                 raise invalid("Selected Skill instructions exceed the 30,000 character preload limit. Choose fewer or smaller Skills.")
-            self.preloaded.append({"id": key, "instructions": instructions})
+            self.preloaded.append({"id": key, "instructions": instructions, "sha256": digest(data)})
 
 
 class AgentProfiles:
@@ -103,7 +111,7 @@ class AgentProfiles:
     def scoped_skills(self, profile):
         if profile is None or profile["skills"] is None:
             return self.skills
-        return ScopedSkills(self.settings.workspace, self.skills, profile["skill_names"])
+        return ScopedSkills(self.settings.workspace, self.skills, profile["skill_names"], profile.get("skill_load_modes"))
 
     def _builtin(self, role_id):
         name, description, allowed = BUILTINS[role_id]
@@ -136,9 +144,9 @@ class AgentProfiles:
             if format != "claude":
                 fields["x-bat-model-connection"] = selected
         names = fields.get("skills", [])
-        scope = ScopedSkills(self.settings.workspace, self.skills, names)
+        scope = ScopedSkills(self.settings.workspace, self.skills, names, fields.get("x-bat-skill-load"))
         if names:
-            warnings.append("Agentlab preloads all named Skill instructions and restricts Skill resources and Skill script lookup to that selection.")
+            warnings.append("Agent Lab restricts Skill instructions, resources and scripts to the bound Skills.")
         elif "Skill" in fields["tools"]:
             warnings.append("This custom role has an empty Skill catalog. List Skill names in skills to make them available.")
         if "Bash" in fields["tools"]:
@@ -152,7 +160,8 @@ class AgentProfiles:
             allowed.add("mcp_write")
         allowed = sorted(allowed)
         role = {"id": role_id, "name": source_info.get("display_name", role_id), "description": fields["description"], "instructions": body,
-                "tools": allowed, "skills": list(scope.skills), "skill_names": names, "model_id": selected,
+                "tools": allowed, "skills": list(scope.skills), "skill_names": names, "skill_load_modes": scope.load_modes,
+                "model_id": selected,
                 "max_turns": fields.get("maxTurns"), "builtin": False, "warnings": warnings,
                 "source_format": format, "source_path": f".claude/agents/{role_id}.md", "sha256": ""}
         return role, fields
@@ -258,27 +267,39 @@ class AgentProfiles:
             self.check_workspace(workspace)
             return self._source(self.get(role_id))[0]
 
-    def bind_skill(self, role_id, name, *, remove=False):
+    def bind_skill(self, role_id, name, *, remove=False, mode=None):
         with self._lock:
-            role = self.get(role_id)
+            role, fields = self._lookup(role_id)
             if role["source_format"] not in {"claude", "yaml"}:
                 raise invalid("Bind persistent Skills to a workspace Claude or YAML agent. Ask General to /create agent "
                               "with your Skills, or use /skill <id> for one turn.")
             def skill_id(label):
-                return next(iter(ScopedSkills(self.settings.workspace, self.skills, [label]).skills))
+                scope = ScopedSkills(self.settings.workspace, self.skills, [label], {label: "on-demand"})
+                return next(iter(scope.skills))
 
             selected = skill_id(name)
             names = role["skill_names"]
+            bound = [label for label in names if skill_id(label) == selected]
+            modes = dict(fields.get("x-bat-skill-load", {}))
             if remove:
-                updated = [label for label in names if skill_id(label) != selected]
+                updated = [label for label in names if label not in bound]
+                for label in bound:
+                    modes.pop(label, None)
             else:
-                updated = names if selected in role["skills"] else [*names, selected]
-            if updated == names:
+                updated = names if bound else [*names, selected]
+                if mode is not None and mode not in SKILL_LOAD_MODES:
+                    raise invalid("Choose on-demand or always for the Skill load mode.")
+                if mode is not None or not bound:
+                    for label in bound or [selected]:
+                        modes[label] = mode or "on-demand"
+            if updated == names and modes == fields.get("x-bat-skill-load", {}):
                 return role
             source, _ = self._source(role)
             if source["sha256"] != role["sha256"]:
                 raise source_conflict()
-            content = with_skill_names(source["content"], source["format"], updated)
+            content = with_profile_field(source["content"], source["format"], "skills", updated)
+            if modes or "x-bat-skill-load" in fields:
+                content = with_profile_field(content, source["format"], "x-bat-skill-load", modes)
             return self.edit_source(role_id, content=content, source_path=source["source_path"],
                                     expected_sha256=source["sha256"], workspace=source["workspace"], save=True)["agent"]
 

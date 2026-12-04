@@ -159,28 +159,37 @@ async function loadSkills(keepDraftSelection = false){
  if (mine !== skillsRequest || scope !== chatScopeKey()) return;
  $("skillCount").textContent=data.skills.length;$("skills").replaceChildren();
  const ids=new Set(data.skills.filter(s=>s.can_invoke!==false).map(s=>s.id));selectedSkills=new Set([...selectedSkills].filter(id=>ids.has(id)));updateContext();
- for(const s of data.skills){const card=el("article",undefined,"skill-card");card.append(el("h4",s.name),el("div",(s.source==="bundled"?"● Bundled · ":"● Registered · ")+s.id,"registered"),el("p",s.description));
+ for(const s of data.skills){const card=el("article",undefined,"skill-card");card.append(el("h4",s.name),el("div",(s.source==="bundled"?"● Bundled · ":"● Registered · ")+s.id+(s.legacy_metadata?" · Legacy metadata":""),"registered"),el("p",s.description));
  const actions=el("div");const view=el("button","View instructions","secondary");view.onclick=()=>showSkill(s.id);const use=el("button",selectedSkills.has(s.id)?"Added to chat":"Add to chat","secondary"+(selectedSkills.has(s.id)?" selected":""));
  const textOnly = textOnlyModel();
  use.disabled = s.can_invoke === false || (textOnly && ["create-agent", "create-skill"].includes(s.id.toLowerCase()));
- if (!textOnly) use.setAttribute("aria-pressed", String(selectedSkills.has(s.id)));
+ use.setAttribute("aria-pressed", String(selectedSkills.has(s.id)));
  if (use.disabled) use.title = "This agent can read the instructions. The required tools are unavailable in this chat.";
- if (textOnly) {
-  use.onclick = () => slashCommands.addToDraft(s.id).catch(e => { $("skillPanelStatus").textContent = e.message; });
- } else {
-  use.onclick=()=>{selectedSkills.has(s.id)?selectedSkills.delete(s.id):selectedSkills.add(s.id);loadSkills().catch(e=>error(e.message));$("prompt").focus();};
- }
+ use.onclick=()=>{selectedSkills.has(s.id)?selectedSkills.delete(s.id):selectedSkills.add(s.id);loadSkills().catch(e=>error(e.message));$("prompt").focus();};
  actions.append(view,use);card.append(actions);$("skills").append(card);}
  if(!data.skills.length)$("skills").append(el("p","No Skills are available for this agent.","skills-intro"));
  for(const w of data.warnings)$("skills").append(el("p",(w.id||"")+": "+w.error,"inline-error"));
 }
 async function showSkill(id) {
  const scope = chatScopeKey();
+ const route = "/skills/" + encodeURIComponent(id) + "?" + chatScopeQuery();
+ const instructions = $("skillInstructions"), more = $("skillMore");
  try {
-  const data = await api("/skills/" + encodeURIComponent(id) + "?" + chatScopeQuery());
+  let page = await api(route);
   if (scope !== chatScopeKey()) return;
   $("skillTitle").textContent = id;
-  $("skillInstructions").textContent = data.instructions;
+  instructions.textContent = page.instructions;
+  more.hidden = page.next_offset == null;
+  more.onclick = async () => {
+   more.disabled = true;
+   try {
+    page = await api(route + "&" + new URLSearchParams({offset: page.next_offset, expected_sha256: page.sha256}));
+    if (scope !== chatScopeKey() || $("skillTitle").textContent !== id || !$("skillDialog").open) return;
+    instructions.append(document.createTextNode(page.instructions));
+    more.hidden = page.next_offset == null;
+   } catch (err) { error(err.message); }
+   finally { more.disabled = false; }
+  };
   $("skillDialog").showModal();
  } catch (err) { if (scope === chatScopeKey()) error(err.message); }
 }
@@ -352,7 +361,23 @@ function showToolResult(id, output) {
 }
 function renderEvent(event,initial,modelId){
  events.push(event);$("activityCount").textContent=events.length+" events";after=Math.max(after,event.seq);const d=event.data;
- const detail=el("details",undefined,"event");detail.append(el("summary",(d.name||event.type)+" · "+new Date(event.time*1000).toLocaleTimeString()),el("pre",JSON.stringify(d,null,2)));$("events").append(detail);
+ const detail=el("details",undefined,"event");
+ let title=d.name||event.type;
+ if(event.type==="skill_model_input")title="Skills in model input · Step "+d.step;
+ if(event.type==="skill_execution")title="Skill tool · "+d.skill_id+(d.ok?"":" · Failed");
+ if(event.type==="tool_result"&&["read_skill","read_skill_resource"].includes(d.name))
+  title=d.ok?"Skill read · "+d.result.skill_id:"Skill read failed";
+ if(event.type==="skill_catalog")title="Skill catalog metadata · "+d.count+" entries";
+ detail.append(el("summary",title+" · "+new Date(event.time*1000).toLocaleTimeString()));
+ if(event.type==="skill_model_input"){
+  const included=el("ul"), sources={user_selection:"selected for this turn",preload:"always loaded",tool_read:"retained tool result"};
+  for(const item of d.skills){
+   const label=[item.id,item.path,sources[item.source],item.characters+" characters",item.truncated?"truncated":""].filter(Boolean);
+   included.append(el("li",label.join(" · ")));
+  }
+  detail.append(included);
+ }
+ detail.append(el("pre",JSON.stringify(d,null,2)));$("events").append(detail);
  if(event.type==="context_compacted"){lastCompaction=d;renderContext();}
  if(event.type==="team_delegated"||event.type==="team_approval_required")teamWorkbench.showHandoff(event.type,d);
  if(event.type==="model_wait_started")beginModelTimer(d,initial);

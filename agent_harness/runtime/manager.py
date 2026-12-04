@@ -126,7 +126,7 @@ class RunManager:
                              (session_id, *ACTIVE)).fetchone()
         return row is not None
 
-    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None):
+    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=()):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
@@ -166,6 +166,18 @@ class RunManager:
                 if command.get("preview_only"):
                     allowed -= {"create_agent", "save_agent"}
                 profile = {**profile, "tools": sorted(allowed)}
+        selected_skills = {}
+        if requested_skill:
+            selected_skills[requested_skill["id"]] = requested_skill
+        if selected_skill_ids or selected_skills:
+            scope = self.profiles.scoped_skills(profile)
+            for skill_id in dict.fromkeys(selected_skill_ids):
+                if skill_id not in selected_skills:
+                    selected_skills[skill_id] = chat_commands.load_selected_skill(scope, skill_id, profile)
+            bodies = list(selected_skills.values()) + [entry for entry in getattr(scope, "preloaded", ())
+                                                       if entry["id"] not in selected_skills]
+            if sum(len(entry["instructions"]) for entry in bodies) > 30000:
+                raise HarnessError("skill_too_large", "Combined Skill instructions exceed 30,000 characters for the turn.", "command")
         parent = handoff and handoff["parent_run_id"]
         if not model_id and not profile.get("model_id") and parent:
             with self.store.connect() as db:
@@ -211,11 +223,11 @@ class RunManager:
         self.budgets[key] = budget
         self.tasks[key] = asyncio.create_task(self._run(
             key, session, messages, config, secrets, execution, execution.approval_mode == "all", profile, budget,
-            command, requested_skill, goal, model_id, teaching))
+            command, requested_skill, goal, model_id, teaching, tuple(selected_skills.values())))
         return key
 
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
-                   command, requested_skill, goal, model_id, teaching):
+                   command, requested_skill, goal, model_id, teaching, selected_skills):
         session_id = session["id"]
         pursuit = None
         tools = None
@@ -303,6 +315,7 @@ class RunManager:
                                execution, self.store, emit, approve, self.model_factory,
                                execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
                                profile=profile, claim_step=claim_step, requested_skill=requested_skill,
+                               selected_skills=selected_skills,
                                authoring_request=command and command["kind"],
                                prompt_root=self.settings.root, **options)
             if goal:

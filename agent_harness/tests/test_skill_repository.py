@@ -100,6 +100,29 @@ def test_exports_committed_bytes_without_smudge_or_archive_filters(tmp_path, ori
     assert not source.exists()
 
 
+def test_github_blob_preview_pins_branch_and_installs_its_complete_skill(tmp_path, origin, settings):
+    from agent_harness.runtime.skills import SkillRegistry
+    from agent_harness.skill_import_routes import SkillImports
+
+    github = "https://github.com/makers/field-kit.git"
+    git(origin, "config", "--global", f"url.{URL}.insteadOf", github)
+    git(origin, "checkout", "-b", "team/library")
+    revision = git(origin, "rev-parse", "HEAD").decode().strip()
+    imports = SkillImports(settings, SkillRegistry(settings.root / "repository-skills"))
+    link = "https://github.com/makers/field-kit/blob/team/library/catalog/safety-check/SKILL.md#L1"
+    preview = imports.preview("workbench", "github", link)
+    assert preview["revision"] == revision
+    assert preview["skills"] == [{"id": "safety-check", "path": "."}]
+    resource = origin / "catalog/safety-check/templates/tool.bin"
+    resource.write_bytes(b"changed after preview")
+    git(origin, "add", ".")
+    git(origin, "commit", "-m", "Update the example resource")
+    applied = imports.apply("workbench", preview["ticket"], ["."])
+    assert applied["revision"] == revision
+    assert (imports.registry.root / "safety-check/templates/tool.bin").read_bytes() == b"\x00\r\n\xffraw"
+    assert imports.repository.settings() == {"url": "", "subdir": ""}
+
+
 @pytest.mark.parametrize("mode", ["120000", "160000"])
 def test_rejects_links_and_submodules_within_selected_tree(tmp_path, origin, mode):
     if mode == "120000":

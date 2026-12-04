@@ -27,13 +27,14 @@ async function send(event){
  const readOnly=textOnlyModel(modelId)||/^\/(?:plan|review)(?:\s|$)/i.test(prompt);
  if(hasDirty()&&!readOnly){error("Save your open files so the agent can work with your latest changes.");return;}
  const context=[], file=attachedFile(), currentSkills=skillsScope===chatScopeKey();
+ const chosenSkills=currentSkills?[...selectedSkills]:[];
  if(file)context.push("Current file: "+file);
- if(currentSkills&&selectedSkills.size)context.push("Selected Skills: "+[...selectedSkills].join(", "));
  const full=prompt+(context.length&&!/^\/goal(?:\s|$)/i.test(prompt)?"\n\n[Workspace context]\n"+context.join("\n"):"");
  let submittedGeneration;
  error("");submitting=true;setBusy(true);setRunStatus("submitting");communication("sending","Submitting your message…");
  try{if(!sessionId){const created=await createDraftSession(prompt.slice(0,60));adoptDraftSession(created);loadSkills(currentSkills).catch(e=>error(e.message));}
- const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:modelId,expected_role_id:$("rolePicker").value});
+ const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:modelId,expected_role_id:$("rolePicker").value,selected_skills:chosenSkills});
+ if(chosenSkills.length){selectedSkills.clear();updateContext();loadSkills().catch(e=>error(e.message));}
  if("goal" in data)goalUI.render(data.goal);
  addMessage("user",prompt);if($("prompt").value.trim()===prompt)$("prompt").value="";saveComposerDraft();resetRun();setRunStatus("running");runId=data.run_id;submittedGeneration=++generation;await listSessions();
  }catch(e){error(e.message);setBusy(false);setRunStatus("failed");communication("failed","Request failed · "+e.message);}

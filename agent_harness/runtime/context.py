@@ -1,3 +1,4 @@
+from hashlib import sha256
 import json
 import uuid
 from ..chat_commands import skill_available
@@ -19,8 +20,56 @@ TOOL_GUIDES = {
 }
 
 
+def skill_catalog(skills, tool_names):
+    if "list_skills" not in tool_names:
+        return []
+    return [entry for entry in skills.list_skills()["skills"] if skill_available(entry["id"], tool_names)]
+
+
+def skill_prompt_inputs(skills, requested_skill, selected_skills):
+    explicit = {item["id"]: item for item in selected_skills}
+    if requested_skill is not None:
+        explicit[requested_skill["id"]] = requested_skill
+    preloaded = [item for item in getattr(skills, "preloaded", ()) if item["id"] not in explicit]
+    return preloaded, list(explicit.values())
+
+
+def skill_input_evidence(history, preloaded, selected):
+    def entry(item, text, source):
+        raw = text.encode("utf-8")
+        return {"id": item["id"], "source": source, "sha256": item.get("sha256"),
+                "body_sha256": sha256(raw).hexdigest(), "characters": len(text), "utf8_bytes": len(raw)}
+
+    evidence = [entry(item, item["instructions"], "preload") for item in preloaded]
+    evidence.extend(entry(item, item["instructions"], "user_selection") for item in selected)
+    calls = {}
+    for message in history:
+        if message["role"] == "assistant":
+            calls = {call["id"]: call["function"]["name"] for call in message.get("tool_calls", ())}
+        if message["role"] != "tool":
+            continue
+        call_id = message.get("tool_call_id")
+        name = calls.get(call_id)
+        if name not in {"read_skill", "read_skill_resource"}:
+            continue
+        try:
+            output = json.loads(message["content"])
+        except (ValueError, TypeError, RecursionError):
+            continue
+        result = output.get("result") if isinstance(output, dict) else None
+        if not isinstance(result, dict):
+            continue
+        text = result.get("instructions" if name == "read_skill" else "content")
+        if isinstance(text, str) and result.get("skill_id"):
+            evidence.append({**entry({"id": result["skill_id"], "sha256": result.get("sha256")}, text, "tool_read"),
+                             "call_id": call_id, "path": result.get("path", "SKILL.md"),
+                             "offset": result.get("offset", 0),
+                             "truncated": bool(result.get("truncated"))})
+    return evidence
+
+
 def system_prompt(skills, mode, profile=None, *, tool_names=None, hub_status=None, prompt_root=None,
-                  requested_skill=None):
+                  requested_skill=None, selected_skills=()):
     # Direct catalog previews may not have a resolved run registry. Only advertise known capabilities.
     if tool_names is None:
         tool_names = {"list_skills"} & set((profile or {}).get("tools", ["list_skills"]))
@@ -37,16 +86,16 @@ def system_prompt(skills, mode, profile=None, *, tool_names=None, hub_status=Non
             and (profile is None or HUB_EXECUTION.intersection(profile.get("tools", ())))):
         sections.append(prompt_text("hub-disconnected", prompt_root))
     if "list_skills" in names:
-        catalog = [entry for entry in skills.list_skills()["skills"] if skill_available(entry["id"], names)]
+        catalog = skill_catalog(skills, names)
         available = json.dumps(catalog, ensure_ascii=False) if len(json.dumps(catalog)) <= 12000 else f"{len(catalog)} entries."
         sections.append("Available Skills (catalog metadata)\n" + available)
 
-    preloaded = [item for item in getattr(skills, "preloaded", ())
-                 if requested_skill is None or item["id"] != requested_skill["id"]]
+    preloaded, explicit = skill_prompt_inputs(skills, requested_skill, selected_skills)
+    preloaded = [{"id": item["id"], "instructions": item["instructions"]} for item in preloaded]
     if preloaded:
         sections.append("Role-preloaded Skill guidance within the active permissions\n" + json.dumps(preloaded, ensure_ascii=False))
-    if requested_skill is not None:
-        selected = {"id": requested_skill["id"], "instructions": requested_skill["instructions"]}
+    if explicit:
+        selected = [{"id": item["id"], "instructions": item["instructions"]} for item in explicit]
         sections.append("User-selected Skill for this turn only, within the active role and permissions\n"
                         + json.dumps(selected, ensure_ascii=False))
 

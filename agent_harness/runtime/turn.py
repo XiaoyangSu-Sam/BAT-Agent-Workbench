@@ -4,7 +4,7 @@ import json
 import time
 from .compaction import WorkingContext, available_output_tokens, estimated_prompt_tokens, limit_error
 from .change_receipts import observed_file_writes, unconfirmed_file_claim, workspace_export_targets
-from .context import system_prompt, json_action, repair_incomplete
+from .context import json_action, repair_incomplete, skill_catalog, skill_input_evidence, skill_prompt_inputs, system_prompt
 from .model import ModelClient
 from ..agent_tools import AgentCreationTurn
 from ..errors import HarnessError
@@ -36,7 +36,7 @@ async def deliver_writer_outcome(writer, messages, store, run_id, session_id, em
 
 async def run_turn(run_id, session_id, messages, config, tools, skills, execution,
                    store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None,
-                   claim_step=None, prompt_root=None, requested_skill=None, authoring_request=None,
+                   claim_step=None, prompt_root=None, requested_skill=None, selected_skills=(), authoring_request=None,
                    goal_context=None, seen_calls=None):
     seen = set() if seen_calls is None else seen_calls
     if config.tool_mode == "native" and not config.supports_native_tools():
@@ -49,8 +49,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     profile = profile or getattr(tools, "profile", None)
     limit = min(execution.max_steps, (profile or {}).get("max_turns") or execution.max_steps)
     skills = getattr(tools, "skills", skills)
+    preloaded, explicit = skill_prompt_inputs(skills, requested_skill, selected_skills)
     base_instruction = system_prompt(skills, config.tool_mode, profile, tool_names=tool_names,
-                                     hub_status=tools.hub_status, prompt_root=prompt_root, requested_skill=requested_skill)
+                                     hub_status=tools.hub_status, prompt_root=prompt_root, requested_skill=requested_skill,
+                                     selected_skills=selected_skills)
     schema_prompt = "\nTools:\n" + json.dumps(schemas) if config.tool_mode == "json" and schemas else ""
     context = WorkingContext(store, session_id, messages, config, execution, client, prompt_root)
     writer = getattr(tools, "writer", None)
@@ -130,6 +132,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         view = await prepare(offered)
         budget = budget_for(view)
         if step == 0:
+            catalog = skill_catalog(skills, tool_names)
+            if catalog:
+                await emit("skill_catalog", {"count": len(catalog),
+                    "ids": [item["id"] for item in catalog] if len(json.dumps(catalog)) <= 12000 else []})
             await emit("context_prepared", {
                 "system_prompt_sha256": hashlib.sha256(view.wire[0]["content"].encode("utf-8")).hexdigest(),
                 "role_id": (profile or {}).get("id"), "tool_mode": config.tool_mode,
@@ -146,6 +152,9 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             for context_attempt in range(2):
                 try:
                     request_config.max_tokens = budget
+                    skill_inputs = skill_input_evidence(view.history, preloaded, explicit)
+                    if skill_inputs:
+                        await emit("skill_model_input", {"step": step + 1, "attempt": context_attempt + 1, "skills": skill_inputs})
                     reply = await client.complete(view.wire, offered, emit, tools=bool(offered))
                     break
                 except HarnessError as exc:
@@ -275,6 +284,9 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                              "content":json.dumps(output, ensure_ascii=False)})
             store.save_messages(session_id, messages)
             await emit("tool_result", {"call_id":call["id"],"name":name,**output})
+            if name in {"run_python_script", "run_notebook"} and isinstance(args, dict) and args.get("skill_id"):
+                await emit("skill_execution", {"skill_id": args["skill_id"], "path": args.get("path"), "tool": name,
+                                               "call_id": call["id"], "ok": output["ok"]})
             if creation:
                 creation.observe(name, output)
             if writer and name == "save_request_checklist":

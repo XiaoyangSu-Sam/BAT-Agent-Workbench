@@ -31,6 +31,68 @@ def wait_for_run(client, key):
     raise AssertionError("The scripted run did not finish.")
 
 
+def test_composer_skill_applies_to_one_chat_only_turn_and_rejects_unbound_skills(settings):
+    received = []
+
+    class ChatModel:
+        def __init__(self, _):
+            pass
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            assert not schemas and not tools
+            received.append(messages[0]["content"])
+            return {"role": "assistant", "content": "Received."}
+
+    with client_for(settings.root, ChatModel) as client:
+        demo(client, "disabled")
+        response = client.post("/api/agents/save", json={"content": "---\nname: translator\n"
+            "description: Translate sentences.\ntools: []\nskills: [local-coding]\n"
+            "x-bat-skill-load: {local-coding: on-demand}\n---\nTranslate the text."})
+        assert response.is_success, response.text
+        session = client.post("/api/sessions", json={"role_id": "translator"}).json()["id"]
+        endpoint = f"/api/sessions/{session}/runs"
+        rejected = client.post(endpoint, json={"prompt": "Translate", "selected_skills": ["create-agent"]})
+        assert not rejected.is_success
+        chosen = client.post(endpoint, json={"prompt": "Translate", "selected_skills": ["local-coding", "local-coding"]})
+        assert chosen.is_success, chosen.text
+        run = wait_for_run(client, chosen.json()["run_id"])
+        evidence = next(event["data"] for event in run["events"] if event["type"] == "skill_model_input")
+        [entry] = evidence["skills"]
+        assert (evidence["step"], entry["id"], entry["source"]) == (1, "local-coding", "user_selection")
+        complete(client, session, "Translate this too.")
+        assert received[0].count("Read, edit and verify.") == 1
+        assert "Read, edit and verify." not in received[1]
+
+
+def test_only_the_model_request_after_a_skill_read_contains_its_body(settings):
+    class SkillModel:
+        def __init__(self, _):
+            self.step = 0
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            self.step += 1
+            assert "Read, edit and verify." not in messages[0]["content"]
+            if self.step == 1:
+                return {"role": "assistant", "content": None, "tool_calls": [{"id": "skill-read", "type": "function",
+                        "function": {"name": "read_skill", "arguments": '{"skill_id":"local-coding"}'}}]}
+            assert any("Read, edit and verify." in (message.get("content") or "") for message in messages[1:])
+            return {"role": "assistant", "content": "Read the manual."}
+
+    with client_for(settings.root, SkillModel) as client:
+        demo(client)
+        response = client.post("/api/agents/save", json={"content": "---\nname: debugger\n"
+            "description: Diagnose failing tests.\ntools: [Skill]\nskills: [local-coding]\n"
+            "x-bat-skill-load: {local-coding: on-demand}\n---\nUse the manual when debugging."})
+        assert response.is_success, response.text
+        session = client.post("/api/sessions", json={"role_id": "debugger"}).json()["id"]
+        run = complete(client, session, "Investigate the failing test.")
+        [model_input] = [event for event in run["events"] if event["type"] == "skill_model_input"]
+        [retained] = model_input["data"]["skills"]
+        read = next(event for event in run["events"] if event["type"] == "tool_result")
+        assert model_input["data"]["step"] == 2 and model_input["seq"] > read["seq"]
+        assert retained["source"] == "tool_read" and retained["sha256"] == read["data"]["result"]["sha256"]
+
+
 def test_custom_writer_opens_a_saved_checklist_and_keeps_questions_read_only(settings):
     class DraftModel:
         def __init__(self, _):
