@@ -37,6 +37,8 @@ Start with **General**. Click its name below the composer or type `/agent` to op
 
 Open **Teams** to work with a Product Manager, Planner, Coding agent, Reviewer and Challenger in the same project. Each member has a separate chat. Open the team activity indicator in the header to see who is working or needs approval. The board tracks assignments, completed tasks, decisions, test evidence and the local release draft. [Team workflow](docs/agent-teams.md)
 
+Choose **Testing Agent** to exercise a local test application and download its observed results. [Browser testing](docs/browser-testing.md)
+
 Open the project folder that contains your agent files. For example, Agent Lab reads a project's `.github/agent.md` alongside its Claude Code and Codex roles. Select a role and choose **Inspect agent** to see its source, tools and Skill scope. Save a local edit to the original file, then send a message to use the updated instructions. Agent Lab creates new roles under the selected workspace's `.claude/agents/`. You decide which files to commit and share. [Local agent files and examples](docs/agent-profiles.md)
 
 Type `/` in a chat to see commands for its active role. Use `/create skill` or `/create agent` followed by the outcome you want. `/plan` and `/review` give one turn read-only tools. Select a suggestion with Tab or Enter and send the text when ready. Installed and bundled Skills appear alongside these commands.

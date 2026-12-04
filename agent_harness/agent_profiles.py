@@ -6,6 +6,7 @@ from threading import RLock
 from .agent_formats import (CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, REQUEST_GRANTS, REQUEST_READ, SKILL_LOAD_MODES, agent_id,
                             export_profile, invalid, markdown, parse_profile)
 from .agent_formats import with_profile_field
+from .browser_testing import BROWSER_TOOLS
 from .errors import HarnessError
 from .prompts import prompt_path, prompt_text
 from .runtime.files import FileTools
@@ -48,6 +49,7 @@ BUILTINS = {
                        READ | REQUEST_DRAFT),
     "request-auditor": ("Request Auditor", "Check a saved request against the source requirements and record gaps.",
                         READ | REQUEST_READ | {"audit_request_checklist"}),
+    "testing": ("Testing Agent", "Exercise a local web application and report its visible behavior.", BROWSER_TOOLS),
     "planner": ("Planner", "Inspect the work and propose an implementable plan.",
                 READ | BOARD | {"submit_plan"}),
     "coding": ("Coding", "Implement the approved task and verify its behavior.",
@@ -117,7 +119,7 @@ class AgentProfiles:
         name, description, allowed = BUILTINS[role_id]
         return {"id": role_id, "name": name, "description": description,
                 "instructions": prompt_text(role_id, self.settings.root),
-                "tools": sorted(allowed), "skills": None, "skill_names": [], "model_id": None,
+                "tools": sorted(allowed), "skills": [] if role_id == "testing" else None, "skill_names": [], "model_id": None,
                 "max_turns": None, "builtin": True, "source_format": "prompt",
                 "source_path": None, "sha256": "", "warnings": []}
 

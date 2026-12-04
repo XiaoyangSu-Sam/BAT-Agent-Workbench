@@ -20,6 +20,7 @@ from .store import Store, service_lock
 from .runtime.skills import SkillRegistry
 from .runtime.manager import RunManager
 from .agent_routes import register_agent_routes
+from .browser_testing import BrowserJob, render_browser_report
 from .request_routes import register_request_routes
 from .mcp_routes import register_mcp_routes
 from .mcp_oauth import register_mcp_oauth
@@ -525,6 +526,28 @@ def create_app(root=None, model_factory=None):
     @app.get("/api/runs/{run_id}")
     async def run_status(run_id: str, after: int=0):
         return manager.run(run_id, max(0, after))
+
+    @app.post("/api/browser-tests")
+    async def browser_test(value: BrowserJob):
+        session = manager.create_session("Browser test", role_id="testing")
+        try:
+            run_id = manager.start(session["id"], value.task, browser_job=value)
+        except HarnessError:
+            store.delete_session(session["id"])
+            raise
+        return {"session_id": session["id"], "run_id": run_id}
+
+    @app.get("/api/runs/{run_id}/browser-report")
+    async def browser_report(run_id: str):
+        manager.run(run_id, 2**63 - 1)
+        with store.connect() as db:
+            row = db.execute("SELECT data FROM events WHERE run_id=? AND type='browser_report' ORDER BY seq DESC LIMIT 1",
+                             (run_id,)).fetchone()
+        if row is None:
+            raise HarnessError("browser_report_unavailable", "Wait for the test to finish before opening its report.", "browser")
+        return HTMLResponse(render_browser_report(json.loads(row["data"])), headers={
+            "Content-Disposition": f'attachment; filename="browser-test-{run_id}.html"',
+        })
 
     @app.post("/api/runs/{run_id}/messages")
     async def run_message(run_id: str, value: RunMessageInput):

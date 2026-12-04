@@ -5,6 +5,7 @@ const requestWorkbench = (() => {
   let previewPath = "", nextStart = null, previewGeneration = 0, openGeneration = 0;
   let panelWorkspace = "";
   const checklistDownload = /^\/api\/(?:request-checklists|request-trials\/[a-f0-9]{32}\/checklists)\/([a-f0-9]{32})\/download$/;
+  const browserReport = /^\/api\/runs\/([a-f0-9]{32})\/browser-report$/;
   function scopedPath(route, params = {}) {
     return route + "?" + new URLSearchParams({...params, workspace: panelWorkspace});
   }
@@ -76,14 +77,14 @@ const requestWorkbench = (() => {
     await refresh(); status(["Learned " + path, ...(doc.warnings || [])].join(" "));
   }
   async function download(route, workspace) {
-    const match = checklistDownload.exec(route);
-    if (!match) throw new Error("Invalid checklist download.");
+    const checklist = checklistDownload.exec(route), report = browserReport.exec(route);
+    if (!checklist && !report) throw new Error("Invalid artifact download.");
     const response = await fetch(route + "?" + new URLSearchParams({workspace}),
       {headers: {"X-Harness-Token": token}});
     if (!response.ok) throw new Error((await response.json()).error?.message || "Download failed.");
     const url = URL.createObjectURL(await response.blob());
     const link = el("a");
-    link.href = url; link.download = "request-" + match[1] + ".html";
+    link.href = url; link.download = checklist ? "request-" + checklist[1] + ".html" : "browser-test-" + report[1] + ".html";
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
@@ -137,9 +138,9 @@ const requestWorkbench = (() => {
     };
   });
   function bindDownloads(body, routes, workspace) {
-    const labels = Array.from(body.querySelectorAll("a")).filter(a => a.textContent === "Download checklist");
+    const labels = Array.from(body.querySelectorAll("a")).filter(a => ["Download checklist", "Download test report"].includes(a.textContent));
     routes.forEach((route, index) => {
-      if (!labels[index] || !checklistDownload.test(route)) return;
+      if (!labels[index] || !(checklistDownload.test(route) || browserReport.test(route))) return;
       const link = labels[index];
       link.href = route;
       link.onclick = event => {
@@ -148,5 +149,5 @@ const requestWorkbench = (() => {
       };
     });
   }
-  return {open, bindDownloads, openSource: path => open(path).catch(err => status(err.message))};
+  return {open, download, bindDownloads, openSource: path => open(path).catch(err => status(err.message))};
 })();

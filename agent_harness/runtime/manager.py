@@ -1,4 +1,5 @@
 import asyncio
+import json
 import uuid
 from pathlib import Path
 from typing import NamedTuple
@@ -10,6 +11,7 @@ from .tools import MUTATIONS, ToolRegistry
 from .. import chat_commands
 from ..agent_formats import REQUEST_GRANTS
 from ..agent_profiles import AgentProfiles, source_conflict
+from ..browser_testing import BrowserTest, EdgeTestPage
 from ..errors import HarnessError, clean
 from ..goals import GoalRun, Goals, STOP_ERRORS
 from ..request_knowledge import RequestKnowledge
@@ -46,6 +48,7 @@ class RunManager:
         self.settings, self.store, self.skills = settings, store, skills
         self.store.bind_legacy_workspaces(settings.workspace)
         self.model_factory = model_factory
+        self.browser_page_factory = EdgeTestPage
         self.hubs = HubSessions(settings, store)
         self.mcp = McpConnections(settings.state_dir)
         self.imports = SkillImports(settings, skills)
@@ -146,7 +149,8 @@ class RunManager:
                              (session_id, *ACTIVE)).fetchone()
         return row is not None
 
-    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=(), followup_parent=None):
+    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=(), followup_parent=None,
+              browser_job=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
@@ -155,6 +159,11 @@ class RunManager:
         if session["team_id"] and direct and not recovery:
             handoff = self.teams.assignment(session["team_id"], session_id, prompt)
         profile = self.session_profile(session)
+        if (profile["id"] == "testing") != (browser_job is not None):
+            raise HarnessError("browser_job_required", "Start a browser test with its local target and expectations.", "browser")
+        if browser_job is not None:
+            fixed = browser_job.model_dump(exclude={"url", "task"})
+            profile = {**profile, "instructions": profile["instructions"] + "\n\nOperator-supplied test data\n" + json.dumps(fixed)}
         command, requested_skill = None, None
         pin = session.get("agent_teaching")
         teaching = None
@@ -206,6 +215,9 @@ class RunManager:
             raise HarnessError("goal_model", "Restore the agent's original model connection before resuming.", "goal")
         model_id = profile.get("model_id") or model_id or self.settings.default_model
         config = self.settings.model(model_id)
+        if browser_job is not None and (config.tool_mode == "disabled" or
+                                        (config.tool_mode == "native" and not config.supports_native_tools())):
+            raise HarnessError("tools_disabled", "Choose a tool-enabled connection to run a browser test.", "browser")
         if goal and (config.tool_mode == "disabled" or "run_command" not in profile["tools"]
                      or session["execution_target"] != "local"):
             raise HarnessError("goal_unavailable", "Use a tool-enabled model, a local execution target, and an "
@@ -243,14 +255,15 @@ class RunManager:
         self.budgets[key] = budget
         self.tasks[key] = asyncio.create_task(self._run(
             key, session, messages, config, secrets, execution, execution.approval_mode == "all", profile, budget,
-            command, requested_skill, goal, model_id, teaching, tuple(selected_skills.values())))
+            command, requested_skill, goal, model_id, teaching, tuple(selected_skills.values()), browser_job))
         return key
 
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
-                   command, requested_skill, goal, model_id, teaching, selected_skills):
+                   command, requested_skill, goal, model_id, teaching, selected_skills, browser_job):
         session_id = session["id"]
         pursuit = None
         tools = None
+        browser_test = BrowserTest(browser_job, self.browser_page_factory) if browser_job else None
         def check_current(*, final=False):
             if final and goal is None:
                 if not self.store.seal_steering(key):
@@ -337,7 +350,7 @@ class RunManager:
                 result = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
                                       profiles=self.profiles, profile=profile, team_tools=team_tools,
                                       operation_lock=self.workspace_lock, request_knowledge=library, mcp=self.mcp,
-                                      user_wording=wording, teaching=teaching)
+                                      user_wording=wording, teaching=teaching, browser_test=browser_test)
                 if result.writer and config.tool_mode != "disabled":
                     await run_worker(result.writer.prepare, library, result.files, result.entries, messages)
                 return result
@@ -416,6 +429,15 @@ class RunManager:
             self.store.status(key, "failed", error)
             await emit("error", error)
         finally:
+            if browser_test is not None:
+                state = self.store.run(key, 2**63 - 1)
+                error = (state["error"] or {}).get("message")
+                report = browser_test.report(error or ("Test interrupted." if state["status"] != "completed" else None))
+                await emit("browser_report", {**report, "run_id": key, "download_url": f"/api/runs/{key}/browser-report"})
+                try:
+                    await browser_test.close()
+                except Exception:
+                    await emit("browser_cleanup_failed", {"message": "Edge did not confirm that the isolated test window closed."})
             self.approvals.pop(key, None)
             budget.goal_policies.pop(key, None)
             self.budgets.pop(key, None)

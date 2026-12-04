@@ -16,6 +16,7 @@ dependencies = [
   "jsonschema>=4.23,<5",
 ]
 [project.optional-dependencies]
+browser = ["playwright>=1.48,<2"]
 documents = ["pypdf==7.2.0"]
 jupyterhub = ["tornado>=6.4,<7"]
 notebook = ["nbclient>=0.10,<1", "nbformat>=5.10,<6", "ipykernel>=6.29,<8"]

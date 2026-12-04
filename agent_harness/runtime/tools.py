@@ -6,6 +6,7 @@ from .processes import ProcessTools
 from .skills import SKILL_PAGE_SIZE
 from .web_search import MAX_QUERY_CHARS, configured_search_provider, web_search
 from ..agent_profiles import AgentProfiles
+from ..browser_testing import register_browser_tools
 from ..agent_tools import file_access, register_builder_tools
 from ..errors import HarnessError
 from ..hub_tools import HubTools
@@ -22,13 +23,14 @@ def string(maximum=10000, minimum=0):
 class ToolRegistry:
     def __init__(self, settings, skills, *, hubs=None, session_id=None, imports=None,
                  profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None, mcp=None,
-                 user_wording=None, teaching=None):
+                 user_wording=None, teaching=None, browser_test=None):
         self.entries = {}
         can_save = bool(profile and "save_request_checklist" in profile["tools"])
         writer_flow = can_save and (not profile["builtin"] or profile["id"] == "request-writer")
         self.writer = (WriterTurn(user_wording) if writer_flow and user_wording is not None and session_id
                        and request_knowledge is not None else None)
         self.changes = None
+        self.browser_test = browser_test
         self.profile, self.team_tools, self.operation_lock = profile, team_tools, operation_lock
         profiles = profiles or AgentProfiles(settings, skills)
         self.skills = profiles.scoped_skills(profile)
@@ -40,6 +42,8 @@ class ToolRegistry:
             if profile is not None and name not in profile["tools"]:
                 return
             return self.add_runtime_tool(name, desc, properties, required, fn, kind)
+        if browser_test is not None:
+            register_browser_tools(add, browser_test)
         path = string(1000, 1)
         sha = {"type":"string", "pattern":"^(|[a-f0-9]{64})$"}
         add("list_files", "List files under a workspace directory.", {"path":path}, [], self.files.list_files)

@@ -237,6 +237,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if writer and not calls and (writer.saved or writer.failed or writer.last_error):
             text = reply["content"] = writer_outcome(writer, store, run_id)
             reply["_request_downloads"] = [record["download_url"] for record in writer.saved.values()]
+        browser = getattr(tools, "browser_test", None)
+        if browser and not calls:
+            text, route = browser.receipt(run_id)
+            reply.update(content=text, _request_downloads=[route])
         unconfirmed = unconfirmed_file_claim(user_prompt, text, store, run_id) if not writer else []
         if unconfirmed:
             if calls:
