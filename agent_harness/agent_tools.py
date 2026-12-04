@@ -2,7 +2,7 @@
 from pathlib import Path
 from secrets import token_urlsafe
 
-from .agent_formats import CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, markdown
+from .agent_formats import CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, REQUEST_GRANTS, markdown
 from .agent_profiles import AGENT_DIRS, SKILL_DIRS, direct_agent_format
 from .chat_commands import AGENT_ACTIONS
 from .errors import HarnessError
@@ -82,12 +82,14 @@ def register_builder_tools(add, profiles):
                 "next_step": "For a requested creation or update, call save_agent with this ticket.",
                 **result}
 
-    def create(instructions, input_source=None, **fields):
+    def create(instructions, input_source=None, request_grants=None, **fields):
         capabilities = fields.setdefault("tools", [])
         if input_source == "chat_message" and capabilities == ["Read"]:
             fields["tools"] = []
         elif input_source == "workspace_file" and "Read" not in capabilities:
             fields["tools"] = ["Read", *capabilities]
+        if request_grants:
+            fields["x-bat-request-grants"] = request_grants
         return {"saved": True, **profiles.save(content=markdown(fields, instructions))}
 
     def save(ticket):
@@ -116,6 +118,11 @@ def register_builder_tools(add, profiles):
          "tools": {"type": "array", "description": "Optional external capabilities. Omit for all jobs done in chat. "
                    "Read opens workspace files. Reading chat messages never requires a tool.",
                    "items": {"type": "string", "enum": list(CLAUDE_TOOLS)}, "uniqueItems": True},
+         "request_grants": {"type": "array", "uniqueItems": True,
+                            "items": {"type": "string", "enum": list(REQUEST_GRANTS)},
+                            "description": "Grant only the requested workspace job: knowledge-read searches learned "
+                                           "policies, checklist-read reads saved requests, and checklist-draft "
+                                           "includes both reads and saving or revising drafts."},
          "skills": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
          "model": {"type": "string", "minLength": 1, "maxLength": 200}},
         ["name", "description", "instructions"], create, "write")

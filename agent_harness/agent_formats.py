@@ -15,6 +15,12 @@ CLAUDE_TOOLS = {
     "Bash": ("run_command", "run_python_script", "run_notebook"),
     "Skill": ("list_skills", "read_skill", "read_skill_resource"), "WebSearch": ("web_search",),
 }
+REQUEST_GRANTS = {
+    "knowledge-read": {"list_knowledge", "search_knowledge"},
+    "checklist-read": {"list_request_checklists", "get_request_checklist"},
+}
+REQUEST_READ = set().union(*REQUEST_GRANTS.values())
+REQUEST_GRANTS["checklist-draft"] = REQUEST_READ | {"save_request_checklist"}
 COPILOT_TOOLS = {
     "read": ("Read",), "search": ("Glob", "Grep"), "edit": ("Edit", "Write"),
     "execute": ("Bash",), "web": ("WebSearch",),
@@ -206,7 +212,8 @@ def parse_profile(content, format, filename="", *, source_info=None):
     warnings = []
     base = {"name", "description", "model"}
     supported = {
-        "claude": base | {"tools", "disallowedTools", "skills", "maxTurns", "permissionMode", "color", "effort", "x-bat-model-connection", "x-bat-mcp"},
+        "claude": base | {"tools", "disallowedTools", "skills", "maxTurns", "permissionMode", "color", "effort",
+                          "x-bat-model-connection", "x-bat-mcp", "x-bat-request-grants"},
         "copilot": COPILOT_FIELDS,
         "codex": base | {"features", "sandbox_mode"} | CODEX_MODEL_OPTIONS,
     }
@@ -322,6 +329,14 @@ def parse_profile(content, format, filename="", *, source_info=None):
             grant = "read"
             warnings.append("Plan mode restricts MCP access to reads.")
         fields["x-bat-mcp"] = grant
+    if "x-bat-request-grants" in meta:
+        grants = as_names(meta["x-bat-request-grants"], "x-bat-request-grants", maximum=len(REQUEST_GRANTS))
+        if set(grants) - REQUEST_GRANTS.keys():
+            raise invalid("Choose knowledge-read, checklist-read or checklist-draft for x-bat-request-grants.")
+        if mode == "plan" and "checklist-draft" in grants:
+            grants = ["knowledge-read", "checklist-read"]
+            warnings.append("Plan mode restricts request access to reads.")
+        fields["x-bat-request-grants"] = grants
     native_model = meta.get("model", "inherit")
     if not isinstance(native_model, str) or not native_model.strip() or len(native_model) > 200:
         raise invalid("Choose a single native model name or inherit.")
@@ -341,7 +356,9 @@ def export_profile(fields, body, runtime_tools, format, *, model_bound=False):
     allowed = fields["tools"]
     extra = set(runtime_tools) - {bat for tool in allowed for bat in CLAUDE_TOOLS[tool]}
     if extra:
-        warnings.append("Tools available only in Agentlab include " + ", ".join(sorted(extra)) + ".")
+        warnings.append("Tools available only in Agent Lab include " + ", ".join(sorted(extra)) + ".")
+    if fields.get("x-bat-request-grants") and format != "claude":
+        warnings.append("Use the Claude-format export to carry request grants to another Agent Lab workspace.")
     if format == "claude":
         fields = {k: v for k, v in fields.items() if k not in {"x-bat-model-connection", "x-bat-mcp"}}
         if model_bound:

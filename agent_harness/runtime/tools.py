@@ -51,7 +51,8 @@ class ToolRegistry:
              "limit": {"type": "integer", "minimum": 1, "maximum": 60}}, ["path"], read_workspace_document)
         if request_knowledge is not None and profile is not None:
             register_request_tools(add, request_knowledge, role_id=profile["id"], session_id=session_id,
-                                   file_tools=self.files, writer=self.writer)
+                                   can_save="save_request_checklist" in profile["tools"], file_tools=self.files,
+                                   writer=self.writer)
         if mcp is not None and profile is not None:
             register_mcp_tools(add, mcp, profile)
         add("search_files", "Search literal text in workspace files.",

@@ -3,7 +3,8 @@ from codecs import BOM_UTF8
 from pathlib import Path
 from threading import RLock
 
-from .agent_formats import CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, agent_id, export_profile, invalid, markdown, parse_profile
+from .agent_formats import (CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, REQUEST_GRANTS, REQUEST_READ, agent_id,
+                            export_profile, invalid, markdown, parse_profile)
 from .agent_formats import with_skill_names
 from .errors import HarnessError
 from .prompts import prompt_path, prompt_text
@@ -19,7 +20,6 @@ PROJECT_NOTES = {"agents.md", "claude.md", "copilot-instructions.md", "readme.md
 SKILL_READ = {"list_skills", "read_skill", "read_skill_resource"}
 MCP_READ = {"mcp_list_tools", "mcp_read"}
 READ = {"list_files", "read_file", "read_document", "search_files", "read_diff"} | SKILL_READ | MCP_READ
-REQUEST_READ = {"list_knowledge", "search_knowledge", "list_request_checklists", "get_request_checklist"}
 REQUEST_DRAFT = REQUEST_READ | {"learn_document", "save_request_checklist"}
 CODE = READ | {"write_file", "edit_file", "run_command", "run_python_script", "run_notebook",
                "run_jupyter_cell", "run_jupyter_script", "run_jupyter_notebook_cell", "web_search"}
@@ -144,6 +144,8 @@ class AgentProfiles:
         if "Bash" in fields["tools"]:
             warnings.append("Approved local process execution has the current operating-system account's access. Agentlab file and Skill scopes apply to Agentlab tools.")
         allowed = {item for tool in fields["tools"] for item in CLAUDE_TOOLS[tool]}
+        for grant in fields.get("x-bat-request-grants", ()):
+            allowed.update(REQUEST_GRANTS[grant])
         if fields.get("x-bat-mcp") in {"read", "write"}:
             allowed |= MCP_READ
         if fields.get("x-bat-mcp") == "write":

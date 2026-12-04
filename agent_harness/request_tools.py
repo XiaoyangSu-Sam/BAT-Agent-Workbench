@@ -24,7 +24,7 @@ def _parameters(model):
     return expand(schema["properties"]), schema["required"]
 
 
-def register_request_tools(register, service, *, role_id, session_id, file_tools=None, writer=None):
+def register_request_tools(register, service, *, role_id, session_id, can_save, file_tools=None, writer=None):
     def add(name, description, properties, required, function, kind="read", **identity):
         async def invoke(**args):
             return await run_worker(partial(function, **args, **identity, file_tools=file_tools))
@@ -56,7 +56,7 @@ def register_request_tools(register, service, *, role_id, session_id, file_tools
     add("learn_document", "Learn or refresh an explicitly selected workspace document for future chats. "
         "Reads it locally and returns its canonical path, version, item count and extraction warnings.",
         {"path": path}, ["path"], service.learn_document, "coordination")
-    if session_id and role_id in {"general", "product-manager", "request-writer"}:
+    if session_id and can_save:
         properties, required = _parameters(DraftInput)
         save = service.save_request_checklist
         description = "Save a ticket draft with responses and learned evidence. Leave unknown responses empty. Updates require the ID and current revision."

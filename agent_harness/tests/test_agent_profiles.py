@@ -9,6 +9,7 @@ import yaml
 
 from agent_harness.errors import HarnessError
 from agent_harness.agent_profiles import AgentProfiles
+from agent_harness.request_knowledge import RequestKnowledge
 from agent_harness.runtime.context import system_prompt
 from agent_harness.runtime.manager import RunManager
 from agent_harness.runtime.tools import ToolRegistry
@@ -38,6 +39,39 @@ def test_workspace_mcp_grants_are_explicit_and_scoped_to_bat(settings, skills):
     assert "mcp_read" in plan["tools"] and "mcp_write" not in plan["tools"]
     plain = profiles.preview(markdown("ordinary", {"tools": ["Read"]}))["agent"]
     assert "mcp_read" not in plain["tools"]
+
+
+def test_request_grants_are_workspace_scoped_and_narrow(settings, skills):
+    profiles = registry(settings, skills)
+    store = Store(settings.state_dir / "request-grants.sqlite3")
+    knowledge = RequestKnowledge(settings, store)
+    (settings.workspace / "access-policy.txt").write_text("Only grant view access.", encoding="utf-8")
+    knowledge.learn_document("access-policy.txt")
+    roles = {
+        "ordinary": ([], set()),
+        "policy-reader": (["knowledge-read"], {"list_knowledge", "search_knowledge"}),
+        "ticket-reader": (["checklist-read"], {"list_request_checklists", "get_request_checklist"}),
+        "access-specialist": (["checklist-draft"], {"list_knowledge", "search_knowledge",
+                              "list_request_checklists", "get_request_checklist", "save_request_checklist"}),
+    }
+    for name, (grants, allowed) in roles.items():
+        profile = profiles.save(markdown(name, {"tools": [], "x-bat-request-grants": grants}))["agent"]
+        tools = ToolRegistry(settings, skills, profile=profile, profiles=profiles, session_id="workspace-chat",
+                             request_knowledge=knowledge)
+        assert set(profile["tools"]) == set(tools.entries) == allowed
+        if "search_knowledge" in allowed:
+            assert asyncio.run(tools.call("search_knowledge", {"query": "view"}))["matches"][0]["text"] == "Only grant view access."
+        if "save_request_checklist" not in allowed:
+            with pytest.raises(HarnessError, match="Unknown tool"):
+                asyncio.run(tools.call("save_request_checklist", {}))
+
+    exported = profiles.export("access-specialist", "claude")["content"]
+    assert profiles.preview(exported)["agent"]["tools"] == sorted(roles["access-specialist"][1])
+    planned = profiles.preview(markdown("plan-access", {"tools": [], "permissionMode": "plan",
+                                                        "x-bat-request-grants": ["checklist-draft"]}))["agent"]
+    assert set(planned["tools"]) == roles["access-specialist"][1] - {"save_request_checklist"}
+    with pytest.raises(HarnessError, match="x-bat-request-grants"):
+        profiles.preview(markdown(fields={"x-bat-request-grants": ["audit"]}))
 
 
 def test_workspace_profile_save_reopen_conflict_and_exports(settings, skills):

@@ -173,7 +173,7 @@ def test_tool_registration_binds_real_author_and_reviewer(knowledge, citation):
         bound = {}
         def add(name, desc, properties, required, fn, kind="read"):
             bound[name] = fn
-        register_request_tools(add, knowledge, role_id=role, session_id=session)
+        register_request_tools(add, knowledge, role_id=role, session_id=session, can_save=role == "request-writer")
         return bound
 
     writer = bindings("request-writer", "writer-session")
