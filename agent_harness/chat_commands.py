@@ -5,6 +5,7 @@ import re
 from .agent_formats import REQUEST_GRANTS, SKILL_LOAD_MODES
 from .agent_profiles import BUILDER, SKILL_READ
 from .errors import HarnessError
+from .product_feedback import COMMAND as FEEDBACK_COMMAND
 
 
 CREATORS = {
@@ -22,7 +23,7 @@ AGENT_CREATION_TOOLS = BUILDER | SKILL_READ | REQUEST_GRANTS["knowledge-read"] |
     "list_files", "read_file", "read_document", "search_files",
 }
 SIMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
-RESERVED = {"create", "creat", "skill", "goal", "agent", *MODES, *CREATORS}
+RESERVED = {"create", "creat", "skill", "goal", "agent", FEEDBACK_COMMAND[1:], *MODES, *CREATORS}
 AGENT_ACTIONS = {"status", "list", "use", "bind", "unbind"}
 AGENT_DRAFT_REQUEST = re.compile(
     r"(?:^|[.!?;\n]|\bbut\b)\s*(?:please\s+)?(?:"
@@ -50,6 +51,9 @@ def skill_available(skill_id, tool_names):
 def catalog(skills, profile):
     commands = [{"command": "/" + name, "description": description, "kind": "mode", "aliases": []}
                 for name, description in MODES.items()]
+    if profile["id"] != "testing":
+        commands.append({"command": FEEDBACK_COMMAND, "description": "Save a local Agent Lab product feedback draft.",
+                         "kind": "feedback", "aliases": []})
     if "run_command" in profile["tools"]:
         commands.extend([
             {"command": "/goal", "kind": "goal", "aliases": ["/goal --deploy"],
@@ -187,7 +191,7 @@ def select(prompt, skills, profile):
     for entry in catalog(skills, profile)["commands"]:
         spelling = next((value for value in (entry["command"], *entry["aliases"]) if begins(text, value.casefold())), None)
         if spelling:
-            if entry["kind"] in {"mode", "goal", "workflow"}:
+            if entry["kind"] in {"mode", "goal", "workflow", "feedback"}:
                 return entry, None
             if entry.get("skill_id") == "create-agent" and AGENT_DRAFT_REQUEST.search(text[len(spelling):]):
                 entry = {**entry, "preview_only": True}

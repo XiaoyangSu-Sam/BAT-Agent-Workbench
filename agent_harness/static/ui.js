@@ -342,7 +342,8 @@ function addToolCard(id, name, args) {
  if (!id || toolCards.has(id)) return;
  const card = el("details", undefined, "tool-card");
  card.dataset.tool = name;
- card.append(el("summary", (toolLabels[name] || name) + (args?.path ? " · " + args.path : "")),
+ const label = name === "draft_product_feedback" ? "Product feedback draft" : (toolLabels[name] || name);
+ card.append(el("summary", label + (args?.path ? " · " + args.path : "")),
   el("pre", typeof args === "string" ? args : JSON.stringify(args, null, 2)));
  toolCards.set(id, card);
  $("messages").append(card);
@@ -355,6 +356,25 @@ function showToolResult(id, output) {
  card.querySelector("summary").prepend(passed ? "✓ " : "× ");
  if (output.ok && card.dataset.tool === "web_search" && Array.isArray(output.result?.results)) {
   card.append(searchSources(output.result.results));
+ } else if (output.ok && card.dataset.tool === "draft_product_feedback") {
+  const result = output.result, download = el("button", "Download issue draft", "secondary");
+  const retry = el("button", "Use retry prompt", "secondary");
+  download.type = retry.type = "button";
+  download.onclick = () => requestWorkbench.download(result.download_url, config.workspace).catch(err => error(err.message));
+  retry.onclick = () => {
+   if (agentWorkbench.current()?.id !== result.role_id) {
+    error("Switch back to the " + result.role_id + " agent to retry from this chat.");
+    return;
+   }
+   const input = $("prompt");
+   if (input.value.trim() && !window.confirm("Replace the unsent draft with the retry prompt?")) return;
+   input.value = result.retry_prompt;
+   input.dispatchEvent(new Event("input"));
+   input.focus();
+  };
+  card.querySelector("summary").append(" · " + result.title);
+  card.append(download, retry);
+  card.open = true;
  } else {
   card.append(el("pre", JSON.stringify(output.ok ? output.result : output.error, null, 2)));
  }

@@ -8,7 +8,7 @@ from .model import ModelClient
 from .turn import RunSteered, deliver_writer_outcome, run_turn
 from .change_receipts import TurnChanges
 from .tools import MUTATIONS, ToolRegistry
-from .. import chat_commands
+from .. import chat_commands, product_feedback
 from ..agent_formats import REQUEST_GRANTS
 from ..agent_profiles import AgentProfiles, source_conflict
 from ..browser_testing import BrowserTest, EdgeTestPage
@@ -176,7 +176,12 @@ class RunManager:
         command, requested_skill = None, None
         pin = session.get("agent_teaching")
         teaching = None
-        if pin:
+        if direct and not goal and browser_job is None and chat_commands.begins(prompt.lstrip().casefold(), product_feedback.COMMAND):
+            product_feedback.original_wording(prompt, session["messages"])
+            command = {"command": product_feedback.COMMAND, "kind": "feedback"}
+            profile = {**profile, "tools": [], "skills": [], "skill_names": [], "instructions": product_feedback.INSTRUCTIONS}
+            selected_skill_ids = ()
+        elif pin:
             teaching = self.profiles.get(pin["role_id"])
             if teaching["sha256"] != pin["sha256"]:
                 raise source_conflict()
@@ -191,7 +196,7 @@ class RunManager:
                            "could apply to either, ask which the user means. Summarize the rule in everyday language. "
                            "Use save_agent only when a reusable update is authorized and the tool is available.")
             profile = {**profile, "tools": sorted(allowed), "instructions": profile["instructions"] + "\n\n" + instruction}
-        elif direct and not goal:
+        elif direct and not goal and browser_job is None:
             if prompt.lstrip().startswith("/"):
                 command, requested_skill = chat_commands.select(prompt, self.profiles.scoped_skills(profile), profile)
             elif ("create_agent" in profile["tools"] and chat_commands.NATURAL_AGENT_CREATION.match(prompt.lstrip())):
@@ -233,6 +238,9 @@ class RunManager:
                                "agent with local command access to pursue a delivery goal.", "goal")
         if command and command["kind"] == "create" and config.tool_mode == "disabled":
             raise HarnessError("command_tools_disabled", "Select a tool-enabled connection to create an agent or Skill in this chat.", "command")
+        if command and command["kind"] == "feedback" and (config.tool_mode == "disabled" or
+                                                         (config.tool_mode == "native" and not config.supports_native_tools())):
+            raise HarnessError("command_tools_disabled", "Select a tool-enabled connection to draft product feedback.", "command")
         secrets = []
         if config.provider != "fake":
             config.url()
@@ -355,12 +363,16 @@ class RunManager:
                            "skill_id": command.get("skill_id"), "skill_sha256": (requested_skill or {}).get("sha256")})
             coordinates = profile["id"] in ("general", "product-manager")
             team_tools = TeamTools(self, session, key) if session["team_id"] or coordinates else None
+            feedback = command and command["kind"] == "feedback"
             async def registry():
                 wording = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
                 result = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
                                       profiles=self.profiles, profile=profile, team_tools=team_tools,
                                       operation_lock=self.workspace_lock, request_knowledge=library, mcp=self.mcp,
                                       user_wording=wording, teaching=teaching, browser_test=browser_test)
+                if feedback and chat_commands.begins(wording.lstrip().casefold(), product_feedback.COMMAND):
+                    original = product_feedback.original_wording(wording, messages[:-1])
+                    product_feedback.register_feedback_tool(result, self.store, key, profile["id"], original, secrets)
                 if result.writer and config.tool_mode != "disabled":
                     await run_worker(result.writer.prepare, library, result.files, result.entries, messages)
                 return result
@@ -387,7 +399,7 @@ class RunManager:
                             await deliver_writer_outcome(tools.writer, messages, self.store, key, session_id, emit)
                         messages[:] = repair_incomplete(messages)
                         self.store.apply_steering(key, session_id, messages)
-                        if tools.writer:
+                        if tools.writer or feedback:
                             changes = tools.changes
                             tools = await registry()
                             tools.changes = changes

@@ -8,6 +8,7 @@ from .context import json_action, repair_incomplete, skill_catalog, skill_input_
 from .model import ModelClient
 from ..agent_tools import AgentCreationTurn
 from ..errors import HarnessError
+from ..product_feedback import TOOL as FEEDBACK_TOOL, load_draft
 from ..skill_import_routes import run_worker
 
 
@@ -241,6 +242,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if browser and not calls:
             text, route = browser.receipt(run_id)
             reply.update(content=text, _request_downloads=[route])
+        if FEEDBACK_TOOL in tool_names and not calls:
+            text = ("Product feedback draft saved in this chat." if load_draft(store, run_id) else
+                    "\n\n".join(part for part in (text, "No feedback draft was saved in this turn.") if part))
+            reply["content"] = text
         unconfirmed = unconfirmed_file_claim(user_prompt, text, store, run_id) if not writer else []
         if unconfirmed:
             if calls:

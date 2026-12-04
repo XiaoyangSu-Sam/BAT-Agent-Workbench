@@ -6,6 +6,7 @@ const requestWorkbench = (() => {
   let panelWorkspace = "";
   const checklistDownload = /^\/api\/(?:request-checklists|request-trials\/[a-f0-9]{32}\/checklists)\/([a-f0-9]{32})\/download$/;
   const browserReport = /^\/api\/runs\/([a-f0-9]{32})\/browser-report$/;
+  const feedbackDraft = /^\/api\/runs\/([a-f0-9]{32})\/feedback-draft$/;
   function scopedPath(route, params = {}) {
     return route + "?" + new URLSearchParams({...params, workspace: panelWorkspace});
   }
@@ -77,14 +78,17 @@ const requestWorkbench = (() => {
     await refresh(); status(["Learned " + path, ...(doc.warnings || [])].join(" "));
   }
   async function download(route, workspace) {
-    const checklist = checklistDownload.exec(route), report = browserReport.exec(route);
-    if (!checklist && !report) throw new Error("Invalid artifact download.");
+    const checklist = checklistDownload.exec(route), report = browserReport.exec(route), feedback = feedbackDraft.exec(route);
+    if (!checklist && !report && !feedback) throw new Error("Invalid artifact download.");
     const response = await fetch(route + "?" + new URLSearchParams({workspace}),
       {headers: {"X-Harness-Token": token}});
     if (!response.ok) throw new Error((await response.json()).error?.message || "Download failed.");
     const url = URL.createObjectURL(await response.blob());
     const link = el("a");
-    link.href = url; link.download = checklist ? "request-" + checklist[1] + ".html" : "browser-test-" + report[1] + ".html";
+    link.href = url;
+    if (checklist) link.download = "request-" + checklist[1] + ".html";
+    if (report) link.download = "browser-test-" + report[1] + ".html";
+    if (feedback) link.download = "product-feedback-" + feedback[1] + ".md";
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }

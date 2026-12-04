@@ -52,6 +52,12 @@ Use the model dropdown for a saved, usable connection. Use New conversation to s
 
 In the Conversations sidebar, open the ▾ beside a standalone chat, choose **Delete** and confirm its title. This removes the conversation, its run activity, saved goal and context summary. Workspace files and deployment receipts are kept. For a team member, **Clear** removes its chat history from the sidebar. The member and shared board records stay available in Teams. Sending the member a new message starts fresh history. Stop related runs, pause an active goal and disconnect an attached JupyterHub kernel before clearing that chat.
 
+## Product feedback
+
+Send `/feedback` in the chat where the problem occurred to use the preceding task wording. Add a description after the command to report a new problem. Include what you expected, what you observed and how to repeat it. For a missing reminder, identify the event that should trigger it and the person who should receive it.
+
+The draft records the original wording, category, expected behavior, observed evidence and a retry prompt. Use **Download issue draft** to save the English Markdown for review. After an upgrade, reopen the same chat with its original agent and choose **Use retry prompt** to edit or send the example again. The draft stays in your local chat until you share it.
+
 ## Team activity
 
 While a team works, the header shows who is running or waiting for approval, even when you are in another conversation. Select the indicator to open the team board. The progress bar counts completed tasks against all recorded team tasks. Open an active member’s chat to read its output or act on an approval. [Work with teams](agent-teams.md)

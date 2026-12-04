@@ -6,6 +6,7 @@ const slashCommands = (() => {
   const examples = {
     "/create agent": "a reviewer who checks release notes against the changes",
     "/create skill": "a workflow that turns meeting notes into a checklist",
+    "/feedback": "Save a draft about reminders after handover",
     "/agent bind": "code-review",
     "/agent unbind": "code-review"
   };
@@ -131,7 +132,7 @@ const slashCommands = (() => {
     try {
       const data = await api("/commands?" + chatScopeQuery());
       if (mine !== revision || key !== chatScopeKey()) return;
-      catalog = [...data.commands, agentCommand].filter(item => !["create", "goal"].includes(item.kind) || !textOnlyModel())
+      catalog = [...data.commands, agentCommand].filter(item => !["create", "goal", "feedback"].includes(item.kind) || !textOnlyModel())
         .sort((a, b) => (priority[a.kind] ?? 2) - (priority[b.kind] ?? 2));
       loadMessage = "";
     } catch (err) {

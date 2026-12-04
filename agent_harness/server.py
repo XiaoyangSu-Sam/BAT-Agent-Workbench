@@ -8,13 +8,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from typing import Literal
 from fastapi import Depends, FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 from fastapi.exceptions import RequestValidationError
 from .config import ApprovalMode, Settings
 from .capabilities import CapabilityChecks, OutputProbe
 from . import __version__
-from . import chat_commands
+from . import chat_commands, product_feedback
 from .errors import HarnessError
 from .store import Store, service_lock
 from .runtime.skills import SkillRegistry
@@ -552,6 +552,16 @@ def create_app(root=None, model_factory=None):
     async def browser_report(run_id: str):
         return HTMLResponse(render_browser_report(manager.browser_report(run_id)), headers={
             "Content-Disposition": f'attachment; filename="browser-test-{run_id}.html"',
+        })
+
+    @app.get("/api/runs/{run_id}/feedback-draft")
+    async def feedback_draft(run_id: str):
+        manager.run(run_id, 2**63 - 1)
+        draft = product_feedback.load_draft(store, run_id)
+        if draft is None:
+            raise HarnessError("feedback_draft_unavailable", "No product feedback draft was saved in this turn.", "feedback")
+        return PlainTextResponse(product_feedback.render_draft(draft), headers={
+            "Content-Disposition": f'attachment; filename="product-feedback-{run_id}.md"',
         })
 
     @app.post("/api/runs/{run_id}/messages")

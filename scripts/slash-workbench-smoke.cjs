@@ -318,10 +318,28 @@ if (!python) throw new Error("Pass the existing project Python interpreter as th
     assert.ok(await menu.evaluate(n => n.scrollWidth <= n.clientWidth + 1));
     const box = await input.boundingBox();
     assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 391 && box.y + box.height <= 700);
+    await page.setViewportSize({width: 1100, height: 760});
+    await page.getByRole("button", {name: "New conversation"}).click();
+    await choose("agent-builder");
+    await page.selectOption("#model", "default");
+    await input.fill("/feed");
+    await command("/feedback").waitFor();
+    await input.fill("/feedback When I finish the handover, remind Riley to review it.");
+    await input.press("Control+Enter");
+    await waitForAnswer("Product feedback draft saved in this chat.");
+    await page.reload();
+    await waitForAnswer("Product feedback draft saved in this chat.");
+    const draftDownload = page.waitForEvent("download");
+    await page.getByRole("button", {name: "Download issue draft"}).click();
+    const draft = await draftDownload;
+    assert.match(draft.suggestedFilename(), /^product-feedback-[a-f0-9]{32}\.md$/);
+    assert.match(fs.readFileSync(await draft.path(), "utf8"), /When I finish the handover, remind Riley to review it\./);
+    await page.getByRole("button", {name: "Use retry prompt"}).click();
+    assert.equal(await input.inputValue(), "Remind Riley to review the completed handover.");
     assert.deepEqual(errors, []);
     await require("./request-checklist-smoke.cjs")(browser, "http://127.0.0.1:" + port, process.argv[4]);
     await require("./agent-commands-workbench-smoke.cjs")(browser, "http://127.0.0.1:" + port);
-    console.log("PASS: slash discovery, keyboard and mouse selection, examples, literal chat, role and workspace scoping, real HTTP turns, cancellation and approved Skill creation.");
+    console.log("PASS: slash discovery, role and workspace scoping, real HTTP turns, approved Skill creation and reopened feedback drafts.");
   } finally {
     try {
       if (browser) await browser.close();

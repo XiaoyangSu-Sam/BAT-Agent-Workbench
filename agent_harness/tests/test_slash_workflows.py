@@ -31,6 +31,44 @@ def wait_for_run(client, key):
     raise AssertionError("The scripted run did not finish.")
 
 
+def test_product_feedback_stays_with_the_original_chat(settings):
+    wording = "When I finish the handover, remind Riley to review it."
+    fields = {"category": "missing_capability", "title": "Remind the handover reviewer",
+              "expected": "Completing the handover prompts Riley to review it.",
+              "observed": "The colleague reported seeing no reminder after handover.",
+              "retry_prompt": wording}
+
+    class Builder:
+        def __init__(self, _):
+            pass
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            if messages[-1]["role"] == "tool":
+                return {"role": "assistant", "content": "Done."}
+            if messages[-1]["content"] != "/feedback":
+                assert all(item["function"]["name"] != "draft_product_feedback" for item in schemas)
+                return {"role": "assistant", "content": "I did not see a reminder configured for this handover."}
+            assert [item["function"]["name"] for item in schemas] == ["draft_product_feedback"]
+            call = {"name": "draft_product_feedback", "arguments": json.dumps(fields)}
+            return {"role": "assistant", "content": None, "tool_calls": [
+                {"id": call_id, "type": "function", "function": call} for call_id in ("draft", "repeat")]}
+
+    with client_for(settings.root, Builder) as client:
+        demo(client)
+        session = client.post("/api/sessions", json={"role_id": "agent-builder"}).json()["id"]
+        complete(client, session, wording)
+        run = complete(client, session, "/feedback")
+        [receipt] = [event["data"] for event in run["events"] if event["type"] == "product_feedback_draft"]
+        assert receipt["original_wording"] == wording
+        report = client.get(receipt["download_url"])
+        assert report.is_success and 'attachment;' in report.headers["content-disposition"]
+        assert all(text in report.text for text in (wording, fields["expected"], fields["observed"], "Missing capability"))
+        transcript = client.get(f"/api/sessions/{session}").json()["messages"]
+        assert any(receipt["download_url"] in (item.get("content") or "") for item in transcript if item["role"] == "tool")
+        assert "draft saved" in transcript[-1]["content"]
+        assert run["change_receipt"]["files"] == []
+
+
 def test_composer_skill_applies_to_one_chat_only_turn_and_rejects_unbound_skills(settings):
     received = []
 
