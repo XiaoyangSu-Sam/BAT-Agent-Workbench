@@ -86,12 +86,12 @@ const requestWorkbench = (() => {
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
-  async function startChat(role, prompt) {
+  async function startChat(role, prompt, reuseCurrent = false) {
     if (submitting || busy) { status("Wait for the current task to finish or stop it before opening a new chat."); return; }
-    const pending = sessionId ? sessionStorage.getItem(draftKey(null)) : $("prompt").value;
+    const pending = sessionId && !reuseCurrent ? sessionStorage.getItem(draftKey(null)) : $("prompt").value;
     if (pending?.trim() && !window.confirm("Replace the unsent draft with a request checklist prompt?")) return;
     $("requestDialog").close();
-    await loadSession(null, role);
+    if (!reuseCurrent) await loadSession(null, role);
     $("prompt").value = prompt;
     $("prompt").focus();
   }
@@ -117,7 +117,17 @@ const requestWorkbench = (() => {
     $("requestClose").onclick = () => $("requestDialog").close();
     onClick($("requestPreview"), () => preview($("requestSourcePath").value.trim()));
     onClick($("requestMore"), () => preview(previewPath, nextStart));
-    onClick($("requestDraft"), () => startChat("request-writer", "/draft-request "));
+    onClick($("requestDraft"), () => {
+      const agent = agentWorkbench.current();
+      if (agent?.builtin === false) {
+        if (!agent.tools.includes("save_request_checklist")) {
+          status("This agent cannot save drafts. Choose a drafting agent.");
+          return;
+        }
+        return startChat(agent.id, "/draft-request ", true);
+      }
+      return startChat("request-writer", "/draft-request ");
+    });
     $("requestSourceForm").onsubmit = async evt => {
       evt.preventDefault();
       const submit = evt.currentTarget.querySelector("button[type=submit]");

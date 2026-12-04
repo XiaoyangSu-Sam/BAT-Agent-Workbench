@@ -26,26 +26,16 @@ PATCH_CHARS = 96_000
 _SAVE_REQUEST = re.compile(r"^(?:(?:please|can you|could you|would you)\s+)*(?:create|save|write|edit|update|export)\b", re.I)
 _SAVE_CLAIM = re.compile(r"^(?:[-*]\s+)?(?:I(?:'ve| have)?\s+|I've now\s+)?(?:successfully\s+)?(?:saved|created|wrote|written|updated|edited|exported)\b", re.I)
 _FILE_NAME = re.compile(r"""`([^`\n]+?\.\w{1,12})`|"([^"\n]+?\.\w{1,12})"|(?<![\w/])([\w./\\-]+\.\w{1,12})(?![\w/])""")
+_EXPORT_TARGET = re.compile(r"\b(?:as|into|(?<!according )to)\s+(?:(?:a|the)\s+(?:workspace\s+)?"
+                            r"file(?:\s+named)?\s+)?$", re.I)
 
 
-def unconfirmed_file_claim(prompt, reply, store, run_id):
-    """Check explicit workspace file claims against this run's observed paths."""
-    if not isinstance(prompt, str) or not isinstance(reply, str) or not _SAVE_REQUEST.match(prompt.lstrip()):
-        return []
+def _file_paths(matches):
+    return {os.path.normcase(os.path.normpath(next(value for value in match.groups() if value)))
+            for match in matches}
 
-    def paths(text):
-        return {os.path.normcase(os.path.normpath(next(v for v in match.groups() if v)))
-                for match in _FILE_NAME.finditer(text)}
 
-    # Only evaluate assertions in the reply's prose, outside quoted examples and code.
-    claimed = set()
-    for prose in reply.split("```")[::2]:
-        for line in prose.splitlines():
-            if _SAVE_CLAIM.match(line.lstrip()):
-                claimed.update(paths(line))
-    targets = paths(prompt.partition("\n\n[Workspace context]\n")[0]) & claimed
-    if not targets:
-        return []
+def observed_file_writes(store, run_id):
     receipt = store.receipt(run_id) or {}
     changed = {os.path.normcase(os.path.normpath(row["path"])): row["status"] for row in receipt.get("files", [])}
     confirmed = {path for path, status in changed.items() if status in {"added", "modified"}}
@@ -54,7 +44,28 @@ def unconfirmed_file_claim(prompt, reply, store, run_id):
             path = os.path.normcase(os.path.normpath(event["result"]["path"]))
             if changed.get(path) not in {"deleted", "changed"}:
                 confirmed.add(path)
-    return sorted(targets - confirmed)
+    return confirmed
+
+
+def workspace_export_targets(prompt):
+    if not _SAVE_REQUEST.match(prompt.lstrip()):
+        return set()
+    return _file_paths(match for match in _FILE_NAME.finditer(prompt) if _EXPORT_TARGET.search(prompt[:match.start()]))
+
+
+def unconfirmed_file_claim(prompt, reply, store, run_id):
+    """Check explicit workspace file claims against this run's observed paths."""
+    if not isinstance(prompt, str) or not isinstance(reply, str) or not _SAVE_REQUEST.match(prompt.lstrip()):
+        return []
+
+    # Only evaluate assertions in the reply's prose, outside quoted examples and code.
+    claimed = set()
+    for prose in reply.split("```")[::2]:
+        for line in prose.splitlines():
+            if _SAVE_CLAIM.match(line.lstrip()):
+                claimed.update(_file_paths(_FILE_NAME.finditer(line)))
+    targets = _file_paths(_FILE_NAME.finditer(prompt.partition("\n\n[Workspace context]\n")[0])) & claimed
+    return sorted(targets - observed_file_writes(store, run_id)) if targets else []
 
 
 @dataclass(frozen=True)

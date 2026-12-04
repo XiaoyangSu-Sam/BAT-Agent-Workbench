@@ -23,8 +23,10 @@ class ToolRegistry:
                  profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None, mcp=None,
                  user_wording=None):
         self.entries = {}
-        self.writer = (WriterTurn(user_wording) if user_wording is not None and profile and
-                       profile["id"] == "request-writer" and request_knowledge is not None else None)
+        can_save = bool(profile and "save_request_checklist" in profile["tools"])
+        writer_flow = can_save and (not profile["builtin"] or profile["id"] == "request-writer")
+        self.writer = (WriterTurn(user_wording) if writer_flow and user_wording is not None and session_id
+                       and request_knowledge is not None else None)
         self.changes = None
         self.profile, self.team_tools, self.operation_lock = profile, team_tools, operation_lock
         profiles = profiles or AgentProfiles(settings, skills)
@@ -51,8 +53,7 @@ class ToolRegistry:
              "limit": {"type": "integer", "minimum": 1, "maximum": 60}}, ["path"], read_workspace_document)
         if request_knowledge is not None and profile is not None:
             register_request_tools(add, request_knowledge, role_id=profile["id"], session_id=session_id,
-                                   can_save="save_request_checklist" in profile["tools"], file_tools=self.files,
-                                   writer=self.writer)
+                                   can_save=can_save, file_tools=self.files, writer=self.writer)
         if mcp is not None and profile is not None:
             register_mcp_tools(add, mcp, profile)
         add("search_files", "Search literal text in workspace files.",

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import NamedTuple
 from .context import repair_incomplete
 from .model import ModelClient
-from .turn import run_turn
+from .turn import deliver_writer_outcome, run_turn
 from .change_receipts import TurnChanges
 from .tools import MUTATIONS, ToolRegistry
 from .. import chat_commands
@@ -179,6 +179,7 @@ class RunManager:
                    command, requested_skill, goal, model_id):
         session_id = session["id"]
         pursuit = None
+        tools = None
         async def emit(kind, data):
             safe = clean(data, secrets)
             self.store.event(key, kind, safe)
@@ -266,6 +267,8 @@ class RunManager:
             self.store.status(key, "completed")
             await emit("completed", {})
         except asyncio.CancelledError:
+            if tools and tools.writer and (tools.writer.saved or tools.writer.failed):
+                await deliver_writer_outcome(tools.writer, messages, self.store, key, session_id, emit)
             if goal and self.closing:
                 self.goals.interrupted(key)
                 self.store.status(key, "interrupted")

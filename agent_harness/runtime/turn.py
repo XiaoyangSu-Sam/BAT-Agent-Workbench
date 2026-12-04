@@ -3,12 +3,36 @@ import hashlib
 import json
 import time
 from .compaction import WorkingContext, available_output_tokens, estimated_prompt_tokens, limit_error
-from .change_receipts import unconfirmed_file_claim
-from .context import system_prompt, json_action
+from .change_receipts import observed_file_writes, unconfirmed_file_claim, workspace_export_targets
+from .context import system_prompt, json_action, repair_incomplete
 from .model import ModelClient
 from ..agent_tools import AgentCreationTurn
 from ..errors import HarnessError
 from ..skill_import_routes import run_worker
+
+
+def writer_outcome(writer, store, run_id):
+    parts = [writer.reply()]
+    targets = workspace_export_targets(writer.wording)
+    if targets:
+        written = observed_file_writes(store, run_id)
+        for path in sorted(targets):
+            status = "saved" if path in written else "not saved"
+            parts.append(f"Workspace file {status}: `{path}`")
+    return "\n\n".join(parts)
+
+
+async def deliver_writer_outcome(writer, messages, store, run_id, session_id, emit):
+    content = writer_outcome(writer, store, run_id)
+    urls = [record["download_url"] for record in writer.saved.values()]
+    receipt = {"role": "assistant", "content": content, "_request_downloads": urls}
+    if messages[-1] == receipt:
+        return
+    messages[:] = repair_incomplete(messages)
+    messages.append(receipt)
+    store.save_messages(session_id, messages)
+    await emit("assistant", {"content": content, "request_downloads": urls})
+
 
 async def run_turn(run_id, session_id, messages, config, tools, skills, execution,
                    store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None,
@@ -38,13 +62,6 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         store.save_messages(session_id, messages)
         await emit("assistant", {"content": writer.clarification["content"]})
         return
-
-    async def deliver_writer_outcome():
-        result = writer.reply()
-        urls = [record["download_url"] for record in writer.saved.values()]
-        messages.append({"role": "assistant", "content": result, "_request_downloads": urls})
-        store.save_messages(session_id, messages)
-        await emit("assistant", {"content": result, "request_downloads": urls})
 
     async def prepare(offered, **retry):
         request_config.max_tokens = context.output_limit
@@ -139,7 +156,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             outcome = "received"
         except HarnessError:
             if writer and (writer.saved or writer.failed):
-                await deliver_writer_outcome()
+                await deliver_writer_outcome(writer, messages, store, run_id, session_id, emit)
             raise
         except asyncio.CancelledError:
             outcome = "cancelled"
@@ -189,7 +206,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             # Progress and write outcomes are visible through actual tool events.
             text = reply["content"] = None
         if writer and not calls and (writer.saved or writer.failed or writer.last_error):
-            text = reply["content"] = writer.reply()
+            text = reply["content"] = writer_outcome(writer, store, run_id)
             reply["_request_downloads"] = [record["download_url"] for record in writer.saved.values()]
         unconfirmed = unconfirmed_file_claim(user_prompt, text, store, run_id) if not writer else []
         if unconfirmed:
@@ -267,8 +284,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 raise HarnessError(output["error"]["code"], output["error"]["message"], "jupyterhub")
         if writer and (writer.failed or (writer.patch_keys is not None and writer.saved)):
             # The final receipt or recoverable draft is already known for this operation.
-            await deliver_writer_outcome()
+            await deliver_writer_outcome(writer, messages, store, run_id, session_id, emit)
             return
     if writer and (writer.saved or writer.failed):
-        await deliver_writer_outcome()
+        await deliver_writer_outcome(writer, messages, store, run_id, session_id, emit)
     raise HarnessError("step_limit", "Maximum model steps reached. Review results before continuing.", "runtime")

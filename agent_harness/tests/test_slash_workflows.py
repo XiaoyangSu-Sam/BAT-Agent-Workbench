@@ -28,6 +28,55 @@ def complete(client, session, prompt):
     raise AssertionError("The scripted run did not finish.")
 
 
+def test_custom_writer_opens_a_saved_checklist_and_keeps_questions_read_only(settings):
+    class DraftModel:
+        def __init__(self, _):
+            self.step = 0
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            available = {item["function"]["name"] for item in schemas}
+            prompt = next(message["content"] for message in reversed(messages) if message["role"] == "user")
+            if prompt.startswith("Who can approve"):
+                assert "save_request_checklist" not in available
+                return {"role": "assistant", "content": "The policy requires a manager."}
+            if self.step == 0:
+                name, arguments = "search_knowledge", {"query": "manager"}
+            elif self.step == 1:
+                source = json.loads(messages[-1]["content"])["result"]["matches"][0]["source"]
+                name = "save_request_checklist"
+                arguments = {"title": "Inventory access", "items": [{"source": source, "response": ""}]}
+            else:
+                return {"role": "assistant", "content": "The draft is ready."}
+            self.step += 1
+            assert name in available
+            return {"role": "assistant", "content": None, "tool_calls": [{"type": "function", "id": str(self.step),
+                    "function": {"name": name, "arguments": json.dumps(arguments)}}]}
+
+    (settings.workspace / "access-policy.txt").write_text("A manager must approve access.", encoding="utf-8")
+    with client_for(settings.root, DraftModel) as client:
+        demo(client)
+        assert client.post("/api/knowledge/documents", json={"path": "access-policy.txt"}).is_success
+        profile = client.post("/api/agents/save", json={"content": "---\nname: inventory-helper\n"
+            "description: Help with access requests.\ntools: []\nx-bat-request-grants: [checklist-draft]\n"
+            "---\nFollow the workspace policy."})
+        assert profile.is_success, profile.text
+        session = client.post("/api/sessions", json={"role_id": "inventory-helper"}).json()["id"]
+        commands = client.get("/api/commands", params={"session_id": session}).json()["commands"]
+        assert "/draft-request" in {command["command"] for command in commands}
+        run = complete(client, session, "/draft-request Save a checklist for view-only inventory access as `inventory.html`.")
+        started = next(event["data"] for event in run["events"] if event["type"] == "run_started")
+        assert started["role_id"] == "inventory-helper"
+        assert started["profile_sha256"] == profile.json()["agent"]["sha256"]
+        receipt = next(event["data"] for event in run["events"] if event["data"].get("request_downloads"))
+        download = client.get(receipt["request_downloads"][0])
+        assert download.is_success and "A manager must approve access." in download.text
+        assert "revision 1" in receipt["content"]
+        assert "Workspace file not saved: `inventory.html`" in receipt["content"]
+        assert not (settings.workspace / "inventory.html").exists()
+        complete(client, session, "Who can approve this request?")
+        assert len(client.get("/api/request-checklists").json()["checklists"]) == 1
+
+
 @pytest.mark.parametrize("mode", ["native", "json"])
 def test_typing_creation_commands_registers_working_files_in_the_same_chat(settings, mode):
     requests = []

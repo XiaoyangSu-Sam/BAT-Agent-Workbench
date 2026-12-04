@@ -63,6 +63,10 @@ def catalog(skills, profile):
             spelling, aliases, kind = explicit, [], "skill"
         commands.append({"command": spelling, "aliases": aliases, "kind": kind, "skill_id": key,
                          "description": entry["description"]})
+    if "save_request_checklist" in profile["tools"] and not any(
+            entry["command"] == "/draft-request" for entry in commands):
+        commands.append({"command": "/draft-request", "description": "Draft a workspace request checklist.",
+                         "kind": "workflow", "aliases": []})
     return {"commands": commands, "warnings": skills.warnings}
 
 
@@ -158,7 +162,7 @@ def select(prompt, skills, profile):
     for entry in catalog(skills, profile)["commands"]:
         spelling = next((value for value in (entry["command"], *entry["aliases"]) if begins(text, value.casefold())), None)
         if spelling:
-            if entry["kind"] in {"mode", "goal"}:
+            if entry["kind"] in {"mode", "goal", "workflow"}:
                 return entry, None
             if entry.get("skill_id") == "create-agent" and AGENT_DRAFT_REQUEST.search(text[len(spelling):]):
                 entry = {**entry, "preview_only": True}
@@ -166,7 +170,7 @@ def select(prompt, skills, profile):
             if selected["truncated"]:
                 raise HarnessError("skill_too_large", "The selected Skill exceeds the 30,000 character turn limit.", "command")
             return entry, {"id": selected["skill_id"], "instructions": selected["instructions"], "sha256": selected["sha256"]}
-    protected = ("/create", "/creat", "/create-skill", "/create-agent", "/skill")
+    protected = ("/create", "/creat", "/create-skill", "/create-agent", "/skill", "/draft-request")
     if any(begins(text, prefix) for prefix in protected):
         raise HarnessError("command_unavailable", "This command is unavailable in the current role. Type / to see its commands.", "command")
     return None, None

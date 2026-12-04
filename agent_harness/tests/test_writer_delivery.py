@@ -1,3 +1,6 @@
+import asyncio
+import json
+
 from agent_harness.request_writer import WriterTurn
 from agent_harness.errors import HarnessError
 import pytest
@@ -22,6 +25,49 @@ def test_saved_receipt_is_taken_from_tool_and_lists_actual_missing_answer():
               "items": [{"criterion":"Identify the sponsor.", "response":""}]}
     result = saved_reply(record)
     assert all(text in result for text in ("example-id", "revision 4", record["download_url"], "sponsor"))
+
+
+def test_stop_after_a_committed_draft_keeps_the_download_in_chat(settings, skills):
+    from agent_harness.runtime.manager import RunManager
+    from agent_harness.store import Store
+
+    async def scenario():
+        waiting_for_reply = asyncio.Event()
+
+        class DraftModel:
+            def __init__(self, _):
+                self.step = 0
+
+            async def complete(self, messages, schemas, emit, tools=True):
+                self.step += 1
+                if self.step == 1:
+                    name, payload = "search_knowledge", {"query": "owner"}
+                elif self.step == 2:
+                    source = json.loads(messages[-1]["content"])["result"]["matches"][0]["source"]
+                    name = "save_request_checklist"
+                    payload = {"title": "Inventory", "items": [{"source": source, "response": ""}]}
+                else:
+                    waiting_for_reply.set()
+                    await asyncio.Future()
+                return {"role": "assistant", "content": None, "tool_calls": [{"id": str(self.step),
+                        "type": "function", "function": {"name": name, "arguments": json.dumps(payload)}}]}
+
+        settings.execution.approval_mode = "trusted"
+        store = Store(settings.state_dir / "run.sqlite3")
+        manager = RunManager(settings, store, skills, DraftModel)
+        (settings.workspace / "access.txt").write_text("Name the owner.", encoding="utf-8")
+        manager.request_knowledge.learn_document("access.txt")
+        session = manager.create_session(role_id="request-writer")["id"]
+        run = manager.start(session, "Save a checklist for inventory access.")
+        await asyncio.wait_for(waiting_for_reply.wait(), timeout=4)
+        await manager.cancel(run)
+        assert store.run(run)["status"] == "cancelled"
+        records = manager.request_knowledge.list_request_checklists()["checklists"]
+        assert len(records) == 1
+        final = store.session(session)["messages"][-1]
+        assert final["role"] == "assistant" and final["_request_downloads"] == [records[0]["download_url"]]
+
+    asyncio.run(scenario())
 
 
 def test_short_form_preserves_unknown_and_exempts_inapplicable_passage():
