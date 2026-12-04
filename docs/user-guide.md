@@ -46,9 +46,17 @@ Type a question or task, then Send or Ctrl+Enter. Examples:
 
 Save open edits before starting a task that can change files. For a `/plan`, `/review` or chat-only turn, you can keep a draft open. File tools see the last saved version. While a task is running the editor is read-only. Independent conversations can read concurrently. Agent Lab serializes file writes and process execution in the workspace. Stop cancels the task and attempts to terminate its subprocess tree. File changes already made remain.
 
+During a task, use **Current task** to send a correction to the active agent. Activity shows it queued and then applied to a model request. A correction expires any pending approval and prompts the agent to reconsider operations that have yet to start. Operations already completed keep their receipts. Choose **After success** to start a new turn when the current task succeeds. On a failed or stopped task, queued follow-ups are available as drafts. For a running goal, use **After success** or **Stop**.
+
 Use the model dropdown for a saved, usable connection. Use New conversation to start with fresh context. History is local and survives page reload and server restart. An interrupted task is marked interrupted on restart, never automatically replayed.
 
 In the Conversations sidebar, open the ▾ beside a standalone chat, choose **Delete** and confirm its title. This removes the conversation, its run activity, saved goal and context summary. Workspace files and deployment receipts are kept. For a team member, **Clear** removes its chat history from the sidebar. The member and shared board records stay available in Teams. Sending the member a new message starts fresh history. Stop related runs, pause an active goal and disconnect an attached JupyterHub kernel before clearing that chat.
+
+## Product feedback
+
+Send `/feedback` in the chat where the problem occurred to use the preceding task wording. Add a description after the command to report a new problem. Include what you expected, what you observed and how to repeat it. For a missing reminder, identify the event that should trigger it and the person who should receive it.
+
+The draft records the original wording, category, expected behavior, observed evidence and a retry prompt. Use **Download issue draft** to save the English Markdown for review. After an upgrade, reopen the same chat with its original agent and choose **Use retry prompt** to edit or send the example again. The draft stays in your local chat until you share it.
 
 ## Team activity
 

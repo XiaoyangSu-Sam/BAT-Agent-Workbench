@@ -73,7 +73,7 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
  assert.equal(await page.locator("#enterWorkspace").isDisabled(),true);
  await page.fill("#endpoint",modelOrigin + "/v1");
  await page.click("#findModels");await page.locator("#discoveredModels").waitFor({state:"visible"});
- await page.selectOption("#discoveredModels","qa-model");assert.equal(await page.locator("#contextWindow").inputValue(),"32768");
+ await page.selectOption("#discoveredModels","qa-model");assert.equal(await page.locator("#contextWindow").inputValue(),"");
  await page.click("#testConnection");await page.locator("#connectionResult.success").waitFor();
  await page.fill("#modelName","qa-model-updated");assert.equal(await page.locator("#enterWorkspace").isDisabled(),true);
  await page.fill("#apiKey","qa-only-temporary-key");await page.click("#testConnection");
@@ -86,7 +86,7 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
  await page.click("#filesActivity");
  await page.locator(".file-row").filter({hasText:"README.md"}).click();
  const root=metrics.root,workspace=path.join(root,"workspace");
- assert.equal(JSON.parse(JSON.stringify(fs.readFileSync(path.join(root,"config/environment.yaml"),"utf8"))).includes("qa-only-temporary-key"),false);
+ assert.equal(fs.readFileSync(path.join(root,"config/model.yaml"),"utf8").includes("qa-only-temporary-key"),false);
  await page.click("#skillsToggle");await localSkill.waitFor();
  await localSkill.getByText("View instructions",{exact:true}).click();await page.locator("#skillInstructions").filter({hasText:"Read the file"}).waitFor();
  await page.click("#closeSkill");await localSkill.getByText("Add to chat",{exact:true}).click();
@@ -194,6 +194,9 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
  await page.fill("#endpoint",modelOrigin + "/secondary/v1");
  await page.fill("#modelName","nvidia/nemotron-3.5-super-vl-120b-a12b");
  await page.click("#testConnection");await page.locator("#connectionResult.success").waitFor();
+ assert.match(await page.locator("#connectionResult > strong").innerText(), /^Reached /);
+ assert.doesNotMatch(await page.locator("#connectionResult").innerText(), /Verified ·/);
+ await page.locator("#probeResults").getByText("Quick check · Output truncated").waitFor();
  await page.click("#enterWorkspace");
  await page.waitForFunction(()=>document.querySelector("#model").value==="secondary");
  await page.locator("#providerBadge[data-state=online]").waitFor();

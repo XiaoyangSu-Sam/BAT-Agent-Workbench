@@ -129,6 +129,8 @@ body:has(#connectionScreen.hidden) .connection-only,
 .saved-model-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: -10px; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
 .discovery-row, .connect-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .discovery-row span { flex: 1 1 15ch; }
+#visionStatus:not(:empty) { flex-basis: 100%; }
+#visionStatus:empty { display: none; }
 .discovery-row button, .connect-form .secondary { font-size: 12px; }
 .field-help, .discovery-row span, .connect-footnote, .advanced small { color: var(--muted); font-size: 12px; line-height: 1.55; }
 .field-help { margin: -10px 0 0; }
@@ -146,6 +148,14 @@ body:has(#connectionScreen.hidden) .connection-only,
 .connection-result strong { display: block; }
 .connection-result ul { padding-left: 19px; }
 .connection-result pre, .inline-error { max-height: 180px; overflow: auto; }
+.capability-panel { min-width: 0; padding: 15px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.capability-panel h3 { margin: 0; font-size: 15px; }
+.capability-panel p { margin: 6px 0; }
+.capability-panel dl { margin: 12px 0; }
+.capability-panel dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.capability-panel dd { margin: 0; }
+.capability-panel dd small { display: block; color: var(--muted); }
+.capability-panel .advanced { margin-top: 12px; }
 
 /* Shared panels and dialogs */
 dialog { width: min(510px, 92vw); max-width: 92vw; max-height: 88dvh; overflow: auto; padding: 24px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }

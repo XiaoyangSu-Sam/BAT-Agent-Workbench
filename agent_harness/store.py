@@ -50,6 +50,10 @@ class Store:
                     time REAL NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS events_by_run ON events(run_id,seq);
                 CREATE INDEX IF NOT EXISTS runs_by_session ON runs(session_id,created);
+                CREATE TABLE IF NOT EXISTS run_messages (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, message_id TEXT NOT NULL,
+                    content TEXT NOT NULL, delivery TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued', next_run_id TEXT,
+                    UNIQUE(run_id,message_id));
                 CREATE TABLE IF NOT EXISTS context_checkpoints (
                     session_id TEXT PRIMARY KEY, covered INTEGER NOT NULL, fingerprint TEXT NOT NULL,
                     summary TEXT NOT NULL, method TEXT NOT NULL);
@@ -86,6 +90,8 @@ class Store:
                     id TEXT PRIMARY KEY, team_id TEXT NOT NULL, task_id TEXT NOT NULL, plan_id TEXT NOT NULL,
                     run_id TEXT UNIQUE NOT NULL, role_id TEXT NOT NULL, revision TEXT NOT NULL, verdict TEXT NOT NULL,
                     evidence TEXT NOT NULL, created REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS team_browser_scenarios (
+                    id TEXT PRIMARY KEY, team_id TEXT NOT NULL, job TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS team_candidates (
                     id TEXT PRIMARY KEY, team_id TEXT NOT NULL, plan_id TEXT NOT NULL, task_id TEXT NOT NULL,
                     revision TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL);
@@ -111,6 +117,10 @@ class Store:
                 db.execute("ALTER TABLE sessions ADD COLUMN project_id TEXT REFERENCES chat_projects(id)")
             if "workspace" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN workspace TEXT")
+            if "request_trial" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN request_trial TEXT")
+            if "agent_teaching" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN agent_teaching TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS sessions_by_workspace ON sessions(workspace)")
             if "chat_cleared" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN chat_cleared INTEGER NOT NULL DEFAULT 0")
@@ -118,6 +128,8 @@ class Store:
                 db.execute("ALTER TABLE runs ADD COLUMN change_receipt TEXT")
             if "user_turn" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN user_turn INTEGER")
+            if "steering_open" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
+                db.execute("ALTER TABLE runs ADD COLUMN steering_open INTEGER NOT NULL DEFAULT 1")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_member_role ON sessions(team_id,role_id)")
 
     def recover_interrupted(self):
@@ -166,14 +178,21 @@ class Store:
             raise HarnessError("unknown_project", "Choose a project in the current workspace.")
 
     def create_session(self, title="New task", approval_mode=None, role_id="general", role_workspace=None, *,
-                       project_id=None, workspace=None):
+                       project_id=None, workspace=None, request_trial=None, agent_teaching=None):
         key = uuid.uuid4().hex
         with self.connect() as db:
             self._require_project(db, project_id, workspace)
-            db.execute("""INSERT INTO sessions (id,title,created,messages,approval_mode,role_id,role_workspace,project_id,workspace)
-                VALUES (?,?,?,?,?,?,?,?,?)""", (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace,
-                                               project_id, workspace or role_workspace or self.default_workspace))
+            db.execute("""INSERT INTO sessions (id,title,created,messages,approval_mode,role_id,role_workspace,
+                project_id,workspace,request_trial,agent_teaching) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace, project_id,
+                 workspace or role_workspace or self.default_workspace, json.dumps(request_trial) if request_trial else None,
+                 json.dumps(agent_teaching) if agent_teaching else None))
         return self.session(key)
+
+    def teaching_saved(self, session_id, role_id, sha256):
+        with self.connect() as db:
+            db.execute("UPDATE sessions SET agent_teaching=? WHERE id=? AND agent_teaching IS NOT NULL",
+                       (json.dumps({"role_id": role_id, "sha256": sha256}), session_id))
 
     def sessions(self, workspace=None, project_id=None, query=""):
         with self.connect() as db:
@@ -217,6 +236,7 @@ class Store:
 
             runs = "SELECT id FROM runs WHERE session_id=?"
             db.execute(f"DELETE FROM events WHERE run_id IN ({runs})", (key,))
+            db.execute(f"DELETE FROM run_messages WHERE run_id IN ({runs})", (key,))
             db.execute("DELETE FROM context_checkpoints WHERE session_id=?", (key,))
             db.execute("DELETE FROM goal_observations WHERE goal_id IN (SELECT id FROM goals WHERE session_id=?)", (key,))
             db.execute(f"DELETE FROM goal_runs WHERE run_id IN ({runs})", (key,))
@@ -297,16 +317,22 @@ class Store:
             raise KeyError(key)
         result = dict(row)
         result["messages"] = json.loads(result["messages"])
+        result["request_trial"] = json.loads(result["request_trial"]) if result["request_trial"] else None
+        result["agent_teaching"] = json.loads(result["agent_teaching"]) if result["agent_teaching"] else None
         return result
 
     def session_scope(self, key):
         with self.connect() as db:
             row = db.execute("""SELECT s.id,s.role_id,s.role_workspace,s.team_id,s.profile_id,s.project_id,s.workspace,
+                s.request_trial,s.agent_teaching,
                 p.workspace AS project_workspace FROM sessions s LEFT JOIN chat_projects p ON p.id=s.project_id
                 WHERE s.id=?""", (key,)).fetchone()
         if row is None:
             raise KeyError(key)
-        return dict(row)
+        result = dict(row)
+        result["request_trial"] = json.loads(result["request_trial"]) if result["request_trial"] else None
+        result["agent_teaching"] = json.loads(result["agent_teaching"]) if result["agent_teaching"] else None
+        return result
 
     def save_messages(self, key, messages):
         with self.connect() as db:
@@ -321,7 +347,7 @@ class Store:
                        (key, session_id, model_id, "running", time.time()))
         return key
 
-    def begin_run(self, session_id, model_id, messages, handoff=None, *, bind_goal=None, recover_run=None):
+    def begin_run(self, session_id, model_id, messages, handoff=None, *, bind_goal=None, recover_run=None, followup_parent=None):
         key = recover_run or uuid.uuid4().hex
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -336,7 +362,7 @@ class Store:
                               (json.dumps(messages), session_id)).rowcount:
                 raise KeyError(session_id)
             if recover_run:
-                changed = db.execute("""UPDATE runs SET status='running',error=NULL
+                changed = db.execute("""UPDATE runs SET status='running',error=NULL,steering_open=1
                     WHERE id=? AND session_id=? AND model_id=? AND status='interrupted'""", (key, session_id, model_id))
                 if changed.rowcount != 1:
                     raise HarnessError("goal_busy", "This checkpoint has already been recovered.", "goal")
@@ -344,6 +370,12 @@ class Store:
                 user_turn = sum(m.get("role") == "user" and not m.get("_goal_continuation") for m in messages)
                 db.execute("INSERT INTO runs(id,session_id,model_id,status,created,user_turn) VALUES (?,?,?,?,?,?)",
                            (key, session_id, model_id, "running", time.time(), user_turn or None))
+            if followup_parent is not None:
+                changed = db.execute("""UPDATE run_messages SET state='started',next_run_id=?
+                    WHERE run_id=(SELECT id FROM runs WHERE id=? AND session_id=? AND status='completed')
+                    AND delivery='after_success' AND state='queued'""", (key, followup_parent, session_id))
+                if not changed.rowcount:
+                    raise HarnessError("run_input_closed", "There is no waiting follow-up for this task.", "runtime")
             if handoff and not recover_run:
                 db.execute("""INSERT INTO team_tasks
                     (id,team_id,from_session,to_session,run_id,parent_run_id,follow_up_of,prompt,plan_id)
@@ -358,6 +390,62 @@ class Store:
         with self.connect() as db:
             rows = db.execute("SELECT seq,data FROM events WHERE run_id=? AND type='tool_result' ORDER BY seq", (key,))
             return [{"seq": row["seq"], **json.loads(row["data"])} for row in rows]
+
+    def queue_run_message(self, key, message_id, content, delivery):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute("SELECT message_id,content,delivery,state FROM run_messages WHERE run_id=? AND message_id=?",
+                               (key, message_id)).fetchone()
+            if prior:
+                if (prior["content"], prior["delivery"]) != (content, delivery):
+                    raise HarnessError("invalid_run_message", "This message ID was already used for different input.", "runtime")
+                return dict(prior), False
+            active = db.execute("SELECT status,steering_open FROM runs WHERE id=? AND chat_cleared=0", (key,)).fetchone()
+            if (not active or active["status"] not in {"running", "awaiting_approval"}
+                    or (delivery == "steer" and not active["steering_open"])):
+                raise HarnessError("run_input_closed", "The task has finished accepting this input. Send it as a new message.", "runtime")
+            db.execute("INSERT INTO run_messages(run_id,message_id,content,delivery) VALUES(?,?,?,?)",
+                       (key, message_id, content, delivery))
+        return {"message_id": message_id, "content": content, "delivery": delivery, "state": "queued"}, True
+
+    def queued_run_messages(self, key, delivery):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute("""SELECT message_id,content,delivery,state FROM run_messages
+                WHERE run_id=? AND delivery=? AND state IN ('queued','ready') ORDER BY seq""", (key, delivery))]
+
+    def steer_pending(self, key):
+        with self.connect() as db:
+            return db.execute("SELECT 1 FROM run_messages WHERE run_id=? AND delivery='steer' AND state='queued' LIMIT 1",
+                              (key,)).fetchone() is not None
+
+    def seal_steering(self, key):
+        with self.connect() as db:
+            result = db.execute("""UPDATE runs SET steering_open=0 WHERE id=? AND NOT EXISTS (
+                SELECT 1 FROM run_messages WHERE run_id=? AND delivery='steer' AND state='queued')""", (key, key))
+            return bool(result.rowcount)
+
+    def apply_steering(self, key, session_id, messages):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            pending = [dict(row) for row in db.execute("""SELECT message_id,content FROM run_messages
+                WHERE run_id=? AND delivery='steer' AND state='queued' ORDER BY seq""", (key,))]
+            additions = [{"role": "user", "content": row["content"], "_steering_id": row["message_id"]} for row in pending]
+            db.execute("UPDATE sessions SET messages=? WHERE id=?", (json.dumps(messages + additions), session_id))
+            db.execute("UPDATE run_messages SET state='ready' WHERE run_id=? AND delivery='steer' AND state='queued'", (key,))
+        messages.extend(additions)
+        return additions
+
+    def apply_run_message(self, key, message_id):
+        with self.connect() as db:
+            result = db.execute("UPDATE run_messages SET state='applied' WHERE run_id=? AND message_id=? AND state='ready'",
+                                (key, message_id))
+            return bool(result.rowcount)
+
+    def followup_run(self, key):
+        with self.connect() as db:
+            row = db.execute("SELECT next_run_id FROM run_messages WHERE run_id=? AND next_run_id IS NOT NULL LIMIT 1",
+                             (key,)).fetchone()
+        return row[0] if row else None
 
     def status(self, key, status, error=None):
         with self.connect() as db:

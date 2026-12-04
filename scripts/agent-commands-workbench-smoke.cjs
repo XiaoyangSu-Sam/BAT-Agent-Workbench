@@ -39,7 +39,7 @@ module.exports = async function agentCommands(browser, origin) {
     await page.waitForFunction(() => document.querySelector("#rolePicker").value === "violet-reader");
     await page.locator(".message.assistant").getByText("Active agent: violet-reader").waitFor();
     assert.equal(await page.locator(".session-item.active").getAttribute("data-session-id"), session);
-    await send("/agent bind brief-notes");
+    await send("/agent bind brief-notes --always");
     await page.locator(".message.assistant").getByText("Preloaded Skills: brief-notes").waitFor();
     await send("check the brief tag");
     await page.locator(".message.assistant").getByText("Brief tag present.").waitFor();

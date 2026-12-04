@@ -7,6 +7,7 @@ from email.utils import parsedate_to_datetime
 import httpx
 from ..errors import HarnessError, redact
 from ..connection_help import network_error, status_error, trace_observation
+from .compaction import available_output_tokens, limit_error
 
 def retry_delay(value, attempt):
     try:
@@ -50,6 +51,7 @@ def validate_reply(data):
                 "output_truncated",
                 "The model reached its output token limit before finishing. Reasoning can use this budget.",
                 "model", generated_output=not calls and bool(content or reasoning or clean_usage.get("completion_tokens")),
+                **({"generated_tokens": clean_usage["completion_tokens"]} if "completion_tokens" in clean_usage else {}),
                 suggestions=["Increase Max output tokens in model settings, or try a smaller task."])
         if finish == "tool_calls" and not calls:
             raise ValueError("missing tool calls")
@@ -89,19 +91,45 @@ class ModelClient:
     async def summarize(self, messages, max_tokens):
         async def quiet(kind, data):
             pass
-        config = self.config.model_copy(update={"max_tokens": max_tokens, "temperature": 0, "max_retries": 0})
-        return await ModelClient(config, self.transport).complete(messages, [], quiet, tools=False)
+        config = self.config.model_copy(update={"temperature": 0, "max_retries": 0})
+        return await ModelClient(config, self.transport).complete(messages, [], quiet, tools=False,
+                                                                 output_budget=max_tokens)
 
-    async def complete(self, messages, schemas, emit, tools=True):
+    async def complete(self, messages, schemas, emit, tools=True, *, output_budget=None):
         c = self.config
         if c.provider == "fake":
             from .fake import reply
             return reply(messages, schemas if tools else [], c.tool_mode)
         secret = c.secret()
-        body = {"model": c.model, "messages": [{k:v for k,v in m.items() if not k.startswith("_")} for m in messages], "temperature": c.temperature,
-                "max_tokens": c.max_tokens, "stream": False}
+        length_field = c.output_parameter()
+        if length_field is None:
+            raise HarnessError("unsupported_output_parameter",
+                "The service lists no compatible parameter for bounding the output of this request.", "model")
+        url = c.url()
+        evidence = c.active_capabilities()
+        parameters = evidence.supported_parameters if evidence else None
+        rejected = evidence.rejected_parameters if evidence else ()
+        body = {"model": c.model, "messages": [{k: v for k, v in m.items() if not k.startswith("_")} for m in messages],
+                "stream": False}
+        if "temperature" not in rejected and (parameters is None or "temperature" in parameters):
+            body["temperature"] = c.temperature
         if tools and schemas and c.tool_mode == "native":
-            body.update(tools=schemas, tool_choice="auto")
+            if not c.supports_native_tools():
+                raise HarnessError("native_tools_unsupported",
+                                   "This deployment's reported parameters exclude native tools.", "model")
+            body["tools"] = schemas
+            if "tool_choice" not in rejected and (parameters is None or "tool_choice" in parameters):
+                body["tool_choice"] = "auto"
+        ceiling = c.output_ceiling()
+        if output_budget is not None:
+            ceiling = min(ceiling, output_budget)
+        window = c.effective_context_window()
+        if window is not None:
+            characters = len(json.dumps(body["messages"])) + (len(json.dumps(body["tools"])) if "tools" in body else 0)
+            ceiling = available_output_tokens(characters, window, ceiling)
+        if ceiling < 1:
+            raise limit_error()
+        body[length_field] = ceiling
         headers = {"Accept": "application/json"}
         if secret:
             headers["Authorization"] = "Bearer " + secret
@@ -119,9 +147,9 @@ class ModelClient:
                 started = time.monotonic()
                 delay_header = None
                 try:
-                    await emit("model_request", {"attempt": attempt + 1, "model": c.model})
+                    await emit("model_request", {"attempt": attempt + 1, "model": c.model, "output_budget": ceiling})
                     async with asyncio.timeout(c.timeout):
-                        async with client.stream("POST", c.url(), json=body, headers=headers,
+                        async with client.stream("POST", url, json=body, headers=headers,
                                                  extensions={"trace": trace}) as response:
                             status = response.status_code
                             if status >= 300:

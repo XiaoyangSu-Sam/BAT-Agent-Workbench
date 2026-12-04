@@ -4,14 +4,15 @@
 
 Start from config/*.yaml.example. Real config/*.yaml, .harness/, .venv/ and workspace output are ignored by Git.
 
-- model.yaml: one connection, id default.
-- environment.yaml: models mapping keyed by id and a default_model.
+- `model.yaml` stores the `models` mapping keyed by connection ID and the selected `default_model`.
 - execution.yaml sets the workspace, interpreter and limits.
 - Optional `delivery.yaml` binds operator-owned verification, deployment and health commands to a specific workspace and target. [Delivery configuration](goal-delivery.md)
 
-A same-id entry in environment.yaml overrides model.yaml. LLM_ENDPOINT, LLM_MODEL and LLM_API_KEY override corresponding single-model fields. $NAME and ${NAME} resolve credential environment variables; missing variables are explicit errors. Empty api_key means no authentication. --demo explicitly selects the scripted provider.
+On startup, Agent Lab merges legacy named connections into `model.yaml` before removing their keys from `environment.yaml`. When both files contain a different connection with the same ID, the receiving installation's legacy entry keeps the ID and the `model.yaml` entry receives a `-model` suffix with a number if needed. The legacy selected default is retained when present. Other `environment.yaml` settings stay in place.
 
-For an endpoint that requires no authentication, use `api_key: ""`. Omitting the field, leaving it blank (`api_key:`), or using `api_key: null` has the same effect: no Authorization header is sent. An explicit environment reference still requires a nonempty value; it does not silently fall back to no authentication. A nonempty `LLM_API_KEY` environment variable still overrides the single-model YAML setting.
+`LLM_ENDPOINT`, `LLM_MODEL` and `LLM_API_KEY` can supply a connection when `default` is absent. Old flat `model.yaml` files keep their environment overrides until `default` is saved as a named connection. `$NAME` and `${NAME}` refer to credential environment variables. `--demo` selects the scripted provider.
+
+For an endpoint that accepts anonymous calls, use `api_key: ""`, omit the field or use a blank or null value. An explicit environment variable reference requires a nonempty value.
 
 ### Model fields
 
@@ -28,13 +29,14 @@ If a working curl request uses a custom path, select **Exact request URL** on th
 | timeout | 180 | Total time bound for each request attempt, seconds |
 | connect_timeout | 10 | Connection timeout, seconds |
 | max_retries | 2 | 0–5, only transient model requests |
-| max_tokens | 4096 | Requested maximum output tokens |
+| max_tokens | 4096 | Positive maximum requested in manual mode. A service or context limit may reduce the effective request. |
+| auto_output | false in existing configurations | New connections in the workbench use automatic budgeting. Saved manual settings keep their existing value. |
 | tool_mode | native | native, json or disabled |
 | trust_env | true | Honor proxy/certificate environment |
 | context_window | null | Optional confirmed model capacity, 1,024–10,000,000 tokens |
 | preserve_tool_reasoning | null | Auto for the canonical Nemotron 3.5 Super VL model ID. Set true or false to override native tool continuation per connection. |
 
-A configured `context_window` also guides automatic compaction. Agent Lab estimates the input budget and reserves room for `max_tokens`. The endpoint's tokenizer can produce a different count. An explicit context overflow triggers one tighter handoff and model request. Transport retries for transient failures retain their own limit. [Context compaction](context-compaction.md)
+The saved capability report records the target, check time and available evidence for that deployment. Enter a manual context window only when you know the deployment capacity. A context window and an output ceiling are separate limits. The local context manager estimates the input and uses the effective output budget sent with the request. The endpoint's tokenizer determines actual usage. [Context compaction](context-compaction.md)
 
 ### Execution fields
 
@@ -53,7 +55,7 @@ execution approves process runs; all additionally approves writes; trusted autom
 
 The user may allow all execution for one conversation at a pending execution approval. This SQLite-backed override survives reload/restart and is checked before every execution tool. It does not bypass write approvals under all. Revoking restores the project policy for future operations; it does not cancel an already running process. New and other conversations keep their own settings.
 
-To remove a saved model, stop the server, back up environment.yaml, remove its models entry and select a remaining default_model. Remove an obsolete model.yaml fallback too if appropriate, then restart. There is no in-app delete button in this version.
+To remove a saved model, stop the server, back up `config/model.yaml`, remove the connection from `models`, choose a remaining `default_model` and restart.
 
 ## API conventions
 
@@ -67,10 +69,11 @@ Errors use {error:{code,message,stage,retryable,...}}. Validation errors never e
 | --- | --- |
 | GET /health | Status and version |
 | GET /api/config | Includes `web_search_provider` as `searxng`, `brave`, or null. Search credentials and the SearXNG URL stay on the server. |
-| POST /api/models/test | Test unsaved connection; one actual chat request, no persistence |
+| POST /api/models/test | Read available deployment metadata and test a draft using a short chat. Returns a capability report and a temporary check ID for this target. |
+| POST /api/models/probe | On demand, submit the tested draft, check ID and selected output allowance. Returns an updated report and distinguishes the requested allowance from observed output usage. |
 | POST /api/models/{id}/check | Probe a saved connection with a short chat request using its own settings |
 | POST /api/models/discover | Discover model identifiers via sibling /models |
-| POST /api/models | Save/add/update a named model and make it default |
+| POST /api/models | Save the connection and its matching checked capabilities, then make it the default. |
 | POST /api/diagnostics/{id} | Chat + synthetic tool round-trip diagnostic |
 | POST /api/diagnostics/{id}/vision | Test a saved native model with a generated image and an echo tool. Returns `vision_tools` and a status message. |
 | GET /api/workspace/state | Current absolute working directory and opaque workspace revision. |

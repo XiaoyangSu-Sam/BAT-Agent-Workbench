@@ -3,8 +3,10 @@ from jsonschema import Draft202012Validator
 from .files import FileTools
 from .documents import read_document
 from .processes import ProcessTools
+from .skills import SKILL_PAGE_SIZE
 from .web_search import MAX_QUERY_CHARS, configured_search_provider, web_search
 from ..agent_profiles import AgentProfiles
+from ..browser_testing import register_browser_tools
 from ..agent_tools import file_access, register_builder_tools
 from ..errors import HarnessError
 from ..hub_tools import HubTools
@@ -21,11 +23,15 @@ def string(maximum=10000, minimum=0):
 class ToolRegistry:
     def __init__(self, settings, skills, *, hubs=None, session_id=None, imports=None,
                  profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None, mcp=None,
-                 user_wording=None):
+                 user_wording=None, teaching=None, browser_test=None, audit_handoff=None):
         self.entries = {}
-        self.writer = (WriterTurn(user_wording) if user_wording is not None and profile and
-                       profile["id"] == "request-writer" and request_knowledge is not None else None)
+        can_save = bool(profile and "save_request_checklist" in profile["tools"])
+        writer_flow = can_save and (not profile["builtin"] or profile["id"] == "request-writer")
+        self.writer = (WriterTurn(user_wording) if writer_flow and user_wording is not None and session_id
+                       and request_knowledge is not None else None)
         self.changes = None
+        self.browser_test = browser_test
+        self.audit_handoff = audit_handoff
         self.profile, self.team_tools, self.operation_lock = profile, team_tools, operation_lock
         profiles = profiles or AgentProfiles(settings, skills)
         self.skills = profiles.scoped_skills(profile)
@@ -37,6 +43,8 @@ class ToolRegistry:
             if profile is not None and name not in profile["tools"]:
                 return
             return self.add_runtime_tool(name, desc, properties, required, fn, kind)
+        if browser_test is not None:
+            register_browser_tools(add, browser_test)
         path = string(1000, 1)
         sha = {"type":"string", "pattern":"^(|[a-f0-9]{64})$"}
         add("list_files", "List files under a workspace directory.", {"path":path}, [], self.files.list_files)
@@ -51,7 +59,7 @@ class ToolRegistry:
              "limit": {"type": "integer", "minimum": 1, "maximum": 60}}, ["path"], read_workspace_document)
         if request_knowledge is not None and profile is not None:
             register_request_tools(add, request_knowledge, role_id=profile["id"], session_id=session_id,
-                                   file_tools=self.files, writer=self.writer)
+                                   can_save=can_save, file_tools=self.files, writer=self.writer, audit_handoff=audit_handoff)
         if mcp is not None and profile is not None:
             register_mcp_tools(add, mcp, profile)
         add("search_files", "Search literal text in workspace files.",
@@ -61,7 +69,7 @@ class ToolRegistry:
                 {"path": path, "change_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
                 ["path", "change_id"], self.files.read_diff)
             if profile["builtin"] and profile["id"] in {"general", "agent-builder"}:
-                register_builder_tools(add, profiles)
+                register_builder_tools(add, profiles, teaching=teaching)
             if team_tools is not None:
                 team_tools.register(add)
         if configured_search_provider():
@@ -80,16 +88,19 @@ class ToolRegistry:
                 return await run_worker(lambda: imports.chat_preview(session_id, **args))
             async def install(ticket, selected):
                 return await run_worker(imports.chat_apply, session_id, ticket, selected)
-            add("list_available_skills", "Preview Skills from the configured repository or a workspace-relative folder or ZIP. Search by query. Reuse ticket and next_offset for further pages.",
-                {"source": {"type": "string", "enum": ["repository", "workspace"]}, "path": path, "ticket": string(128, 1),
+            add("list_available_skills", "Preview a GitHub link, configured repository or workspace-relative folder or ZIP. Search by query. Reuse ticket and next_offset for further pages.",
+                {"source": {"type": "string", "enum": ["github", "repository", "workspace"]}, "path": string(4096), "ticket": string(128, 1),
                  "query": string(500), "offset": {"type": "integer", "minimum": 0}}, [], available)
             add("install_skills", "Install complete folders by exact preview path. ['*'] installs the entire source, including unlisted pages: use only when explicitly requested. Differing local folders are preserved.",
                 {"ticket": string(128, 1), "selected": {"type": "array", "items": string(4096, 1), "minItems": 1, "maxItems": 10000}},
                 ["ticket", "selected"], install, "execute")
-        add("read_skill", "Load instructions and resource names for an installed skill.",
-            {"skill_id":path}, ["skill_id"], skills.read_skill)
-        add("read_skill_resource", "Read a skill resource relative to its own directory.",
-            {"skill_id":path,"path":path}, ["skill_id","path"], skills.read_skill_resource)
+        skill_page = {"offset": {"type": "integer", "minimum": 0},
+                      "limit": {"type": "integer", "minimum": 1, "maximum": SKILL_PAGE_SIZE},
+                      "expected_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+        add("read_skill", "Load instructions and resource names. Follow next_offset with the same SHA256 for more instructions.",
+            {"skill_id":path, **skill_page}, ["skill_id"], skills.read_skill)
+        add("read_skill_resource", "Read a resource within its Skill. Follow next_offset with the same SHA256 for more text.",
+            {"skill_id":path, "path":path, **skill_page}, ["skill_id","path"], skills.read_skill_resource)
         add("write_skill_file", "Create or update SKILL.md or a skill resource. Existing files require SHA256 from read_skill/read_skill_resource. Registers valid skills immediately.",
             {"skill_id":string(80,1), "path":path, "content":string(1000000), "expected_sha256":sha},
             ["skill_id","path","content"], skills.write_skill_file, "write")
@@ -141,9 +152,11 @@ class ToolRegistry:
             self.files.target(args["path"], write=name == "run_jupyter_notebook_cell")
         return self.entries[name]
 
-    async def call(self, name, args):
+    async def call(self, name, args, *, check_current=None):
         entry = self.validate(name, args)
         async def invoke():
+            if check_current is not None:
+                check_current()
             if name in ("list_files", "read_file", "read_document", "search_files", "read_diff"):
                 return await run_worker(lambda: entry["fn"](**args))
             result = entry["fn"](**args)
@@ -152,7 +165,8 @@ class ToolRegistry:
         async def observed():
             return await self.changes.observe(name, args, invoke) if self.changes is not None else await invoke()
 
-        if self.operation_lock is not None and (entry["kind"] in MUTATIONS or name == "list_available_skills"):
+        request_changes = {"learn_document", "save_request_checklist", "audit_request_checklist"}
+        if self.operation_lock is not None and (entry["kind"] in MUTATIONS or name in request_changes | {"list_available_skills"}):
             async with self.operation_lock:
                 if self.team_tools is not None and entry["kind"] in MUTATIONS:
                     self.team_tools.check_operation()

@@ -58,6 +58,22 @@ def test_single_skill_zip_uses_archive_stem(tmp_path):
     assert skill_import.preview_skills(source) == {"skills": [{"id": "portable", "path": "."}]}
 
 
+def test_skills_keep_quoted_yaml_delimiters_long_instructions_and_authored_assets(tmp_path):
+    content = ('---\nname: example\ndescription: "Compare A --- B."\n---\n' + "Use the guide.\n" * 2400
+               + "The final requirement is on the next page.\n")
+    folder = make_skill(tmp_path / "example", content.encode())
+    installed = SkillRegistry(tmp_path / "library")
+    assert skill_import.install_skills(installed, folder, ["."])["results"][0]["status"] == "installed"
+    assert installed.get("example")["description"] == "Compare A --- B."
+    first = installed.read_skill("example")
+    final = installed.read_skill("example", offset=first["next_offset"], expected_sha256=first["sha256"])
+    assert final["next_offset"] is None and first["instructions"] + final["instructions"] == content
+    authored = SkillRegistry(tmp_path / "authored")
+    authored.write_skill_file("example", "SKILL.md", content)
+    authored.write_skill_file("example", "assets/template.txt", "Start with the policy.")
+    assert authored.read_skill_resource("example", "assets/template.txt")["content"] == "Start with the policy."
+
+
 def test_windows_powershell_zip_preserves_binary_files_and_empty_directories(tmp_path):
     source = make_zip(tmp_path / "powershell.zip", [
         (r"wrap\example\SKILL.md", b"# Test"),

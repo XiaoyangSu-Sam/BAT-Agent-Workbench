@@ -58,6 +58,9 @@ class Handler(BaseHTTPRequestHandler):
             metrics["searches"] += 1
             return self.respond(200, {"results":[{"title":"Python pathlib documentation",
                 "content":"Classes representing filesystem paths.", "url":"https://docs.python.org/3/library/pathlib.html"}]})
+        if url.path == "/capabilities/v1/models":
+            return self.respond(200, {"data":[{"id":"rich", "scope":"deployment", "context_length":32000,
+                "max_output_tokens":16000, "supported_parameters":["max_tokens", "temperature"]}, {"id":"sparse"}]})
         if self.path.endswith("/models"):
             return self.respond(200, {"data":[{"id":"qa-model", "context_length":32768}, {"id":"qa-model-updated","max_model_len":32768}]})
         self.respond(200, {**metrics, "root":str(root)})
@@ -67,13 +70,23 @@ class Handler(BaseHTTPRequestHandler):
         metrics["authenticated" if self.headers.get("Authorization") else "anonymous"]+=1
         if self.path.startswith("/bad"):
             return self.respond(401, {"error":"fixture authentication error"})
+        if self.path.startswith("/capabilities/"):
+            if body["model"] == "sparse" and "max_tokens" in body:
+                return self.respond(400, {"error":{"message":"Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."}})
+            allowance = body.get("max_completion_tokens", body.get("max_tokens"))
+            if body["messages"][-1].get("content") == "Confirm the connection budget.":
+                metrics["chat_allowance"] = allowance
+            if body["model"] == "rich" and allowance and allowance > 8000:
+                return self.respond(400, {"error":{"message":"max_tokens cannot exceed 8000."}})
+            return self.respond(200, {"choices":[{"message":{"role":"assistant","content":"OK"},
+                "finish_reason":"stop"}], "usage":{"prompt_tokens":8,"completion_tokens":2}})
         nemotron = self.path.startswith("/secondary/")
         if nemotron:
             if body["model"] != "nvidia/nemotron-3.5-super-vl-120b-a12b":
                 return self.respond(404, {"error":"fixture model mismatch"})
-            if body.get("max_tokens", 0) <= 256:
+            if not body.get("tools") and body.get("max_tokens", 0) <= 256:
                 metrics["secondary_probes"] += 1
-                if metrics["secondary_probes"] == 1:
+                if metrics["secondary_probes"] == 2:
                     return self.respond(503, {"error":"fixture temporary outage"})
                 return self.respond(200, {"choices": [{"finish_reason":"length","message":{
                     "role":"assistant", "content": None, "reasoning":"The readiness prompt is still in progress.",

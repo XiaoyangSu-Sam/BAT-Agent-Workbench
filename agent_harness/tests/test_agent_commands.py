@@ -95,7 +95,9 @@ def test_yaml_discovered_in_workspace_binds_without_rewriting_native_fields(sett
         assert source["format"] == "yaml" and source["source_path"].endswith(extension)
         sid = client.post("/api/sessions", json={"role_id": "field-reader"}).json()["id"]
         assert command(client, sid, "/agent bind code-review").json()["agent"]["skills"] == ["code-review"]
-        assert path.read_bytes().decode().splitlines()[1:] == original.splitlines()
+        bindings = path.read_bytes().decode().splitlines()
+        assert any(line.startswith("x-bat-skill-load:") and "on-demand" in line for line in bindings)
+        assert [line for line in bindings if not line.startswith(("skills:", "x-bat-skill-load:"))] == original.splitlines()
 
 
 def test_binding_updates_the_active_personal_profile_and_preserves_its_other_fields(settings, wire_requests):
@@ -119,7 +121,7 @@ def test_binding_updates_the_active_personal_profile_and_preserves_its_other_fie
         another = client.post("/api/sessions", json={"role_id": "field-reader"}).json()["id"]
         run = send(client, another, "Read the material.")
         context = next(e["data"] for e in run["events"] if e["type"] == "context_prepared")
-        assert context["preloaded_skill_ids"] == ["local-coding", "code-review"]
+        assert context["preloaded_skill_ids"] == ["local-coding"]
         assert {t["function"]["name"] for t in wire_requests[-1]["tools"]} == {"read_file", "read_document"}
         assert command(client, sid, "/agent unbind local-coding").json()["agent"]["skills"] == ["code-review"]
         command(client, sid, "/agent general")

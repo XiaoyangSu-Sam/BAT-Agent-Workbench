@@ -6,6 +6,7 @@ const slashCommands = (() => {
   const examples = {
     "/create agent": "a reviewer who checks release notes against the changes",
     "/create skill": "a workflow that turns meeting notes into a checklist",
+    "/feedback": "Save a draft about reminders after handover",
     "/agent bind": "code-review",
     "/agent unbind": "code-review"
   };
@@ -123,28 +124,6 @@ const slashCommands = (() => {
     return true;
   }
 
-  async function addToDraft(id) {
-    const key = chatScopeKey(), draft = input.value, notice = $("skillPanelStatus");
-    const {commands} = await api("/commands?" + chatScopeQuery());
-    if (key !== chatScopeKey() || $("skillsPanel").classList.contains("hidden")) return;
-    if (busy || draft !== input.value) { notice.textContent = "Choose the Skill again when the draft is ready."; return; }
-    const entry = commands.find(item => item.skill_id === id && item.kind === "skill");
-    if (!entry) { notice.textContent = "This Skill is unavailable in the current chat."; return; }
-    const text = normalized(draft.trimStart());
-    if (text.startsWith("/") && [agentCommand, ...commands].some(item => spellings(item).some(spelling => {
-      const name = normalized(spelling);
-      return name.startsWith(text) || (text.startsWith(name) && /\s/.test(text[name.length] || ""));
-    }))) {
-      notice.textContent = "A slash command is already in the draft. Finish or clear it before adding another.";
-      return;
-    }
-    toggleSkills(false);
-    input.value = entry.command + " " + draft;
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
-    update();
-  }
-
   async function load(key) {
     const mine = ++revision;
     scope = key;
@@ -153,7 +132,7 @@ const slashCommands = (() => {
     try {
       const data = await api("/commands?" + chatScopeQuery());
       if (mine !== revision || key !== chatScopeKey()) return;
-      catalog = [...data.commands, agentCommand].filter(item => !["create", "goal"].includes(item.kind) || !textOnlyModel())
+      catalog = [...data.commands, agentCommand].filter(item => !["create", "goal", "feedback"].includes(item.kind) || !textOnlyModel())
         .sort((a, b) => (priority[a.kind] ?? 2) - (priority[b.kind] ?? 2));
       loadMessage = "";
     } catch (err) {
@@ -258,5 +237,5 @@ const slashCommands = (() => {
       }
     });
   }
-  return {init, update, refresh, addToDraft, browseAgents, consumeAgentCommand};
+  return {init, update, refresh, browseAgents, consumeAgentCommand};
 })();

@@ -66,7 +66,8 @@ const goalUI = (() => {
   }
 
   function updateSend() {
-    if (busy) $("send").disabled = pending || !["status", "pause", "clear"].includes(control($("prompt").value));
+    if (busy) $("send").disabled = pending || submitting || !$("prompt").value.trim()
+      || (!runId && !["status", "pause", "clear"].includes(control($("prompt").value)));
   }
 
   function init() {

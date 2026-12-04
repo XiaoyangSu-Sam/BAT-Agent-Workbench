@@ -54,6 +54,12 @@ class TeamTools:
             add("prepare_release", "Generate a local PR draft for a tested Coding revision after independent "
                 "Reviewer and Challenger passes. Returns a local receipt.", {"task_id": key}, ["task_id"],
                 lambda task_id: self.teams.release(self.team_id, task_id), "coordination")
+        if self.role == "coding" and self.team_id:
+            add("list_browser_scenarios", "List approved browser scenarios shared with the current team.", {}, [],
+                lambda: self.teams.browser_scenarios(self.team_id))
+            add("test_browser_scenario", "Run the same approved browser scenario in a fresh Testing Agent context. "
+                "Use follow_up_of for a retest. Returns a revision and report link.",
+                {"scenario_id": key, "follow_up_of": key}, ["scenario_id"], self.test_browser, "coordination")
         if self.role in ("general", "product-manager", "planner"):
             add("submit_plan", "Propose an implementation plan, scope and acceptance conditions. Set needs_user "
                 "when a user decision is required. Keep scope and acceptance unchanged for implementation-only updates.",
@@ -109,9 +115,37 @@ class TeamTools:
             recipient = self.teams.role_session(self.team_id, role_id)
         task = self.teams.dispatch(self.team_id, self.session_id, recipient, prompt, parent_run_id=self.run_id,
                                    follow_up_of=follow_up_of)
+        return await self.wait_for_delegation(task, role_id)
+
+    async def test_browser(self, scenario_id, follow_up_of=None):
+        job = self.teams.browser_scenario(self.team_id, scenario_id)
+        if follow_up_of:
+            previous = self.teams.task(self.team_id, follow_up_of)
+            report = self.manager.browser_report(previous["run_id"])
+            if report.get("scenario_id") != scenario_id:
+                raise HarnessError("browser_scenario_changed", "Retest the same scenario used by the previous report.", "team")
+        async with self.manager.workspace_lock:
+            revision, _ = await run_worker(snapshot, self.teams.workspace)
+            recipient = self.teams.add_member(self.team_id, "testing")["id"]
+            task = self.teams.dispatch(self.team_id, self.session_id, recipient, job.task, parent_run_id=self.run_id,
+                                       follow_up_of=follow_up_of, browser_job=job,
+                                       browser_binding={"scenario_id": scenario_id, "revision": revision})
+        completed = await self.wait_for_delegation(task, "testing")
+        report = self.manager.browser_report(completed["run_id"])
+        async with self.manager.workspace_lock:
+            final_revision, _ = await run_worker(snapshot, self.teams.workspace)
+        result = {"task_id": completed["id"], "run_id": completed["run_id"], "scenario_id": scenario_id,
+                  "verdict": report["verdict"] if final_revision == revision else "blocked",
+                  "revision": revision, "download_url": report["download_url"]}
+        if final_revision != revision:
+            result["message"] = "The workspace changed during this test. Retest the intended revision."
+        self.manager.store.event(self.run_id, "browser_report_returned", result)
+        return result
+
+    async def wait_for_delegation(self, task, role_id):
         child = task["run_id"]
         self.manager.store.event(self.run_id, "team_delegated", {"team_id": self.team_id, "task_id": task["id"],
-                                                              "run_id": child, "session_id": recipient, "role_id": role_id})
+                                                              "run_id": child, "session_id": task["to_session"], "role_id": role_id})
         try:
             await asyncio.shield(self.manager.tasks[child])
         except asyncio.CancelledError:

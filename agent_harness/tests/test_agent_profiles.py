@@ -9,6 +9,7 @@ import yaml
 
 from agent_harness.errors import HarnessError
 from agent_harness.agent_profiles import AgentProfiles
+from agent_harness.request_knowledge import RequestKnowledge
 from agent_harness.runtime.context import system_prompt
 from agent_harness.runtime.manager import RunManager
 from agent_harness.runtime.tools import ToolRegistry
@@ -38,6 +39,39 @@ def test_workspace_mcp_grants_are_explicit_and_scoped_to_bat(settings, skills):
     assert "mcp_read" in plan["tools"] and "mcp_write" not in plan["tools"]
     plain = profiles.preview(markdown("ordinary", {"tools": ["Read"]}))["agent"]
     assert "mcp_read" not in plain["tools"]
+
+
+def test_request_grants_are_workspace_scoped_and_narrow(settings, skills):
+    profiles = registry(settings, skills)
+    store = Store(settings.state_dir / "request-grants.sqlite3")
+    knowledge = RequestKnowledge(settings, store)
+    (settings.workspace / "access-policy.txt").write_text("Only grant view access.", encoding="utf-8")
+    knowledge.learn_document("access-policy.txt")
+    roles = {
+        "ordinary": ([], set()),
+        "policy-reader": (["knowledge-read"], {"list_knowledge", "search_knowledge"}),
+        "ticket-reader": (["checklist-read"], {"list_request_checklists", "get_request_checklist"}),
+        "access-specialist": (["checklist-draft"], {"list_knowledge", "search_knowledge",
+                              "list_request_checklists", "get_request_checklist", "save_request_checklist"}),
+    }
+    for name, (grants, allowed) in roles.items():
+        profile = profiles.save(markdown(name, {"tools": [], "x-bat-request-grants": grants}))["agent"]
+        tools = ToolRegistry(settings, skills, profile=profile, profiles=profiles, session_id="workspace-chat",
+                             request_knowledge=knowledge)
+        assert set(profile["tools"]) == set(tools.entries) == allowed
+        if "search_knowledge" in allowed:
+            assert asyncio.run(tools.call("search_knowledge", {"query": "view"}))["matches"][0]["text"] == "Only grant view access."
+        if "save_request_checklist" not in allowed:
+            with pytest.raises(HarnessError, match="Unknown tool"):
+                asyncio.run(tools.call("save_request_checklist", {}))
+
+    exported = profiles.export("access-specialist", "claude")["content"]
+    assert profiles.preview(exported)["agent"]["tools"] == sorted(roles["access-specialist"][1])
+    planned = profiles.preview(markdown("plan-access", {"tools": [], "permissionMode": "plan",
+                                                        "x-bat-request-grants": ["checklist-draft"]}))["agent"]
+    assert set(planned["tools"]) == roles["access-specialist"][1] - {"save_request_checklist"}
+    with pytest.raises(HarnessError, match="x-bat-request-grants"):
+        profiles.preview(markdown(fields={"x-bat-request-grants": ["audit"]}))
 
 
 def test_workspace_profile_save_reopen_conflict_and_exports(settings, skills):
@@ -122,6 +156,21 @@ def test_codex_copilot_import_narrows_tools_and_rejects_unhandled_security(setti
     preview = profiles.preview(copilot, format="copilot", filename="team-notes.agent.md")
     assert preview["agent"]["id"] == "team-notes"
     assert preview["agent"]["tools"] == ["read_document", "read_file"]
+
+
+def test_new_skill_binding_is_on_demand_and_legacy_binding_still_loads(settings, skills):
+    profiles = registry(settings, skills)
+    legacy = profiles.save(markdown("legacy-helper", {"tools": ["Skill"], "skills": ["local-coding"]}))["agent"]
+    fresh = profiles.save(markdown("translation-helper", {"tools": ["Skill"]}))["agent"]
+    profiles.bind_skill(fresh["id"], "local-coding")
+    fresh = profiles.get(fresh["id"])
+    for profile, preloaded in [(legacy, True), (fresh, False)]:
+        tools = ToolRegistry(settings, skills, profile=profile, profiles=profiles)
+        prompt = system_prompt(tools.skills, "native", profile, tool_names=tools.entries)
+        assert ("Read, edit and verify." in prompt) is preloaded
+        assert "local-coding" in prompt
+        read = asyncio.run(tools.call("read_skill", {"skill_id": "local-coding"}))
+        assert "Read, edit and verify." in read["instructions"]
 
 
 def test_scoped_skill_preload_discovery_resources_and_script_access(settings, skills):
@@ -277,7 +326,10 @@ def test_fresh_general_chat_can_draft_save_and_discover_a_new_specialist(setting
     async def scenario():
         run = manager.start(manager.create_session()["id"], "Create a trace reader agent.")
         await manager.tasks[run]
-        assert store.run(run)["status"] == "completed", store.run(run)["error"]
+        result = store.run(run)
+        assert result["status"] == "completed", result["error"]
+        answer = [event["data"]["content"] for event in result["events"] if event["type"] == "assistant"][-1]
+        assert ".claude/agents/trace-reader.md" in answer and "/agent trace-reader" in answer
         assert manager.create_session("New independent chat", role_id="trace-reader")["role_id"] == "trace-reader"
 
     asyncio.run(scenario())

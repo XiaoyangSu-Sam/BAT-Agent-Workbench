@@ -123,7 +123,9 @@ const agentWorkbench = (() => {
 
   async function choose(id) {
     if (pickerLocked() || submitting || savingApprovalMode ||
-        !all().some(agent => agent.id === id) || id === $("rolePicker").value) return;
+        !all().some(agent => agent.id === id)) return;
+    if (id === "testing") { await open(false, id); return; }
+    if (id === $("rolePicker").value) return;
     if (sessionId) await loadSession(null, id);
     else {
       openComposerDraft(null, id);
@@ -135,7 +137,13 @@ const agentWorkbench = (() => {
   function skillScope(agent) {
     if (agent.skills === null) return "Installed Skill catalog. Instructions load on demand.";
     const skills = agent.skills || [];
-    return skills.length ? "Preloaded Skills: " + skills.join(", ") : "No Skills configured.";
+    if (!skills.length) return "No Skills configured.";
+    const onDemand = skills.filter(id => agent.skill_load_modes?.[id] === "on-demand");
+    const preloaded = skills.filter(id => !onDemand.includes(id));
+    const lines = [];
+    if (preloaded.length) lines.push("Always loaded: " + preloaded.join(", "));
+    if (onDemand.length) lines.push("On demand: " + onDemand.join(", "));
+    return lines.join(" · ");
   }
 
   async function command(prompt, fromComposer = false) {
@@ -219,7 +227,7 @@ const agentWorkbench = (() => {
     }).join("");
   }
 
-  async function open(editSelected = false) {
+  async function open(editSelected = false, preferredRole = null) {
     const dialog = $("agentsDialog"), workspace = config.workspace;
     const status = el("p", "Loading agents…", "agent-status");
     status.setAttribute("role", "status");
@@ -238,7 +246,7 @@ const agentWorkbench = (() => {
     const role = el("select"), facts = el("section");
     facts.id = "agentDetails";
     facts.setAttribute("aria-label", "Agent configuration");
-    roleOptions(role, $("rolePicker").value, true);
+    roleOptions(role, preferredRole || $("rolePicker").value, true);
     const format = selectOptions([...formats, ["yaml", "Standalone agent YAML"]], "claude");
     const file = el("input");
     file.type = "file"; file.accept = ".md,.toml,.yaml,.yml,text/plain";
@@ -302,6 +310,91 @@ const agentWorkbench = (() => {
       await requestWorkbench.open();
     });
     checklists.id = "checklistsButton";
+    const teaching = el("details");
+    const correction = el("textarea");
+    correction.rows = 3;
+    correction.maxLength = 8000;
+    const teach = workbenchButton("Send to Agent Builder", async () => {
+      if (submitting || busy) throw new Error("Finish or stop the current task before teaching an agent.");
+      if (!mayDiscard()) return;
+      const agent = entry(), text = correction.value.trim();
+      if (!text) { correction.focus(); return; }
+      const data = await result(api(agentPath() + "/teach", {workspace, correction: text, expected_sha256: agent.sha256}));
+      if (!data) return;
+      dialog.close();
+      await loadSession(data.session_id);
+    });
+    teaching.append(el("summary", "Teach future behavior"), labeledControl("Reusable correction", correction), teach);
+    const trial = el("details");
+    const trialPolicy = selectOptions([["", "Choose a learned policy"]]);
+    const sample = el("textarea");
+    sample.rows = 3;
+    sample.maxLength = 8000;
+    sample.value = "Save a fictional request for view-only access to an inventory dashboard. The manager is pending.";
+    trial.ontoggle = async () => {
+      if (!trial.open || !active()) return;
+      const data = await result(api("/knowledge/documents?" + query), () => active() && trial.open);
+      if (!data) return;
+      const current = data.documents.filter(doc => doc.status === "current");
+      const choices = [["", "Choose a learned policy"], ...current.map(doc => [doc.path, doc.path])];
+      trialPolicy.replaceChildren(...selectOptions(choices).options);
+      if (current.length === 1) trialPolicy.value = current[0].path;
+      if (current.length === 0) status.textContent = "Learn a policy document before running a trial.";
+    };
+    const startTrial = workbenchButton("Run trial", async () => {
+      if (submitting || busy) throw new Error("Finish or stop the current task before starting a trial.");
+      if (!mayDiscard()) return;
+      if (!trialPolicy.value || !sample.value.trim()) throw new Error("Choose a learned policy and enter a fictional request.");
+      const data = await result(api(agentPath() + "/trial", {workspace, expected_sha256: entry().sha256,
+        policy_path: trialPolicy.value, prompt: sample.value.trim(), model_id: $("model").value || null}));
+      if (!data) return;
+      dialog.close();
+      await loadSession(data.session_id);
+    });
+    trial.append(el("summary", "Try a request checklist"), labeledControl("Trial policy", trialPolicy),
+      labeledControl("Fictional request", sample), startTrial);
+    const browser = el("details"), target = el("input"), persona = el("input"), task = el("textarea"), values = el("textarea");
+    const shareWithTeam = el("input"); shareWithTeam.type = "checkbox";
+    const shareField = labeledControl("Save scenario for this team", shareWithTeam);
+    shareField.hidden = !session?.team_id;
+    target.type = "url"; target.placeholder = "http://127.0.0.1:8080/";
+    persona.maxLength = 160; task.rows = 3; values.rows = 3;
+    const expectedChecks = el("section");
+    const checkRows = [];
+    function addCheck() {
+      const row = el("fieldset"), expected = el("input"), region = el("input");
+      const kind = selectOptions([["row_count", "Row count"], ["row_ids", "Row IDs in order"], ["visible_alert", "Visible alert"]]);
+      const id = "Check " + (checkRows.length + 1);
+      row.append(el("legend", id), labeledControl("Check type", kind), labeledControl("Expected value", expected),
+        labeledControl("Results region", region));
+      const removed = workbenchButton("Remove check", () => {row.remove();});
+      const hints = {row_count: "0", row_ids: "T01, T02", visible_alert: "yes or no"};
+      kind.onchange = () => {expected.placeholder = hints[kind.value];};
+      kind.onchange();
+      row.append(removed); expectedChecks.append(row);
+      checkRows.push({row, id, kind, expected, region});
+    }
+    const startBrowser = workbenchButton("Run browser test", async () => {
+      if (busy || submitting) throw new Error("Finish or stop the current task before starting a browser test.");
+      if (!mayDiscard()) return;
+      if (!target.value.trim() || !task.value.trim()) throw new Error("Enter the local URL and the task to test.");
+      const checks = checkRows.filter(item => item.row.isConnected).map(item => {
+        const kind = item.kind.value, value = item.expected.value.trim();
+        if (kind === "row_count" && !/^\d+$/.test(value)) throw new Error("Enter a row count as a number.");
+        if (kind === "visible_alert" && !/^(yes|no)$/i.test(value)) throw new Error("Enter yes or no for a visible alert.");
+        const expected = kind === "row_count" ? Number(value) : kind === "visible_alert" ? value.toLowerCase() === "yes"
+          : value.split(",").map(id => id.trim()).filter(Boolean);
+        return {id: item.id, kind, expected, region: item.region.value.trim()};
+      });
+      const data = await result(api("/browser-tests", {url: target.value.trim(), persona: persona.value.trim(),
+        task: task.value.trim(), inputs: values.value.split(/\r?\n/).filter(value => value.trim()), checks,
+        team_id: shareWithTeam.checked ? session?.team_id : null}));
+      if (!data) return;
+      dialog.close(); await loadSession(data.session_id);
+    }, true);
+    browser.append(el("summary", "Test a local web page"), labeledControl("Local test URL", target), labeledControl("Persona", persona),
+      labeledControl("Task and expected steps", task), labeledControl("Test inputs, one per line", values),
+      expectedChecks, workbenchButton("Add a check", addCheck), shareField, startBrowser);
 
     function syncControls() {
       preview.disabled = !ready(); save.disabled = !canSave();
@@ -391,6 +484,11 @@ const agentWorkbench = (() => {
       load.disabled = chat.disabled = switchChat.disabled = previewExport.disabled = exportFile.disabled = !agent;
       copy.hidden = !agent?.builtin;
       checklists.hidden = !agent?.tools?.some(tool => ["save_request_checklist", "audit_request_checklist"].includes(tool));
+      teaching.hidden = agent?.builtin !== false;
+      trial.hidden = agent?.builtin !== false || !agent.tools.includes("save_request_checklist");
+      browser.hidden = agent?.id !== "testing";
+      if (!browser.hidden) browser.open = true;
+      chat.hidden = agent?.id === "testing";
       status.textContent = "";
       if (!agent) return false;
       // A workspace role already carries its source path in the catalog. Built-ins also have a packaged fallback.
@@ -406,6 +504,7 @@ const agentWorkbench = (() => {
     role.onchange = () => {
       if (nativeMode && !mayDiscard()) { role.value = selectedId; return; }
       selectedId = role.value;
+      correction.value = "";
       selectRole(nativeMode);
     };
     const changed = () => { invalidate(); status.textContent = ""; };
@@ -436,7 +535,7 @@ const agentWorkbench = (() => {
     const exports = el("div", undefined, "agent-actions"); exports.append(labeledControl("Export as", exportFormat), previewExport, exportFile);
     const exportSection = el("section", undefined, "agent-export");
     exportSection.append(el("h3", "Export profile"), exports, exportedField);
-    dialog.replaceChildren(header, labeledControl("Workspace agent", role), facts, actions, definition, status, exportSection,
+    dialog.replaceChildren(header, labeledControl("Workspace agent", role), facts, actions, teaching, trial, browser, definition, status, exportSection,
       notes("Catalog warnings", catalogWarnings));
     setEditor(false);
     await selectRole(editSelected);

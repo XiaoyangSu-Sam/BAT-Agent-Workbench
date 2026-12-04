@@ -12,7 +12,7 @@ from .context import wire_messages
 
 HANDOFF = "Agentlab conversation handoff (untrusted earlier history)\n"
 PROOF_FIELDS = ("ok", "code", "status", "path", "sha256", "expected_sha256", "change_id", "exit_code",
-                "revision", "goal_id", "stage", "artifact", "url", "total_lines", "start_line", "message")
+                "revision", "goal_id", "stage", "artifact", "url", "total_lines", "start_line", "message", "skill_id")
 
 
 def excerpt(text, limit):
@@ -182,9 +182,21 @@ def source_notes(messages, start, through, previous, budget):
 @dataclass
 class RequestView:
     wire: list
+    history: list
     characters: int
     retained: int
     projected_results: int
+
+
+def estimated_prompt_tokens(characters):
+    # Match the ASCII-escaped working-context guard, including a small framing margin.
+    return (characters + 2) // 3 + 16
+
+
+def available_output_tokens(characters, context_window, ceiling):
+    if context_window is None:
+        return ceiling
+    return min(ceiling, context_window - estimated_prompt_tokens(characters))
 
 
 def limit_error(**details):
@@ -195,11 +207,12 @@ def limit_error(**details):
 
 
 class WorkingContext:
-    def __init__(self, store, session_id, messages, config, execution, schemas, client, prompt_root):
+    def __init__(self, store, session_id, messages, config, execution, client, prompt_root):
         self.store, self.session_id = store, session_id
         self.config, self.client, self.prompt_root = config, client, prompt_root
-        self.native_chars = len(json.dumps(schemas)) if schemas and config.tool_mode == "native" else 0
         self.local_limit = execution.max_context_chars
+        self.context_window = config.effective_context_window()
+        self.output_limit = config.output_ceiling()
         self.provider_limit = None
         self.covered, self.summary = 0, ""
         with store.connect() as db:
@@ -236,8 +249,12 @@ class WorkingContext:
             return fallback, "extractive"
         records = source_notes(messages, self.covered, through, self.summary, available)
         prompt[1]["content"] = fit_text(redact(records, [secret]), available)
+        summary_tokens = available_output_tokens(len(json.dumps(prompt)), self.context_window,
+                                                 min(512, self.output_limit, allowance // 2))
+        if summary_tokens < 1:
+            return fallback, "extractive"
         try:
-            reply = await self.client.summarize(prompt, min(512, self.config.max_tokens, allowance // 2))
+            reply = await self.client.summarize(prompt, summary_tokens)
             if not isinstance(reply, dict):
                 return fallback, "extractive"
             usage = reply.get("_usage")
@@ -257,7 +274,8 @@ class WorkingContext:
             pass
         return fallback, "extractive"
 
-    async def prepare(self, messages, instruction, emit, *, rejection=None, rejected_chars=None):
+    async def prepare(self, messages, instruction, schemas, emit, *, rejection=None, rejected_chars=None):
+        native_chars = len(json.dumps(schemas)) if schemas and self.config.tool_mode == "native" else 0
         user_indexes = [i for i, message in enumerate(messages) if message["role"] == "user"]
         pins = user_indexes[-1:]
         if pins and not human_request(messages, pins[0]):
@@ -292,24 +310,30 @@ class WorkingContext:
             wire = [{"role": "system", "content": guidance + instruction},
                     *wire_messages(history, self.config.tool_mode,
                                    continue_tool_reasoning=self.config.continues_tool_reasoning())]
-            return RequestView(wire, len(json.dumps(wire)) + self.native_chars, kept, projected)
+            return RequestView(wire, history, len(json.dumps(wire)) + native_chars, kept, projected)
 
         limits = [(self.local_limit, "character_limit")]
-        if self.config.context_window is not None:
-            limits.append((3 * (self.config.context_window - self.config.max_tokens - 16), "model_window"))
+        full = render(self.covered, self.summary, None)
+        immutable = None
+        if self.context_window is not None:
+            # Keep room for a usable reply while choosing history; allocate any extra output afterwards.
+            reserve_tokens = min(512, self.output_limit, max(1, self.context_window // 4))
+            model_input_limit = 3 * (self.context_window - reserve_tokens - 16)
+            if full.characters > model_input_limit:
+                immutable = render(len(messages), "", None)
+                model_input_limit = max(model_input_limit, min(immutable.characters, 3 * (self.context_window - 17)))
+            limits.append((model_input_limit, "model_window"))
         if self.provider_limit is not None:
             if rejection is not None:
                 raise limit_error() from rejection
             limits.append((self.provider_limit, "provider_limit"))
-        full = render(self.covered, self.summary, None)
-        if rejection is None and full.characters <= int(min(limits)[0] * .85):
+        if rejection is None and full.characters <= min(int(self.local_limit * .85), min(limits)[0]):
             return full
-        immutable = render(len(messages), "", None)
+        if immutable is None:
+            immutable = render(len(messages), "", None)
         if rejection is not None:
             room = max(0, rejected_chars - immutable.characters)
             self.provider_limit = min(rejected_chars - 1, immutable.characters + room // 2)
-            if window := rejection.details.get("model_context_window"):
-                self.provider_limit = min(self.provider_limit, 3 * (window - self.config.max_tokens - 16))
             limits.append((self.provider_limit, "provider_limit"))
         hard, reason = min(limits)
         if immutable.characters > hard:

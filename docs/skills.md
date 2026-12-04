@@ -26,13 +26,13 @@ Run the script with run_python_script using skill_id sum-numbers.
 Report the actual output and exit code.
 ~~~
 
-YAML frontmatter is recommended. Plain Markdown is supported; the first heading becomes the name and a non-heading paragraph supplies the description.
+Use YAML `name` and `description` between standalone `---` lines for new Skills. Agent Lab displays **Legacy metadata** for older folders that omit either field and can infer a name or description from Markdown.
 
 ## Create through conversation
 
 Ask: “Create a Skill called sum-numbers, with SKILL.md and scripts/calculate.py. The script should accept N and print the sum from 1 to N. Test it for N = 100.”
 
-The agent uses write_skill_file. A valid SKILL.md registers immediately; resources can then be written below scripts/, notebooks/ and references/. The registered Skills panel refreshes after a Skill write. No server restart is needed. Existing files require their current SHA256 to prevent overwriting concurrent changes.
+The agent uses write_skill_file. A valid SKILL.md registers immediately. Resources can be written below `scripts/`, `notebooks/`, `references/` and `assets/`. Existing files require their current SHA256 to prevent overwriting concurrent changes.
 
 For manual installation, copy a complete Skill directory into skills/, then Refresh Skills. Invalid instructions show a warning. The registry is capped at 200 Skills and lists up to 200 resource names per Skill.
 
@@ -46,6 +46,8 @@ For manual installation, copy a complete Skill directory into skills/, then Refr
 | write_skill_file | Create/update instructions or resources; refresh registration. |
 | run_python_script | Execute a workspace script or a Skill’s scripts/*.py using skill_id. |
 | run_notebook | Execute a workspace notebook or a Skill’s notebooks/*.ipynb. |
+
+For long instructions or resources, pass `next_offset` as `offset` on the next read and pass the returned SHA256 as `expected_sha256`. Each page contains up to 30,000 characters. In the workbench, use **Read more** in the Skill instructions dialog.
 
 Example arguments:
 
@@ -72,6 +74,7 @@ Open **Skills → Import Skills**. This also works in the workbench without a mo
 
 | Source | How to use it |
 | --- | --- |
+| GitHub link | Paste the repository URL, a folder link or a link to `SKILL.md`. Preview shows the commit used for that selection. Installation uses the reviewed snapshot and retains the full Skill folder. |
 | Configured repository | Save the HTTPS or SSH Git clone URL and an optional subfolder such as `skills`. Agent Lab reads the default branch using the credentials already available to Git on this machine. First verify that Git can access the repository under the account that runs Agent Lab. |
 | ZIP file | Select the downloaded ZIP from your computer. It can contain several independent Skill directories. The upload limit is 64 MiB. |
 | Extracted folder | Enter the directory on the Agent Lab machine. It can be one Skill or a parent directory containing several. |
@@ -83,6 +86,8 @@ For a large repository, set the Skills subfolder to narrow the exported contents
 Repository previews and browser ZIP uploads use a temporary snapshot. For a folder or workspace file, Agent Lab reads the selected paths when you install. Finish editing the source before importing it.
 
 **Installed** means Agent Lab copied the complete folder and refreshed the registry. **Identical** means the same files are already present. **Conflict** means the destination folder has different contents, including extra local files. Agent Lab keeps that folder and continues with other new Skills. When two source folders would have the same destination name, select only the one you intend to install.
+
+Use **Try in General** from the import result to prepare a fictional task with the chosen Skill. You can edit or replace the example before sending it. The resulting chat and Activity show whether the model received the Skill and returned an observable result.
 
 The importer copies nested resources and binary assets as files. It uses Python and the existing Git executable for repository access. Importing does not execute Skill scripts or install runtime dependencies. A particular Skill may still require packages when you choose to run it.
 

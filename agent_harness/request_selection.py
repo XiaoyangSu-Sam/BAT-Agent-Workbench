@@ -14,10 +14,10 @@ _HOLD = re.compile(
     r"|\b(?:hypothetically|hypothetical|what if|thinking (?:of|about)|might (?:want|change|edit))\b"
     r"|^(?:no\b|not\b|wait\b|stop\b|skip\b)|\b(?:just|only)\s+(?:explain|show|preview|list)\b"
     r"|\b(?:only|just)\s+(?:want|need)\s+(?:an?\s+)?(?:explanation|preview|list|summary)\b"
-    r"|\b(?:ask me|confirm first|preview first|before saving|changed my mind|only if|after I approve)\b"
+    r"|\b(?:ask me|confirm first|preview first|preview only|before saving|changed my mind|only if|after I approve)\b"
     r"|\b(?:leave|keep)\s+[^.!?;\n]{0,75}?\b(?:unchanged|alone|as (?:it is|they are))\b"
     r"|(?:不要|先别|暂不|别|不用)(?:直接)?(?:改|修|更新|保存)|取消|只(?:想|需)?(?:解释|看)|不是", re.I)
-_QUESTION = re.compile(r"^(?:what|why|how|when|is (?:it|this|that)|has|was|did|"
+_QUESTION = re.compile(r"^(?:who|what|where|which|why|how|when|is (?:it|this|that)|has|was|did|"
                        r"(?:please )?(?:explain|show|list|compare|describe|preview)|"
                        r"(?:can|could|would) you (?:explain|show|list|tell|describe|preview))\b", re.I)
 _CREATE = re.compile(r"\b(?:create|draft|start|save|make)\s+(?:me\s+)?(?:a|an|another|new)\s+"
@@ -40,8 +40,9 @@ def read_only(wording):
         return True
     clauses = re.split(r"[.!?]\s+", wording)
     polite = r"^(?:(?:then|and|please|can you|could you|would you)\s+)*"
-    independent_edit = any(EDIT.match(re.sub(polite, "", clause.strip(), flags=re.I)) for clause in clauses[1:])
-    return bool(_HOLD.search(wording) or (_QUESTION.search(wording) and not independent_edit))
+    later_clauses = (re.sub(polite, "", clause.strip(), flags=re.I) for clause in clauses[1:])
+    independent_action = any(EDIT.match(clause) or _CREATE.match(clause) for clause in later_clauses)
+    return bool(_HOLD.search(wording) or (_QUESTION.search(wording) and not independent_action))
 
 
 def _matches(wording, choices, *, answering=False):

@@ -16,7 +16,8 @@ async def diagnose(config, model_factory=ModelClient):
     events = []
     async def emit(kind, data):
         events.append({"type":kind,"data":data})
-    client = model_factory(config)
+    client = model_factory(config.model_copy(update={"auto_output": False,
+        "max_tokens": min(1024, config.output_ceiling()), "max_retries": 0}))
     if config.provider == "fake":
         return {"mode":"offline", "chat":"demo_only", "tools":"demo_only",
                 "message":"Offline scripted provider. Real endpoint has not been tested.", "events":[]}
@@ -26,6 +27,10 @@ async def diagnose(config, model_factory=ModelClient):
     report = {"chat":"passed","tools":"not_tested","events":events}
     if config.tool_mode == "disabled":
         report["tools"] = "disabled"
+        return report
+    if config.tool_mode == "native" and not config.supports_native_tools():
+        report["tools"] = "unsupported"
+        report["message"] = "This deployment lists no native tool support."
         return report
     nonce = secrets.token_hex(8)
     schema = ECHO_PROBE
@@ -111,6 +116,9 @@ async def diagnose_vision(config, model_factory=ModelClient):
     if config.tool_mode != "native":
         return {"vision_tools": "native_tools_required",
                 "message": "Select Native tool calling and save the connection to run this test."}
+    if not config.supports_native_tools():
+        return {"vision_tools": "native_tools_unsupported",
+                "message": "The deployment lists no native tool support for this check."}
 
     digits = str(100000 + secrets.randbelow(900000))
     encoded = base64.b64encode(_digit_png(digits)).decode("ascii")
@@ -123,7 +131,8 @@ async def diagnose_vision(config, model_factory=ModelClient):
     async def discard_event(kind, data):
         pass
 
-    client = model_factory(config)
+    client = model_factory(config.model_copy(update={"auto_output": False,
+        "max_tokens": min(2048, config.output_ceiling()), "max_retries": 0}))
     first = await client.complete(messages, ECHO_PROBE, discard_event)
     calls = first.get("tool_calls", [])
     if len(calls) != 1 or calls[0]["function"]["name"] != "echo_probe":

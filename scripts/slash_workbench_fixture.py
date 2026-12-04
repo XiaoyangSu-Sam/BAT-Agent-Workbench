@@ -31,6 +31,9 @@ def main(root):
         (agents / "brief-reader.md").write_text(
             f"---\nname: brief-reader\ndescription: Read a brief.\ntools: [Read, Skill]\nskills: [{skill}]\n"
             "---\nSummarize the source notes.\n", encoding="utf-8")
+        (agents / "inventory-helper.md").write_text(
+            "---\nname: inventory-helper\ndescription: Draft inventory access requests.\ntools: []\n"
+            "x-bat-request-grants: [checklist-draft]\n---\nUse the learned policy.\n", encoding="utf-8")
         (root / workspace / "notes.txt").write_text("Project notes.\n", encoding="utf-8")
         (root / workspace / "access-policy.csv").write_text(POLICY, encoding="utf-8")
     with socket.socket() as sock:
@@ -54,6 +57,13 @@ def main(root):
             reply = {"role": "assistant", "content": "Fixture reply."}
             if latest.startswith(("/draft-request", "/audit-request")):
                 reply = request_reply(messages, latest)
+            elif latest.startswith("/feedback ") and messages[-1]["role"] != "tool":
+                args = {"category": "missing_capability", "title": "Handover reminder",
+                        "expected": "Finishing the handover sends Riley a review reminder.",
+                        "observed": "The colleague reported no reminder after finishing handover.",
+                        "retry_prompt": "Remind Riley to review the completed handover."}
+                reply = {"role": "assistant", "content": None, "tool_calls": [{"type": "function", "id": "feedback",
+                         "function": {"name": "draft_product_feedback", "arguments": json.dumps(args)}}]}
             elif latest.startswith("/create agent Register violet-reader"):
                 last = messages[-1]
                 if last["role"] != "tool":

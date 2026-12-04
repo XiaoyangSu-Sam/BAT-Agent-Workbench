@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.12.0
+
+- Create, teach and try workspace specialists from ordinary instructions. Writers with checklist grants deliver saved requests in their own chats. Independent review links the draft revision, guide versions and original chat.
+- Load Skills on demand, import reviewed GitHub folders by commit, and inspect which instructions went into a model request. Correct an in-progress task or queue a separate turn after success.
+- Store named model connections in `config/model.yaml`, retaining existing connection IDs, credentials and defaults through migration.
+- Run source-free local browser checks in Edge. Coding can reuse an approved scenario and link failed and repaired reports. Save local feedback drafts and retain citations when learned policies retire.
+- Apply M12 from v0.11.4, or M11 and M12 from v0.11.3. The cumulative archive includes earlier supported stages, an English Copilot prompt and destination acceptance steps. [Migration and acceptance](docs/updates/v0.12.0.md)
+
+## v0.11.4
+
+- Test connection shows the deployment's reported context window, output ceiling and parameter list when available. Additional short-answer probes show the requested allowance and observed output separately.
+- New connections support automatic output budgeting. Existing manual budgets carry over. Context management and model requests share the effective allowance.
+- The M11 transfer stage updates v0.11.3 installations. [Migration and acceptance](docs/updates/v0.11.4.md)
+
 ## v0.11.3
 
 - Request Writer can resolve an edit across a clarification and preserve unrelated checklist fields and source citations.

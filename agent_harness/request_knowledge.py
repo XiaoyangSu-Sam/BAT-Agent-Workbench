@@ -7,6 +7,7 @@ import stat
 import time
 import uuid
 from contextlib import closing
+from copy import copy
 from pathlib import Path, PureWindowsPath
 from typing import Annotated, Literal
 
@@ -14,6 +15,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .errors import HarnessError
 from .runtime.paths import inside
+
+
+_LEARNED = """SELECT doc.*,retirement.retired FROM knowledge_documents doc
+    LEFT JOIN knowledge_retirements retirement USING(workspace,path,sha256) WHERE doc.workspace=?"""
 
 
 class RequestInput(BaseModel):
@@ -103,14 +108,15 @@ def _audit_status(findings, omissions):
 
 class _Sources:
     """Share one workspace and one digest check per file throughout a single operation."""
-    def __init__(self, settings, file_tools):
+    def __init__(self, settings, file_tools, trial_id=None):
         self.root = settings.workspace
-        self.workspace = os.path.normcase(str(self.root))
+        self.workspace = f"trial:{trial_id}" if trial_id else os.path.normcase(str(self.root))
         if file_tools is not None and file_tools.root != self.root:
             raise HarnessError("workspace_busy", "The selected workspace changed. Reopen its request tools.")
         self.access = file_tools.access if file_tools is not None else None
         self.documents = {}
         self.checked = {}
+        self.retired = {}
 
     def visible(self, path):
         return self.access is None or self.access(self.root / path, False)
@@ -148,6 +154,12 @@ class _Sources:
         path = citation["path"]
         if not self.visible(path):
             return "restricted"
+        version = path, citation["sha256"]
+        if version not in self.retired:
+            self.retired[version] = db.execute("SELECT 1 FROM knowledge_retirements WHERE workspace=? AND path=? AND sha256=?",
+                                               (self.workspace, *version)).fetchone() is not None
+        if self.retired[version]:
+            return "retired"
         if path not in self.documents:
             self.documents[path] = db.execute(
                 "SELECT sha256,size,warnings FROM knowledge_documents WHERE workspace=? AND path=?",
@@ -158,6 +170,11 @@ class _Sources:
         if citation["sha256"] != doc["sha256"]:
             return "changed"
         return self.status(path, doc["sha256"], doc["size"])
+
+    def document_status(self, document):
+        if document["retired"] is not None:
+            return "retired"
+        return self.status(document["path"], document["sha256"], document["size"])
 
     def resolve(self, db, references):
         verified = []
@@ -184,7 +201,7 @@ class _Sources:
                 stale = True
                 if status == "restricted":
                     ref.clear()
-                else:
+                elif status != "retired":
                     ref.pop("quote", None)
                 ref["source_status"] = status
             elif warnings is not None:
@@ -197,6 +214,7 @@ class _Sources:
 class RequestKnowledge:
     def __init__(self, settings, store, extractor=None):
         self.settings, self.store = settings, store
+        self.trial_id = None
         if extractor is None:
             from .runtime.documents import extract_document
             extractor = extract_document
@@ -211,20 +229,53 @@ class RequestKnowledge:
                     workspace TEXT NOT NULL, path TEXT NOT NULL, ordinal INTEGER NOT NULL,
                     location TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(workspace,path,ordinal),
                     UNIQUE(workspace,path,location));
+                CREATE TABLE IF NOT EXISTS knowledge_retirements (
+                    workspace TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, retired REAL NOT NULL,
+                    PRIMARY KEY(workspace,path,sha256));
                 CREATE TABLE IF NOT EXISTS request_checklists (
                     workspace TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, request TEXT NOT NULL,
                     items TEXT NOT NULL, revision INTEGER NOT NULL, author_session TEXT NOT NULL, audit TEXT,
                     created REAL NOT NULL, updated REAL NOT NULL, PRIMARY KEY(workspace,id));
+                CREATE TRIGGER IF NOT EXISTS remove_request_trial AFTER DELETE ON sessions
+                    WHEN OLD.request_trial IS NOT NULL BEGIN
+                        DELETE FROM request_checklists WHERE workspace='trial:' || OLD.id;
+                        DELETE FROM knowledge_passages WHERE workspace='trial:' || OLD.id;
+                        DELETE FROM knowledge_documents WHERE workspace='trial:' || OLD.id;
+                    END;
             """)
+
+    def for_trial(self, session_id):
+        library = copy(self)
+        library.trial_id = session_id
+        return library
+
+    def _sources(self, file_tools):
+        return _Sources(self.settings, file_tools, self.trial_id)
+
+    def choose_trial_policy(self, session_id, path):
+        sources = self._sources(None)
+        path = sources.target(path).relative_to(sources.root).as_posix()
+        namespace = f"trial:{session_id}"
+        with closing(self.store.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(_LEARNED + " AND doc.path=?", (sources.workspace, path)).fetchone()
+            if row is None or sources.document_status(row) != "current":
+                raise HarnessError("document_unavailable", "Choose a current learned policy for the trial.", "requests")
+            db.execute("""INSERT INTO knowledge_documents
+                SELECT ?,path,sha256,size,format,item_count,warnings,learned FROM knowledge_documents
+                WHERE workspace=? AND path=?""", (namespace, sources.workspace, path))
+            db.execute("""INSERT INTO knowledge_passages
+                SELECT ?,path,ordinal,location,text FROM knowledge_passages WHERE workspace=? AND path=?""",
+                (namespace, sources.workspace, path))
 
     @staticmethod
     def _document(sources, row):
         return {"path": row["path"], "sha256": row["sha256"], "size": row["size"], "format": row["format"],
                 "item_count": row["item_count"], "warnings": json.loads(row["warnings"]), "learned": row["learned"],
-                "status": sources.status(row["path"], row["sha256"], row["size"])}
+                "status": sources.document_status(row), "retired": row["retired"]}
 
     def learn_document(self, path, *, file_tools=None):
-        sources = _Sources(self.settings, file_tools)
+        sources = self._sources(file_tools)
         try:
             target = sources.target(path, True)
             path = target.relative_to(sources.root).as_posix()
@@ -246,27 +297,41 @@ class RequestKnowledge:
             db.execute("DELETE FROM knowledge_passages WHERE workspace=? AND path=?", (sources.workspace, path))
             db.executemany("INSERT INTO knowledge_passages(workspace,path,ordinal,location,text) VALUES (?,?,?,?,?)",
                 ((sources.workspace, path, number, item["location"], item["text"]) for number, item in enumerate(items)))
-            row = db.execute("SELECT * FROM knowledge_documents WHERE workspace=? AND path=?",
-                             (sources.workspace, path)).fetchone()
+            db.execute("DELETE FROM knowledge_retirements WHERE workspace=? AND path=? AND sha256=?",
+                       (sources.workspace, path, sha256))
+            row = db.execute(_LEARNED + " AND doc.path=?", (sources.workspace, path)).fetchone()
         return self._document(sources, row)
+
+    def retire_document(self, path, expected_sha256):
+        sources = self._sources(None)
+        path = sources.target(path).relative_to(sources.root).as_posix()
+        with closing(self.store.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(_LEARNED + " AND doc.path=?", (sources.workspace, path)).fetchone()
+            if row is None or row["sha256"] != expected_sha256:
+                raise HarnessError("file_conflict", "The learned source changed. Reopen the library before retiring it.", "requests")
+            db.execute("INSERT OR IGNORE INTO knowledge_retirements(workspace,path,sha256,retired) VALUES (?,?,?,?)",
+                       (sources.workspace, path, expected_sha256, time.time()))
+            result = db.execute(_LEARNED + " AND doc.path=?", (sources.workspace, path)).fetchone()
+        return self._document(sources, result)
 
     def mentioned_sources(self, wording, *, file_tools):
         """Resolve explicitly mentioned learned paths within this agent's file access."""
-        sources = _Sources(self.settings, file_tools)
+        sources = self._sources(file_tools)
         normalized = wording.replace("\\", "/")
         with closing(self.store.connect()) as db:
-            paths = db.execute("SELECT path FROM knowledge_documents WHERE workspace=? ORDER BY path", (sources.workspace,))
+            paths = db.execute(_LEARNED + " AND retirement.retired IS NULL ORDER BY doc.path", (sources.workspace,))
             return [row["path"] for row in paths if sources.visible(row["path"]) and re.search(
                 r"(?<![\w/.-])" + re.escape(row["path"]) + r"(?![\w/-]|\.\w)", normalized, re.IGNORECASE)]
 
     def list_knowledge(self, *, file_tools=None):
-        sources = _Sources(self.settings, file_tools)
+        sources = self._sources(file_tools)
         with closing(self.store.connect()) as db, db:
-            rows = db.execute("SELECT * FROM knowledge_documents WHERE workspace=? ORDER BY path", (sources.workspace,))
+            rows = db.execute(_LEARNED + " ORDER BY doc.path", (sources.workspace,))
             return {"documents": [self._document(sources, row) for row in rows if sources.visible(row["path"])]}
 
     def search_knowledge(self, query="", path=None, offset=0, *, file_tools=None):
-        sources = _Sources(self.settings, file_tools)
+        sources = self._sources(file_tools)
         if offset < 0:
             raise HarnessError("invalid_range", "Use a nonnegative search offset.", "requests")
         if path is not None:
@@ -278,12 +343,11 @@ class RequestKnowledge:
             # A simultaneous refresh must not pair old catalog digests with newer passage text.
             db.execute("BEGIN")
             db.create_function("casefold", 1, str.casefold, deterministic=True)
-            docs = db.execute("""SELECT path,sha256,size,warnings FROM knowledge_documents WHERE workspace=?
-                AND (? IS NULL OR path=?) ORDER BY path""", (sources.workspace, path, path))
+            docs = db.execute(_LEARNED + " AND (? IS NULL OR doc.path=?) ORDER BY doc.path", (sources.workspace, path, path))
             for doc in docs:
                 if not sources.visible(doc["path"]):
                     continue
-                state = sources.status(doc["path"], doc["sha256"], doc["size"])
+                state = sources.document_status(doc)
                 if state != "current":
                     unavailable.append({"path": doc["path"], "status": state})
                     continue
@@ -312,12 +376,14 @@ class RequestKnowledge:
             raise HarnessError("checklist_not_found", "This workspace has no checklist with that ID.", "requests")
         return row
 
-    @staticmethod
-    def _view(db, sources, row):
+    def _view(self, db, sources, row):
         record = dict(row)
         record.pop("workspace")
         record["items"] = json.loads(record["items"])
-        record["download_url"] = f"/api/request-checklists/{row['id']}/download"
+        if self.trial_id:
+            record["download_url"] = f"/api/request-trials/{self.trial_id}/checklists/{row['id']}/download"
+        else:
+            record["download_url"] = f"/api/request-checklists/{row['id']}/download"
         warnings = {}
         stale_items = {item["id"] for item in record["items"] if sources.flag_stale(db, item["evidence"], warnings)}
         if record["audit"]:
@@ -335,13 +401,13 @@ class RequestKnowledge:
         return record
 
     def get_request_checklist(self, checklist_id, *, file_tools=None):
-        sources = _Sources(self.settings, file_tools)
+        sources = self._sources(file_tools)
         with closing(self.store.connect()) as db, db:
             db.execute("BEGIN")
             return self._view(db, sources, self._row(db, sources, checklist_id))
 
     def list_request_checklists(self, *, file_tools=None):
-        sources = _Sources(self.settings, file_tools)
+        sources = self._sources(file_tools)
         with closing(self.store.connect()) as db, db:
             db.execute("BEGIN")
             rows = db.execute("SELECT * FROM request_checklists WHERE workspace=? ORDER BY updated DESC,id",
@@ -356,7 +422,7 @@ class RequestKnowledge:
 
     def checklist_titles(self, *, file_tools=None):
         """Look up titles without opening all the supporting documents."""
-        sources = _Sources(self.settings, file_tools)
+        sources = self._sources(file_tools)
         with closing(self.store.connect()) as db:
             return [dict(row) for row in db.execute(
                 "SELECT id,title,revision FROM request_checklists WHERE workspace=? ORDER BY title COLLATE NOCASE,id",
@@ -364,7 +430,7 @@ class RequestKnowledge:
 
     def save_request_checklist(self, title, request, items, checklist_id=None, expected_revision=None, *,
                                author_session, file_tools=None):
-        sources = _Sources(self.settings, file_tools)
+        sources = self._sources(file_tools)
         draft = _validate(DraftInput, title=title, request=request, items=items, checklist_id=checklist_id,
                           expected_revision=expected_revision)
         if not author_session or bool(draft.checklist_id) != bool(draft.expected_revision):
@@ -394,16 +460,22 @@ class RequestKnowledge:
             return self._view(db, sources, self._row(db, sources, key))
 
     def audit_request_checklist(self, checklist_id, expected_revision, findings, omissions=None, expected_audit_version=0,
-                               *, reviewer_session, file_tools=None):
-        sources = _Sources(self.settings, file_tools)
+                               *, reviewer_session, file_tools=None, guide_versions=None):
+        sources = self._sources(file_tools)
         review = _validate(AuditInput, checklist_id=checklist_id, expected_revision=expected_revision, findings=findings,
                            omissions=[] if omissions is None else omissions, expected_audit_version=expected_audit_version)
         with closing(self.store.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             row = self._row(db, sources, review.checklist_id)
-            if row["revision"] != review.expected_revision:
+            previous = json.loads(row["audit"]) if row["audit"] else None
+            version = previous["version"] if previous else 0
+            if row["revision"] != review.expected_revision or version != review.expected_audit_version:
                 raise _conflict()
             if not reviewer_session or reviewer_session == row["author_session"]:
                 raise HarnessError("independent_audit_required", "Use an auditor session distinct from the draft author.", "requests")
+            if any(sources.citation_status(db, {"path": path, "sha256": sha256}) != "current"
+                   for path, sha256 in (guide_versions or {}).items()):
+                raise HarnessError("audit_source_changed", "A guide changed after this audit started. Refresh the draft before sending it again.", "requests")
             items = {item["id"]: item for item in json.loads(row["items"])}
             if len(review.findings) != len(items) or {f.item_id for f in review.findings} != items.keys():
                 raise _invalid("Audit every saved item exactly once. Put newly discovered requirements in omissions.")
@@ -420,12 +492,6 @@ class RequestKnowledge:
                 verified_findings.append({**finding.model_dump(exclude={"evidence"}), "evidence": evidence})
             verified_omissions = [{**omission.model_dump(exclude={"evidence"}), "status": "missing",
                                    "evidence": sources.resolve(db, omission.evidence)} for omission in review.omissions]
-            db.execute("BEGIN IMMEDIATE")
-            current = self._row(db, sources, review.checklist_id)
-            previous = json.loads(current["audit"]) if current["audit"] else None
-            version = previous["version"] if previous else 0
-            if current["revision"] != review.expected_revision or version != review.expected_audit_version:
-                raise _conflict()
             now = time.time()
             audit = {"revision": review.expected_revision, "version": version + 1, "reviewer_session": reviewer_session,
                      "reviewed": now, "status": _audit_status(verified_findings, verified_omissions),

@@ -53,13 +53,13 @@ function setRunStatus(state) {
  badge.title = $("agentName").textContent + " · " + label;
  badge.setAttribute("aria-label", badge.title);
 }
-const toolLabels={list_available_skills:"List importable Skills",install_skills:"Install Skills",write_skill_file:"Write Skill file",list_files:"Explore files",read_file:"Read file",search_files:"Search code",web_search:"Search the web",write_file:"Write file",edit_file:"Edit code",run_command:"Run command",run_python_script:"Run Python",run_notebook:"Run notebook",list_skills:"List Skills",read_skill:"Read Skill",read_skill_resource:"Read Skill resource"};
-async function api(path,body,method=body===undefined?"GET":"POST"){
+const toolLabels={list_available_skills:"List importable Skills",install_skills:"Install Skills",write_skill_file:"Write Skill file",list_files:"Explore files",read_file:"Read file",search_files:"Search code",web_search:"Search the web",write_file:"Write file",edit_file:"Edit code",run_command:"Run command",run_python_script:"Run Python",run_notebook:"Run notebook",list_skills:"List Skills",read_skill:"Read Skill",read_skill_resource:"Read Skill resource",draft_product_feedback:"Product feedback draft",save_request_checklist:"Save request checklist"};
+async function api(path,body,method=body===undefined?"GET":"POST",signal){
  const upload=body instanceof File;
  const revision=path==="/config"||path==="/workspace/state"?null:config?.workspace_revision;
  const headers={"Content-Type":upload?"application/zip":"application/json","X-Harness-Token":token};
  if(revision)headers["X-BAT-Workspace-Revision"]=revision;
- const r=await fetch("/api"+path,{method,headers,body:upload?body:JSON.stringify(body)});
+ const r=await fetch("/api"+path,{method,headers,body:upload?body:JSON.stringify(body),signal});
  const data=await r.json();
  if(revision&&revision!==config?.workspace_revision)throw new Error("The working directory changed while this request was in progress.");
  if(!r.ok){
@@ -159,28 +159,37 @@ async function loadSkills(keepDraftSelection = false){
  if (mine !== skillsRequest || scope !== chatScopeKey()) return;
  $("skillCount").textContent=data.skills.length;$("skills").replaceChildren();
  const ids=new Set(data.skills.filter(s=>s.can_invoke!==false).map(s=>s.id));selectedSkills=new Set([...selectedSkills].filter(id=>ids.has(id)));updateContext();
- for(const s of data.skills){const card=el("article",undefined,"skill-card");card.append(el("h4",s.name),el("div",(s.source==="bundled"?"● Bundled · ":"● Registered · ")+s.id,"registered"),el("p",s.description));
+ for(const s of data.skills){const card=el("article",undefined,"skill-card");card.append(el("h4",s.name),el("div",(s.source==="bundled"?"● Bundled · ":"● Registered · ")+s.id+(s.legacy_metadata?" · Legacy metadata":""),"registered"),el("p",s.description));
  const actions=el("div");const view=el("button","View instructions","secondary");view.onclick=()=>showSkill(s.id);const use=el("button",selectedSkills.has(s.id)?"Added to chat":"Add to chat","secondary"+(selectedSkills.has(s.id)?" selected":""));
  const textOnly = textOnlyModel();
  use.disabled = s.can_invoke === false || (textOnly && ["create-agent", "create-skill"].includes(s.id.toLowerCase()));
- if (!textOnly) use.setAttribute("aria-pressed", String(selectedSkills.has(s.id)));
+ use.setAttribute("aria-pressed", String(selectedSkills.has(s.id)));
  if (use.disabled) use.title = "This agent can read the instructions. The required tools are unavailable in this chat.";
- if (textOnly) {
-  use.onclick = () => slashCommands.addToDraft(s.id).catch(e => { $("skillPanelStatus").textContent = e.message; });
- } else {
-  use.onclick=()=>{selectedSkills.has(s.id)?selectedSkills.delete(s.id):selectedSkills.add(s.id);loadSkills().catch(e=>error(e.message));$("prompt").focus();};
- }
+ use.onclick=()=>{selectedSkills.has(s.id)?selectedSkills.delete(s.id):selectedSkills.add(s.id);loadSkills().catch(e=>error(e.message));$("prompt").focus();};
  actions.append(view,use);card.append(actions);$("skills").append(card);}
  if(!data.skills.length)$("skills").append(el("p","No Skills are available for this agent.","skills-intro"));
  for(const w of data.warnings)$("skills").append(el("p",(w.id||"")+": "+w.error,"inline-error"));
 }
 async function showSkill(id) {
  const scope = chatScopeKey();
+ const route = "/skills/" + encodeURIComponent(id) + "?" + chatScopeQuery();
+ const instructions = $("skillInstructions"), more = $("skillMore");
  try {
-  const data = await api("/skills/" + encodeURIComponent(id) + "?" + chatScopeQuery());
+  let page = await api(route);
   if (scope !== chatScopeKey()) return;
   $("skillTitle").textContent = id;
-  $("skillInstructions").textContent = data.instructions;
+  instructions.textContent = page.instructions;
+  more.hidden = page.next_offset == null;
+  more.onclick = async () => {
+   more.disabled = true;
+   try {
+    page = await api(route + "&" + new URLSearchParams({offset: page.next_offset, expected_sha256: page.sha256}));
+    if (scope !== chatScopeKey() || $("skillTitle").textContent !== id || !$("skillDialog").open) return;
+    instructions.append(document.createTextNode(page.instructions));
+    more.hidden = page.next_offset == null;
+   } catch (err) { error(err.message); }
+   finally { more.disabled = false; }
+  };
   $("skillDialog").showModal();
  } catch (err) { if (scope === chatScopeKey()) error(err.message); }
 }
@@ -295,7 +304,7 @@ async function listSessions(){
 function createDraftSession(title){
  return api("/sessions",{title,approval_mode:draftApprovalMode,role_id:$("rolePicker").value||"general",project_id:chatProjects.draftProject(),workspace:config.workspace});
 }
-function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");setRunStatus("ready");contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
+function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runMessageTiming").classList.add("hidden");$("runMessageTiming").value="steer";$("unsentRunMessages").classList.add("hidden");$("unsentRunMessages").replaceChildren();setRunStatus("ready");contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
 function clearMessages(){$("messages").replaceChildren();$("welcome").classList.remove("hidden");}
 async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged=false){if(submitting&&!workspaceChanged)return;$("workArea").classList.remove("history-open");const mine=++generation;
  openComposerDraft(id, draftRoleId || $("rolePicker").value || "general");
@@ -333,7 +342,8 @@ function addToolCard(id, name, args) {
  if (!id || toolCards.has(id)) return;
  const card = el("details", undefined, "tool-card");
  card.dataset.tool = name;
- card.append(el("summary", (toolLabels[name] || name) + (args?.path ? " · " + args.path : "")),
+ const label = toolLabels[name] || name;
+ card.append(el("summary", label + (args?.path ? " · " + args.path : "")),
   el("pre", typeof args === "string" ? args : JSON.stringify(args, null, 2)));
  toolCards.set(id, card);
  $("messages").append(card);
@@ -346,13 +356,67 @@ function showToolResult(id, output) {
  card.querySelector("summary").prepend(passed ? "✓ " : "× ");
  if (output.ok && card.dataset.tool === "web_search" && Array.isArray(output.result?.results)) {
   card.append(searchSources(output.result.results));
+ } else if (output.ok && card.dataset.tool === "draft_product_feedback") {
+  const result = output.result, download = el("button", "Download issue draft", "secondary");
+  const retry = el("button", "Use retry prompt", "secondary");
+  download.type = retry.type = "button";
+  download.onclick = () => requestWorkbench.download(result.download_url, config.workspace).catch(err => error(err.message));
+  retry.onclick = () => {
+   if (agentWorkbench.current()?.id !== result.role_id) {
+    error("Switch back to the " + result.role_id + " agent to retry from this chat.");
+    return;
+   }
+   const input = $("prompt");
+   if (input.value.trim() && !window.confirm("Replace the unsent draft with the retry prompt?")) return;
+   input.value = result.retry_prompt;
+   input.dispatchEvent(new Event("input"));
+   input.focus();
+  };
+  card.querySelector("summary").append(" · " + result.title);
+  card.append(download, retry);
+  card.open = true;
  } else {
   card.append(el("pre", JSON.stringify(output.ok ? output.result : output.error, null, 2)));
  }
+ if (output.ok && card.dataset.tool === "save_request_checklist")
+  requestWorkbench.addAuditActions(card, output.result, sessionId, config.workspace);
 }
 function renderEvent(event,initial,modelId){
  events.push(event);$("activityCount").textContent=events.length+" events";after=Math.max(after,event.seq);const d=event.data;
- const detail=el("details",undefined,"event");detail.append(el("summary",(d.name||event.type)+" · "+new Date(event.time*1000).toLocaleTimeString()),el("pre",JSON.stringify(d,null,2)));$("events").append(detail);
+ const detail=el("details",undefined,"event");
+ let title=d.name||event.type;
+ if(event.type==="skill_model_input"){
+  title="Skills in model input · Step "+d.step;
+  if(d.provider_attempt)title+=" · Request "+d.provider_attempt;
+ }
+ if(event.type==="skill_execution")title="Skill tool · "+d.skill_id+(d.ok?"":" · Failed");
+ if(event.type==="tool_result"&&["read_skill","read_skill_resource"].includes(d.name))
+  title=d.ok?"Skill read · "+d.result.skill_id:"Skill read failed";
+ if(event.type==="skill_catalog")title="Skill catalog metadata · "+d.count+" entries";
+ if(event.type==="run_message_queued")title=d.delivery==="steer"?"Correction queued":"Message queued for after success";
+ if(event.type==="run_message_applied")title="Correction applied";
+ if(event.type==="request_audit_handoff")title="Independent audit · Draft revision "+d.revision;
+ if(["browser_report","browser_report_returned"].includes(event.type))title="Browser test · "+d.verdict.replaceAll("_", " ");
+ detail.append(el("summary",title+" · "+new Date(event.time*1000).toLocaleTimeString()));
+ if(event.type==="skill_model_input"){
+  const included=el("ul"), sources={user_selection:"selected for this turn",preload:"always loaded",tool_read:"retained tool result"};
+  for(const item of d.skills){
+   const label=[item.id,item.path,sources[item.source],item.characters+" characters",item.truncated?"truncated":""].filter(Boolean);
+   included.append(el("li",label.join(" · ")));
+  }
+  detail.append(included);
+ }
+ if(["browser_report","browser_report_returned"].includes(event.type)){
+  const report=el("button","Download test report","secondary");report.type="button";
+  report.onclick=()=>requestWorkbench.download(d.download_url, config.workspace).catch(err=>error(err.message));
+  detail.append(report);
+ }
+ if(event.type==="request_audit_handoff"){
+  const original=el("button","Return to authoring chat","secondary");original.type="button";
+  original.onclick=()=>loadSession(d.origin_session_id).catch(err=>error(err.message));
+  detail.append(original);
+ }
+ detail.append(el("pre",JSON.stringify(d,null,2)));$("events").append(detail);
  if(event.type==="context_compacted"){lastCompaction=d;renderContext();}
  if(event.type==="team_delegated"||event.type==="team_approval_required")teamWorkbench.showHandoff(event.type,d);
  if(event.type==="model_wait_started")beginModelTimer(d,initial);
@@ -377,6 +441,7 @@ function renderEvent(event,initial,modelId){
  }
  if(event.type==="completed")communication("idle","Ready · Last task completed");
  if(event.type==="cancelled")communication("idle","Stopped · No request in progress");
+ if(event.type==="run_message_applied"&&!initial){addMessage("user",d.content);scrollChat();}
  if(event.type==="model_retry")communication("retrying","Retrying connection…");
  if(event.type==="tool_requested"){addToolCard(d.call_id,d.name,d.arguments);$("thinkingText").textContent=toolLabels[d.name]||d.name;scrollChat();}
  if(event.type==="tool_result"){
@@ -419,7 +484,23 @@ async function poll(mine,initial=false){
  }else{
   $("approvalCommand").hidden=true;$("approvalCommand").textContent="";
  }
- const active=["running","awaiting_approval","cancelling"].includes(data.status);setBusy(active);setRunStatus(data.status);
+ const active=["running","awaiting_approval","cancelling"].includes(data.status);
+ const timing=$("runMessageTiming"), steering=Boolean(data.accepts_steering);
+ timing.classList.toggle("hidden",!active);
+ if(timing.options[0].disabled&&steering)timing.value="steer";
+ timing.options[0].disabled=!steering;
+ if(!steering)timing.value="after_success";
+ setBusy(active);setRunStatus(data.status);
+ const held=$("unsentRunMessages");
+ held.classList.toggle("hidden",active||!data.queued_messages?.length);
+ if(!active){
+  held.replaceChildren(...(data.queued_messages||[]).map(item=>{
+   const row=el("div"), use=el("button","Use as draft","secondary");use.type="button";
+   use.onclick=()=>{const input=$("prompt");input.value=[input.value.trim(),item.content].filter(Boolean).join("\n\n");input.dispatchEvent(new Event("input"));input.focus();};
+   row.append(el("span",item.content),use);return row;
+  }));
+  if(data.followup_run_id&&data.followup_run_id!==runId){await loadSession(sessionId);return;}
+ }
  if(!active){$("approval").classList.add("hidden");if(data.events.length<200){showTurnChanges(data,true);scrollChat();}await refreshFiles();await syncOpenFiles();}
  if(data.error)error(data.error.message+(data.error.suggestions?" "+data.error.suggestions.join(" "):""));
  if(active||data.events.length===200)setTimeout(()=>poll(mine,initial&&data.events.length===200),data.events.length===200?20:700);
@@ -462,10 +543,16 @@ function renderContext(){
   detail = `Last request used ${total.toLocaleString()} / ${limit.toLocaleString()} tokens (${percent}%). `
    + `Input ${prompt_tokens.toLocaleString()}, output ${completion_tokens.toLocaleString()}.`;
  } else if (localKnown) {
-  detail = `Local input used ${characters.toLocaleString()} / ${character_limit.toLocaleString()} characters (${percent}%). `
-   + "Model token usage or context capacity is unavailable.";
+  detail = `Local input used ${characters.toLocaleString()} / ${character_limit.toLocaleString()} characters (${percent}%). `;
+  detail += Number.isFinite(prompt_tokens) && Number.isFinite(completion_tokens)
+   ? `Service usage: input ${prompt_tokens.toLocaleString()}, output ${completion_tokens.toLocaleString()} tokens. Context capacity is unknown.`
+   : "Model token usage or context capacity is unavailable.";
  } else {
   detail = "Context usage appears after a request. Set the model's confirmed context window in connection settings if it is unavailable.";
+ }
+ if (contextUsage.reserved_output_tokens > 0) {
+  detail += " Output allowance reserved: " + contextUsage.reserved_output_tokens.toLocaleString() + " tokens";
+  detail += contextUsage.output_parameter ? " (" + contextUsage.output_parameter + ")." : ".";
  }
  gauge.title = detail;
  gauge.setAttribute("aria-label", label + (percent === null ? " unknown" : " " + percent + " percent"));

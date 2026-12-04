@@ -8,7 +8,7 @@
     <fieldset id="skillImportControls">
       <label>Source<select id="skillImportSource">
         <option value="zip">ZIP file</option><option value="folder">Extracted folder</option>
-        <option value="repository">Configured repository</option>
+        <option value="github">GitHub link</option><option value="repository">Configured repository</option>
       </select></label>
       <div id="skillImportZipFields">
         <label>ZIP file<input id="skillImportZip" type="file" accept=".zip,application/zip"></label>
@@ -17,6 +17,9 @@
       <div id="skillImportFolderFields" hidden>
         <label>Folder path<input id="skillImportFolder" spellcheck="false" autocomplete="off"></label>
         <small>Enter the full path on the Agent Lab machine or a path relative to the current workspace.</small>
+      </div>
+      <div id="skillImportGitHubFields" hidden>
+        <label>GitHub URL<input id="skillImportGitHub" type="url" spellcheck="false" autocomplete="off"></label>
       </div>
       <div id="skillImportRepoFields" hidden>
         <label>Repository URL<input id="skillImportUrl" spellcheck="false" autocomplete="off"></label>
@@ -27,6 +30,7 @@
       <button id="skillImportPreview" type="button" class="secondary">Preview Skills</button>
       <section id="skillImportSelection" aria-labelledby="skillImportSelectionHeading" hidden>
         <h4 id="skillImportSelectionHeading">Choose Skills</h4>
+        <label>Search Skills<input id="skillImportSearch" type="search"></label>
         <label class="import-check"><input id="skillImportAll" type="checkbox">Select all</label>
         <div id="skillImportList"></div>
         <button id="skillImportInstall" type="button" class="primary" disabled>Install selected</button>
@@ -55,10 +59,12 @@
     const changed = fields.url !== saved.url || fields.subdir !== saved.subdir;
     $("skillImportZipFields").hidden = source.value !== "zip";
     $("skillImportFolderFields").hidden = source.value !== "folder";
+    $("skillImportGitHubFields").hidden = source.value !== "github";
     $("skillImportRepoFields").hidden = source.value !== "repository";
     $("skillImportSave").disabled = !changed;
     $("skillImportPreview").disabled = ({
       repository: !saved.url || changed,
+      github: !$("skillImportGitHub").value.trim(),
       folder: !$("skillImportFolder").value.trim(),
       zip: !$("skillImportZip").files.length
     })[source.value];
@@ -67,6 +73,7 @@
   function resetPreview() {
     ticket = null;
     list.replaceChildren();
+    $("skillImportSearch").value = "";
     updateSelection();
     $("skillImportSelection").hidden = true;
     $("skillImportResults").replaceChildren();
@@ -76,8 +83,10 @@
 
   function updateSelection() {
     const count = list.querySelectorAll("input:checked").length;
-    selectAll.checked = count > 0 && count === list.childElementCount;
-    selectAll.indeterminate = count > 0 && !selectAll.checked;
+    const visible = [...list.querySelectorAll("label:not([hidden]) input")];
+    selectAll.disabled = !visible.length;
+    selectAll.checked = visible.length > 0 && visible.every(input => input.checked);
+    selectAll.indeterminate = !selectAll.checked && visible.some(input => input.checked);
     $("skillImportInstall").disabled = !count;
     $("skillImportInstall").textContent = count ? "Install selected (" + count + ")" : "Install selected";
   }
@@ -101,6 +110,7 @@
     } else {
       const body = {source: source.value};
       if (source.value === "folder") body.path = $("skillImportFolder").value.trim();
+      if (source.value === "github") body.path = $("skillImportGitHub").value.trim();
       data = await api("/skill-import/preview", body);
     }
     if (!data.skills.length) { message("No folders containing SKILL.md were found."); return; }
@@ -118,7 +128,21 @@
     }
     $("skillImportSelection").hidden = false;
     updateSelection();
-    message(data.skills.length === 1 ? "1 Skill found." : data.skills.length + " Skills found.");
+    const found = data.skills.length === 1 ? "1 Skill found." : data.skills.length + " Skills found.";
+    message(data.revision ? found + " Reviewed commit " + data.revision.slice(0, 12) + "." : found);
+  }
+
+  async function trySkill(id) {
+    if (submitting || busy) throw new Error("Finish or stop the current task before trying a Skill.");
+    dialog.close();
+    await loadSession(null, "general");
+    await loadSkills();
+    selectedSkills.add(id);
+    updateContext();
+    const prompt = $("prompt");
+    if (!prompt.value.trim()) prompt.value = "Show a small example using this Skill and fictional data.";
+    prompt.dispatchEvent(new Event("input"));
+    prompt.focus();
   }
 
   async function install() {
@@ -137,10 +161,16 @@
     for (const item of data.results) {
       const row = el("li");
       row.append(el("strong", item.id), el("span", labels[item.status]), el("small", item.path));
+      if (item.status !== "conflict") {
+        const trial = el("button", "Try in General", "secondary");
+        trial.type = "button";
+        trial.onclick = () => trySkill(item.id).catch(err => error(err.message));
+        row.append(trial);
+      }
       row.dataset.status = item.status;
       $("skillImportResults").append(row);
     }
-    message("Import complete.");
+    message(data.revision ? "Import complete from " + data.revision.slice(0, 12) + "." : "Import complete.");
     try { await loadSkills(); }
     catch (err) { message("Import finished. Could not refresh the Skills panel. " + err.message, true); }
   }
@@ -154,7 +184,7 @@
 
   $("openSkillImport").onclick = () => {
     source.value = "zip";
-    $("skillImportZip").value = $("skillImportFolder").value = "";
+    $("skillImportZip").value = $("skillImportFolder").value = $("skillImportGitHub").value = "";
     showRepository({url: "", subdir: ""});
     resetPreview();
     dialog.showModal();
@@ -168,6 +198,15 @@
   dialog.oncancel = event => { if (controls.disabled) event.preventDefault(); };
   source.onchange = $("skillImportZip").onchange = resetPreview;
   $("skillImportFolder").oninput = $("skillImportUrl").oninput = $("skillImportSubdir").oninput = resetPreview;
+  $("skillImportGitHub").oninput = resetPreview;
+  $("skillImportSearch").oninput = () => {
+    const query = $("skillImportSearch").value.trim().toLowerCase();
+    for (const row of list.children) {
+      row.hidden = !row.textContent.toLowerCase().includes(query);
+      row.classList.toggle("hidden", row.hidden);
+    }
+    updateSelection();
+  };
   $("skillImportSave").onclick = () => perform(async () => {
     showRepository(await api("/skill-source", repositoryFields(), "PUT"));
     message(saved.url ? "Repository saved." : "Repository cleared.");
@@ -175,7 +214,7 @@
   $("skillImportPreview").onclick = () => perform(preview);
   list.onchange = updateSelection;
   selectAll.onchange = () => {
-    for (const input of list.querySelectorAll("input")) input.checked = selectAll.checked;
+    for (const input of list.querySelectorAll("label:not([hidden]) input")) input.checked = selectAll.checked;
     updateSelection();
   };
   $("skillImportInstall").onclick = () => perform(install);

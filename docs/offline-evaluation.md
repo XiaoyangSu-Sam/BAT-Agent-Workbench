@@ -108,6 +108,47 @@ Each record starts a fresh interpreter in a new temporary project tree. The grad
 
 A `grade` exit code of 0 means every submitted solution passed its functional checks, 1 means at least one solution failed, and 2 means there was an infrastructure or input error. Read the qualified-pass column for budget adherence. Use a new output directory to regrade the same frozen inputs.
 
+## Compare workbench workflows across builds
+
+Use `workbench_trials.py` to record a matched baseline and candidate for a Writer case, a General request, a Coding fix or a Team handoff. Use fresh chats, identical fictional fixtures and one approved model configuration for all roles in the pair. Keep the checks and any withheld examples in the operator directory. Use the same elapsed budget. For Writer, check the saved revision and download. For General, check the facts and obligations in the reply. For Coding, check the files and run the fixed acceptance case. For Team, check the assigned role, returned evidence and observed result in the originating chat.
+
+Record the initiating role, exact prompts, check names and budget in one case file. Add fixture and verifier hashes when those inputs live in separate files. Reuse the file unchanged for both builds.
+
+```json
+{
+  "id": "writer-download",
+  "role": "request-writer",
+  "prompts": ["Draft the fictional handover checklist from the learned guide."],
+  "checks": ["saved_expected_answers", "download_reopened"],
+  "budget_seconds": 120
+}
+```
+
+Save each full run response as JSON, combining the `events` arrays from every page of `GET /api/runs/{id}`. Pass the initiating run first, then each follow-up or delegate run once. A completed run requires its own start and terminal events. Interrupted runs can have missing telemetry. Keep the raw JSON with the fictional test records. Determine each check from its independent artifact or observation. Use `null` for an unobserved check. Record whether the agent claimed completion, the follow-up count and the stopwatch elapsed time if measured. Preserve failed and timed-out runs. Start a fresh repetition for a retry.
+
+```json
+{
+  "checks": {"saved_expected_answers": true, "download_reopened": false},
+  "completion_claimed": true,
+  "follow_ups": 0,
+  "stop_reason": "completed",
+  "elapsed_seconds": 18.4
+}
+```
+
+From the candidate checkout, record both builds using the corresponding build label, settings root, observations and run exports. `stop_reason` also accepts `timeout`, `model_error`, `operator_stop` and `environment_error`. If an infrastructure failure prevented a run from starting, omit `--run` for that attempt.
+
+```powershell
+$Trial = '.\scripts\evaluation\workbench_trials.py'
+& $Python $Trial record --case $CaseFile --observed $BaselineObservations --run $BaselineRun `
+    --build $BaselineCommit --repeat 1 --config-root $BaselineSettings --output $BaselineRecord
+& $Python $Trial record --case $CaseFile --observed $CandidateObservations --run $CandidateRun `
+    --build $CandidateCommit --repeat 1 --config-root $CandidateSettings --output $CandidateRecord
+& $Python $Trial compare $BaselineRecord $CandidateRecord
+```
+
+The comparison retains both observed outcomes, first-request success, unsupported completion claims and timing for each run. Provider-reported token totals include the number of usage events. Whole-workflow stopwatch time includes the operator's interactions. Per-run model and network time, approval waits and remaining time each describe that run. Team runs can overlap. The comparison verifies matching case and connection fingerprints. Keep labels and settings tied to the build and connection actually used.
+
 ## Optional Pydantic Evals view
 
 With `pydantic-evals` already installed in a separate approved Python environment, run the adapter below. It replays the functional outcomes from the same JSON, excludes infrastructure errors from functional assertions, and prints separate groups. It makes no model request and disables trace export. The scoring CLI and Agent Lab application have no dependency on this package. [Pydantic Evals](https://ai.pydantic.dev/evals/)

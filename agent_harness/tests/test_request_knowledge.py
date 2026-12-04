@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -13,6 +14,8 @@ from agent_harness.request_routes import render_checklist
 from agent_harness.request_tools import register_request_tools
 from agent_harness.runtime.files import FileTools
 from agent_harness.store import Store
+from agent_harness.tests.test_slash_workflows import demo, wait_for_run
+from agent_harness.tests.test_workbench import client_for
 
 
 def extract_lines(workspace, path):
@@ -77,6 +80,34 @@ def test_stale_sources_are_withheld_and_refresh_replaces_passages(knowledge, set
     path.unlink()
     assert not knowledge.search_knowledge(path="guide.txt")["matches"]
     assert knowledge.list_knowledge()["documents"][0]["status"] == "missing"
+
+
+def test_retired_policy_versions_leave_search_and_keep_their_citation(knowledge, settings, citation):
+    record = draft(knowledge, citation)
+    knowledge.audit_request_checklist(record["id"], 1, [finding(citation)], reviewer_session="auditor")
+    prior = settings.workspace / "guide.txt"
+    current = prior.rename(settings.workspace / "ownership-reference.txt")
+    current.write_text("Record the current service owner.", encoding="utf-8")
+    retired = knowledge.retire_document("guide.txt", citation["sha256"])
+    assert retired["status"] == "retired" and knowledge.retire_document("guide.txt", citation["sha256"]) == retired
+    with pytest.raises(HarnessError, match="current learned policy"):
+        knowledge.choose_trial_policy("other-trial", "guide.txt")
+    knowledge.learn_document(current.name)
+    [match] = knowledge.search_knowledge("owner")["matches"]
+    assert match["path"] == current.name
+
+    prior.write_text("A different rule is recorded here.", encoding="utf-8")
+    latest = knowledge.learn_document(prior.name)
+    assert latest["status"] == "current" and latest["sha256"] != citation["sha256"]
+    with pytest.raises(HarnessError, match="changed"):
+        knowledge.retire_document(prior.name, citation["sha256"])
+    history = knowledge.get_request_checklist(record["id"])
+    [evidence] = history["items"][0]["evidence"]
+    assert evidence == {**citation, "source_status": "retired"}
+    assert history["audit"]["status"] == "needs_review"
+    assert "Owner must be named." in render_checklist(history)
+    with pytest.raises(HarnessError, match="current learned source"):
+        draft(knowledge, citation, author_session="new-writer")
 
 
 def test_foreign_locations_digests_and_invented_quotes_cannot_back_a_pass(knowledge, citation):
@@ -155,6 +186,67 @@ def test_revisions_prevent_lost_updates_and_reopen_the_audit(knowledge, citation
         knowledge.audit_request_checklist(record["id"], 1, [finding(citation)], reviewer_session="peer")
 
 
+def test_audit_handoff_returns_the_saved_revision_and_stale_attempt_to_the_writer(settings):
+    opened, resume = Event(), Event()
+
+    class Auditor:
+        def __init__(self, _):
+            self.step = 0
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            self.step += 1
+            if self.step == 1:
+                name, args = "get_request_checklist", {"checklist_id": saved["id"]}
+            elif self.step == 2:
+                record = json.loads(messages[-1]["content"])["result"]
+                assert record["revision"] == 1
+                if "Check the pending handover" in messages[1]["content"]:
+                    opened.set()
+                    assert await asyncio.to_thread(resume.wait, 5)
+                name, args = "audit_request_checklist", {"checklist_id": record["id"], "expected_revision": 1,
+                                                        "findings": [finding(ref)]}
+            else:
+                return {"role": "assistant", "content": "The checklist passes."}
+            return {"role": "assistant", "content": None, "tool_calls": [{"type": "function", "id": str(self.step),
+                    "function": {"name": name, "arguments": json.dumps(args)}}]}
+
+    with client_for(settings.root, Auditor) as client:
+        demo(client)
+        service = client.app.state.manager.request_knowledge
+        (settings.workspace / "guide.txt").write_text("Owner must be named.", encoding="utf-8")
+        guide = service.learn_document("guide.txt")
+        [passage] = service.search_knowledge("Owner")["matches"]
+        ref = {**{key: passage[key] for key in ("path", "location", "sha256")}, "quote": passage["text"]}
+        origin = client.post("/api/sessions", json={"role_id": "general"}).json()["id"]
+        saved = draft(service, ref, author_session=origin)
+        route = f'/api/request-checklists/{saved["id"]}/audit-handoffs'
+
+        def start(question):
+            started = client.post(route, json={"origin_session_id": origin, "revision": 1, "question": question})
+            assert started.is_success, started.text
+            assert started.json()["session_id"] != origin
+            return started.json()["run_id"]
+
+        completed = start("Check the owner requirement.")
+        wait_for_run(client, completed)
+        superseded = start("Check the pending handover.")
+        try:
+            assert opened.wait(5)
+            service.save_request_checklist("Revised request", saved["request"], saved["items"], saved["id"], 1,
+                                           author_session=origin)
+        finally:
+            resume.set()
+        stale_run = wait_for_run(client, superseded)
+        assert any("This audit result was not recorded." in event["data"].get("content", "")
+                   for event in stale_run["events"] if event["type"] == "assistant")
+        results = client.get(route, params={"origin_session_id": origin, "revision": 1}).json()["audits"]
+        assert {item["run_id"]: item["status"] for item in results} == {completed: "pass", superseded: "superseded"}
+        report = client.get(next(item["download_url"] for item in results if item["run_id"] == completed))
+        assert report.is_success and "Draft revision 1" in report.text and guide["sha256"] in report.text
+        assert "Check the owner requirement." in report.text and "Revised request" not in report.text
+        assert service.get_request_checklist(saved["id"])["audit"] is None
+
+
 def test_role_file_scope_applies_to_catalog_search_and_saved_evidence(knowledge, settings, citation):
     record = draft(knowledge, citation)
     files = FileTools(settings.workspace, settings.state_dir, access=lambda target, write: target.name != "guide.txt")
@@ -173,7 +265,7 @@ def test_tool_registration_binds_real_author_and_reviewer(knowledge, citation):
         bound = {}
         def add(name, desc, properties, required, fn, kind="read"):
             bound[name] = fn
-        register_request_tools(add, knowledge, role_id=role, session_id=session)
+        register_request_tools(add, knowledge, role_id=role, session_id=session, can_save=role == "request-writer")
         return bound
 
     writer = bindings("request-writer", "writer-session")

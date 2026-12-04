@@ -1,4 +1,4 @@
-"""Read portable Skills from the one Git source configured on this machine."""
+"""Read portable Skills from a configured Git source or a shared GitHub link."""
 import json
 import os
 import re
@@ -90,11 +90,73 @@ def _snapshot_error():
                         "tool")
 
 
-def _export(directory, url, subdir, archive_path):
-    _git(directory, "clone", "--bare", "--no-local", "--depth=1", "--single-branch", "--no-tags",
-         "--no-recurse-submodules", "--template=", "--", url, "objects.git")
+def _github_link(value):
+    try:
+        link = urlsplit(value)
+        parts = unquote(link.path).strip("/").split("/")
+        if (link.scheme != "https" or link.netloc.lower() not in {"github.com", "www.github.com"}
+                or len(parts) < 2 or any(not re.fullmatch(r"[\w.-]+", part, re.ASCII) or part in {".", ".."} for part in parts[:2])):
+            raise ValueError()
+        owner, name = parts[:2]
+        name = name.removesuffix(".git")
+        url = f"https://github.com/{owner}/{name}.git"
+        _repository_name(url)
+        if len(parts) == 2:
+            return url, "", []
+        kind, rest = parts[2], parts[3:]
+        if (kind not in {"tree", "blob"} or not 1 <= len(rest) <= 32 or not all(rest)
+                or any(char == "\\" or ord(char) < 32 for part in rest for char in part)
+                or (kind == "blob" and (len(rest) < 2 or rest[-1] != "SKILL.md"))):
+            raise ValueError()
+        return url, kind, rest
+    except (ValueError, HarnessError) as exc:
+        raise HarnessError("invalid_skill_repository", "Paste a GitHub HTTPS repository, folder or SKILL.md link.",
+                           "configuration") from exc
+
+
+def _resolve_link(directory, url, kind, parts):
+    if not parts:
+        return "", ""
+    if re.fullmatch(r"[0-9a-f]{40}", parts[0]):
+        revision, remainder = parts[0], parts[1:]
+    else:
+        limit = len(parts) - (kind == "blob")
+        prefixes = [(index, "/".join(parts[:index])) for index in range(limit, 0, -1)]
+        choices = [(index, name) for index, name in prefixes if len(name) <= 240]
+        refs = [f"refs/{namespace}/{name}" for _, name in choices for namespace in ("heads", "tags")]
+        with tempfile.TemporaryFile(dir=directory) as output:
+            _git(directory, "ls-remote", "--refs", "--", url, *refs, output=output)
+            if output.tell() > 131072:
+                raise _snapshot_error()
+            output.seek(0)
+            advertised = {ref: oid for oid, ref in (line.split("\t", 1) for line in output.read().decode().splitlines())
+                          if re.fullmatch(r"[0-9a-f]{40}", oid)}
+        for index, name in choices:
+            revision = advertised.get(f"refs/heads/{name}") or advertised.get(f"refs/tags/{name}")
+            if revision:
+                remainder = parts[index:]
+                break
+        else:
+            raise HarnessError("skill_repository_unavailable", "The GitHub branch, tag or full commit ID is unavailable.", "tool")
+    subdir = "/".join(remainder[:-1] if kind == "blob" else remainder)
+    return revision, _validated(url, subdir)["subdir"]
+
+
+def _export(directory, url, subdir, archive_path, revision=""):
     git_dir = "--git-dir=objects.git"
-    tree = f"HEAD:{subdir}" if subdir else "HEAD"
+    if revision:
+        _git(directory, "init", "--bare", "--template=", "objects.git")
+        _git(directory, git_dir, "fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", "--", url, revision)
+        ref = "FETCH_HEAD"
+    else:
+        _git(directory, "clone", "--bare", "--no-local", "--depth=1", "--single-branch", "--no-tags",
+             "--no-recurse-submodules", "--template=", "--", url, "objects.git")
+        ref = "HEAD"
+    with tempfile.TemporaryFile(dir=directory) as identity:
+        _git(directory, git_dir, "rev-parse", "--verify", ref + "^{commit}", output=identity)
+        identity.seek(0)
+        commit = identity.read().decode("ascii").strip()
+    tree = f"{commit}:{subdir}" if subdir else commit
     with tempfile.TemporaryFile(dir=directory) as listing:
         _git(directory, git_dir, "ls-tree", "-rlz", tree, output=listing)
         if listing.tell() > 16 * 1024 * 1024:
@@ -138,6 +200,7 @@ def _export(directory, url, subdir, archive_path):
             if len(blob) != size or content.read(1) != b"\n":
                 raise _snapshot_error()
             archive.writestr(path, blob)
+    return commit
 
 
 class SkillRepository:
@@ -176,11 +239,24 @@ class SkillRepository:
         config = self.settings()
         if not config["url"]:
             raise HarnessError("skill_repository_not_configured", "Configure a Skill repository in the workbench.", "tool")
+        with self._snapshot(config["url"], config["subdir"]) as (source, subdir, _):
+            yield source, subdir
+
+    @contextmanager
+    def snapshot_link(self, value):
+        url, kind, parts = _github_link(value)
+        with self._snapshot(url, "", kind, parts) as snapshot:
+            yield snapshot
+
+    @contextmanager
+    def _snapshot(self, url, subdir, kind="", parts=()):
+        self.state_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="skill-repo-", dir=self.state_dir) as temp:
             try:
-                source = Path(temp) / (_repository_name(config["url"]) + ".zip")
+                source = Path(temp) / (_repository_name(url) + ".zip")
                 with tempfile.TemporaryDirectory(dir=temp) as work:
-                    _export(Path(work), config["url"], config["subdir"], source)
+                    revision, subdir = _resolve_link(Path(work), url, kind, parts) if parts else ("", subdir)
+                    commit = _export(Path(work), url, subdir, source, revision)
             except (OSError, ValueError, subprocess.SubprocessError):
                 raise _snapshot_error() from None
-            yield source, config["subdir"]
+            yield source, subdir, commit

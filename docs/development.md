@@ -30,7 +30,7 @@ Long chats use automatic context compaction. A chat project groups conversations
 
 ## Build the local migration ZIP
 
-After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder reads the public stage revisions from the maintainer checkout, verifies their manifests and produces a reproducible ZIP and SHA-256. M9 ends at the v0.11.2 release tag. M10 carries those installations to v0.11.3. Each archive includes the per-stage `CHANGES.txt`, offline merge tools and the English `COPILOT.txt`. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) includes the same prompt.
+After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder verifies the manifests of the release's stage revisions and produces a reproducible ZIP and SHA-256. M10 ends at v0.11.3. M11 ends at the pinned v0.11.4 source commit. M12 ends at v0.12.0. Each archive includes the per-stage `CHANGES.txt`, offline merge tools and the English `COPILOT.txt`. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) includes the same prompt.
 
 ## Release workflow
 
@@ -43,7 +43,7 @@ After committing the release manifest and sources, run `scripts/package_migratio
 
 Keep deployment-specific prompts and working notes outside the release repository. Before updating an installed app, back up ignored configuration, Skills, workspace data and the stopped SQLite state separately.
 
-Publish the cumulative ZIP and its checksum as assets on the versioned GitHub release. Download the published ZIP, compare its SHA-256 and verify the extracted package. Test the last stage on a checkout of the previous public baseline. Commit the transferred files in the destination and run the documented acceptance checks in a fresh checkout with the ZIP, extracted files, merge directory and source checkout unavailable. [Destination verification](updates/v0.11.3.md#verify-the-destination-commit)
+Publish the cumulative ZIP and its checksum as assets on the versioned GitHub release. Download the published ZIP, compare its SHA-256 and verify the extracted package. Test the applicable stages on a checkout of the previous public baseline. Commit the transferred files in the destination and run the documented acceptance checks in a fresh checkout with the ZIP, extracted files, merge directory and source checkout unavailable. [Destination verification](updates/v0.12.0.md#verify-the-destination-commit)
 
 ## Live Request Writer checks
 
@@ -52,6 +52,8 @@ From the checkout root run `python scripts/evaluation/writer_edits.py --config-r
 To exercise creation and first use with a real model, set `BAT_TEST_MODEL_ENDPOINT` and `BAT_TEST_MODEL_ID` in the test environment and run `python -m pytest scripts/evaluation/test_specialist_first_use.py --basetemp=<new-test-directory>`. Inspect the saved profile, effective tools and the first reply alongside the input facts.
 
 ## Browser smoke check
+
+Run `node scripts/connection-capabilities-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for quick checks, source labels, automatic and manual budgets, optional probes and saving results. The fixture uses a disposable loopback endpoint.
 
 From the repository root, run `node scripts/workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>`. The check starts a disposable workbench and model endpoint on loopback ports. Use the installed Chromium for that Playwright version. This covers the connection screen, theme persistence, composing a message, file edits and approvals.
 

@@ -2,8 +2,8 @@
 from pathlib import Path
 from secrets import token_urlsafe
 
-from .agent_formats import CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, markdown
-from .agent_profiles import AGENT_DIRS, SKILL_DIRS, direct_agent_format
+from .agent_formats import CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, REQUEST_GRANTS, SKILL_LOAD_MODES, markdown
+from .agent_profiles import AGENT_DIRS, SKILL_DIRS, direct_agent_format, source_conflict
 from .chat_commands import AGENT_ACTIONS
 from .errors import HarnessError
 
@@ -62,7 +62,7 @@ def file_access(workspace, installed, scoped, profile, installation):
     return allowed
 
 
-def register_builder_tools(add, profiles):
+def register_builder_tools(add, profiles, *, teaching=None):
     draft = {}
     text = {"type": "string", "minLength": 1, "maxLength": MAX_SOURCE}
     formats = {"type": "string", "enum": ["claude", "codex", "copilot"]}
@@ -73,7 +73,18 @@ def register_builder_tools(add, profiles):
               "expected_sha256": {"type": "string", "pattern": "^(|[a-f0-9]{64})$"}}
 
     def preview(**args):
+        if teaching is not None:
+            args.update(format=teaching["source_format"], filename=Path(teaching["source_path"]).name,
+                        expected_sha256=teaching["sha256"])
         result = profiles.preview(**args)
+        if teaching is not None:
+            agent = result["agent"]
+            if agent["id"] != teaching["id"] or agent["source_path"] != teaching["source_path"]:
+                raise HarnessError("invalid_agent", "Keep the identity of the workspace agent being taught.", "agents")
+            if agent["sha256"] != teaching["sha256"]:
+                raise source_conflict()
+            if any(agent[key] != teaching[key] for key in ("tools", "skill_names", "skill_load_modes", "model_id", "max_turns")):
+                raise HarnessError("invalid_agent", "Keep existing tools, Skills, model and turn limit when teaching.", "agents")
         args.pop("target_format", None)
         ticket = token_urlsafe(24)
         draft.clear()
@@ -82,12 +93,16 @@ def register_builder_tools(add, profiles):
                 "next_step": "For a requested creation or update, call save_agent with this ticket.",
                 **result}
 
-    def create(instructions, input_source=None, **fields):
+    def create(instructions, input_source=None, request_grants=None, skill_load_modes=None, **fields):
         capabilities = fields.setdefault("tools", [])
         if input_source == "chat_message" and capabilities == ["Read"]:
             fields["tools"] = []
         elif input_source == "workspace_file" and "Read" not in capabilities:
             fields["tools"] = ["Read", *capabilities]
+        if request_grants:
+            fields["x-bat-request-grants"] = request_grants
+        if fields.get("skills"):
+            fields["x-bat-skill-load"] = {name: "on-demand" for name in fields["skills"]} | (skill_load_modes or {})
         return {"saved": True, **profiles.save(content=markdown(fields, instructions))}
 
     def save(ticket):
@@ -116,7 +131,14 @@ def register_builder_tools(add, profiles):
          "tools": {"type": "array", "description": "Optional external capabilities. Omit for all jobs done in chat. "
                    "Read opens workspace files. Reading chat messages never requires a tool.",
                    "items": {"type": "string", "enum": list(CLAUDE_TOOLS)}, "uniqueItems": True},
+         "request_grants": {"type": "array", "uniqueItems": True,
+                            "items": {"type": "string", "enum": list(REQUEST_GRANTS)},
+                            "description": "Grant only the requested workspace job: knowledge-read searches learned "
+                                           "policies, checklist-read reads saved requests, and checklist-draft "
+                                           "includes both reads and saving or revising drafts."},
          "skills": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
+         "skill_load_modes": {"type": "object", "additionalProperties": {"enum": list(SKILL_LOAD_MODES)},
+                              "description": "Optional load modes by bound Skill name. New bindings default to on-demand."},
          "model": {"type": "string", "minLength": 1, "maxLength": 200}},
         ["name", "description", "instructions"], create, "write")
     if creator:

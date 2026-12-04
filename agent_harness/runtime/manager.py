@@ -1,19 +1,23 @@
 import asyncio
+import json
 import uuid
 from pathlib import Path
 from typing import NamedTuple
 from .context import repair_incomplete
 from .model import ModelClient
-from .turn import run_turn
+from .turn import RunSteered, deliver_writer_outcome, run_turn
 from .change_receipts import TurnChanges
 from .tools import MUTATIONS, ToolRegistry
-from .. import chat_commands
-from ..agent_profiles import AgentProfiles
+from .. import chat_commands, product_feedback
+from ..agent_formats import REQUEST_GRANTS
+from ..agent_profiles import AgentProfiles, source_conflict
+from ..browser_testing import BrowserTest, EdgeTestPage
 from ..errors import HarnessError, clean
 from ..goals import GoalRun, Goals, STOP_ERRORS
 from ..request_knowledge import RequestKnowledge
 from ..hub_routes import HubSessions
 from ..mcp_connections import McpConnections
+from ..model_settings import remember_enforced_output
 from ..skill_import_routes import SkillImports, run_worker
 from ..teams import Teams
 from ..team_tools import TeamTools
@@ -44,6 +48,7 @@ class RunManager:
         self.settings, self.store, self.skills = settings, store, skills
         self.store.bind_legacy_workspaces(settings.workspace)
         self.model_factory = model_factory
+        self.browser_page_factory = EdgeTestPage
         self.hubs = HubSessions(settings, store)
         self.mcp = McpConnections(settings.state_dir)
         self.imports = SkillImports(settings, skills)
@@ -65,18 +70,35 @@ class RunManager:
         scoped = not profile["builtin"] or profile["id"] in {"request-writer", "request-auditor"}
         return str(self.settings.workspace) if scoped else None
 
-    def create_session(self, title="New task", approval_mode=None, role_id="general", project_id=None):
+    def create_session(self, title="New task", approval_mode=None, role_id="general", project_id=None, *,
+                       request_trial=None, agent_teaching=None):
         profile = self.profiles.get(role_id)
         return self.store.create_session(title, approval_mode, profile["id"], self.role_workspace(profile),
-                                         project_id=project_id, workspace=str(self.settings.workspace))
+                                         project_id=project_id, workspace=str(self.settings.workspace),
+                                         request_trial=request_trial, agent_teaching=agent_teaching)
 
     def sessions(self, project_id=None, query=""):
         return self.store.sessions(str(self.settings.workspace), project_id, query)
 
     def chat_profile(self, session_id=None, role_id="general"):
         if session_id:
-            return self.teams.run_profile(self._check_session(self.store.session_scope(session_id)))
+            return self.session_profile(self._check_session(self.store.session_scope(session_id)))
         return self.profiles.get(role_id)
+
+    def session_profile(self, session):
+        profile = self.teams.run_profile(session)
+        if session.get("agent_teaching"):
+            allowed = {"read_file", "preview_agent", "save_agent"}.intersection(profile["tools"])
+            return {**profile, "tools": sorted(allowed)}
+        trial = session.get("request_trial")
+        if not trial:
+            return profile
+        if profile["id"] != trial["role_id"] or profile["sha256"] != trial["profile_sha256"]:
+            raise HarnessError("file_conflict", "The trial is tied to the previous definition. Open a new trial for the current agent.", "agents")
+        allowed = REQUEST_GRANTS["checklist-draft"].intersection(profile["tools"])
+        instructions = (profile["instructions"] + "\n\nThis is an isolated trial. Use the selected learned "
+                        "policy and the fictional request. Saved checklists are trial artifacts.")
+        return {**profile, "tools": sorted(allowed), "instructions": instructions}
 
     def _check_session(self, session):
         if session["project_id"] and session["project_workspace"] != str(self.settings.workspace):
@@ -98,7 +120,36 @@ class RunManager:
         pending = self.approvals.get(run_id)
         if pending and not pending.future.done() and pending.delivery_preview:
             run["pending_delivery_approval"] = pending.delivery_preview
+        budget = self.budgets.get(run_id)
+        run["accepts_steering"] = (run["status"] in {"running", "awaiting_approval"} and bool(run["steering_open"])
+                                   and not (budget and budget.goal_run == run_id))
+        run["queued_messages"] = self.store.queued_run_messages(run_id, "steer") + self.store.queued_run_messages(run_id, "after_success")
+        run["followup_run_id"] = self.store.followup_run(run_id)
         return run
+
+    def queue_run_message(self, key, message_id, content, delivery):
+        self.run(key, 2**63 - 1)
+        if delivery not in {"steer", "after_success"} or not content.strip():
+            raise HarnessError("invalid_run_message", "Enter a message and choose when to apply it.", "runtime")
+        budget = self.budgets.get(key)
+        if delivery == "steer" and budget and budget.goal_run == key:
+            raise HarnessError("run_input_closed", "Use Stop or queue a message for after this goal finishes.", "runtime")
+        message, added = self.store.queue_run_message(key, message_id, content.strip(), delivery)
+        if added:
+            self.store.event(key, "run_message_queued", {"message_id": message_id, "delivery": delivery})
+        pending = self.approvals.get(key)
+        if added and delivery == "steer" and pending and not pending.future.done():
+            pending.future.set_result(None)
+        return message
+
+    def browser_report(self, run_id):
+        self.run(run_id, 2**63 - 1)
+        with self.store.connect() as db:
+            row = db.execute("SELECT data FROM events WHERE run_id=? AND type='browser_report' ORDER BY seq DESC LIMIT 1",
+                             (run_id,)).fetchone()
+        if row is None:
+            raise HarnessError("browser_report_unavailable", "Wait for the test to finish before opening its report.", "browser")
+        return json.loads(row["data"])
 
     def session_busy(self, session_id):
         self._check_session(self.store.session_scope(session_id))
@@ -107,7 +158,8 @@ class RunManager:
                              (session_id, *ACTIVE)).fetchone()
         return row is not None
 
-    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None):
+    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=(), followup_parent=None,
+              browser_job=None, browser_binding=None, audit_handoff=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
@@ -115,17 +167,63 @@ class RunManager:
         recovery = goal and goal["action"] == "recover"
         if session["team_id"] and direct and not recovery:
             handoff = self.teams.assignment(session["team_id"], session_id, prompt)
-        profile = self.teams.run_profile(session)
+        profile = self.session_profile(session)
+        if (profile["id"] == "testing") != (browser_job is not None):
+            raise HarnessError("browser_job_required", "Start a browser test with its local target and expectations.", "browser")
+        if browser_job is not None:
+            fixed = browser_job.model_dump(exclude={"url", "task"})
+            profile = {**profile, "instructions": profile["instructions"] + "\n\nOperator-supplied test data\n" + json.dumps(fixed)}
         command, requested_skill = None, None
-        if direct and not goal and prompt.lstrip().startswith("/"):
-            command, requested_skill = chat_commands.select(prompt, self.profiles.scoped_skills(profile), profile)
+        pin = session.get("agent_teaching")
+        teaching = None
+        if audit_handoff:
+            if profile["id"] != "request-auditor":
+                raise HarnessError("independent_audit_required", "Open the audit with Request Auditor.", "requests")
+            allowed = {"get_request_checklist", "search_knowledge", "list_knowledge", "audit_request_checklist"}
+            instructions = (profile["instructions"] + f"\n\nReview checklist {audit_handoff['checklist_id']} at draft revision "
+                            f"{audit_handoff['revision']}. The runtime checks the supplied revision and source versions. "
+                            "Stop and report if the selected revision or its sources changed.")
+            profile = {**profile, "tools": sorted(allowed.intersection(profile["tools"])), "instructions": instructions}
+        elif direct and not goal and browser_job is None and chat_commands.begins(prompt.lstrip().casefold(), product_feedback.COMMAND):
+            product_feedback.original_wording(prompt, session["messages"])
+            command = {"command": product_feedback.COMMAND, "kind": "feedback"}
+            profile = {**profile, "tools": [], "skills": [], "skill_names": [], "instructions": product_feedback.INSTRUCTIONS}
+            selected_skill_ids = ()
+        elif pin:
+            teaching = self.profiles.get(pin["role_id"])
+            if teaching["sha256"] != pin["sha256"]:
+                raise source_conflict()
+            command = {"command": "teach agent", "kind": "teaching", "preview_only": chat_commands.agent_preview_only(prompt)}
+            instruction = (f"Teach only workspace agent {teaching['id']} using its source at {teaching['source_path']}. "
+                           "Read the current source. Use preview_agent with the full revised definition, preserving "
+                           "unrelated instructions, settings and comments. Apply only a reusable correction. "
+                           "Keep facts and changes about a single request in its original chat. If the correction "
+                           "could apply to either, ask which the user means. Summarize the rule in everyday language. "
+                           "Use save_agent only when a reusable update is authorized and the tool is available.")
+            profile = {**profile, "instructions": profile["instructions"] + "\n\n" + instruction}
+        elif direct and not goal and browser_job is None:
+            if prompt.lstrip().startswith("/"):
+                command, requested_skill = chat_commands.select(prompt, self.profiles.scoped_skills(profile), profile)
+            elif ("create_agent" in profile["tools"] and chat_commands.NATURAL_AGENT_CREATION.match(prompt.lstrip())):
+                command = {"command": "create agent", "kind": "authoring",
+                           "preview_only": chat_commands.agent_preview_only(prompt)}
             if command and command["kind"] == "mode":
                 profile = chat_commands.mode_profile(profile, command, self.settings.root)
-            elif requested_skill and requested_skill["id"] == "create-agent":
+            elif (command and command["kind"] == "authoring") or (requested_skill and requested_skill["id"] == "create-agent"):
                 allowed = chat_commands.AGENT_CREATION_TOOLS.intersection(profile["tools"])
-                if command.get("preview_only"):
-                    allowed -= {"create_agent", "save_agent"}
                 profile = {**profile, "tools": sorted(allowed)}
+        selected_skills = {}
+        if requested_skill:
+            selected_skills[requested_skill["id"]] = requested_skill
+        if selected_skill_ids or selected_skills:
+            scope = self.profiles.scoped_skills(profile)
+            for skill_id in dict.fromkeys(selected_skill_ids):
+                if skill_id not in selected_skills:
+                    selected_skills[skill_id] = chat_commands.load_selected_skill(scope, skill_id, profile)
+            bodies = list(selected_skills.values()) + [entry for entry in getattr(scope, "preloaded", ())
+                                                       if entry["id"] not in selected_skills]
+            if sum(len(entry["instructions"]) for entry in bodies) > 30000:
+                raise HarnessError("skill_too_large", "Combined Skill instructions exceed 30,000 characters for the turn.", "command")
         parent = handoff and handoff["parent_run_id"]
         if not model_id and not profile.get("model_id") and parent:
             with self.store.connect() as db:
@@ -134,12 +232,20 @@ class RunManager:
             raise HarnessError("goal_model", "Restore the agent's original model connection before resuming.", "goal")
         model_id = profile.get("model_id") or model_id or self.settings.default_model
         config = self.settings.model(model_id)
+        if browser_job is not None and (config.tool_mode == "disabled" or
+                                        (config.tool_mode == "native" and not config.supports_native_tools())):
+            raise HarnessError("tools_disabled", "Choose a tool-enabled connection to run a browser test.", "browser")
+        if audit_handoff and (config.tool_mode == "disabled" or (config.tool_mode == "native" and not config.supports_native_tools())):
+            raise HarnessError("tools_disabled", "Choose a tool-enabled connection to run an independent audit.", "requests")
         if goal and (config.tool_mode == "disabled" or "run_command" not in profile["tools"]
                      or session["execution_target"] != "local"):
             raise HarnessError("goal_unavailable", "Use a tool-enabled model, a local execution target, and an "
                                "agent with local command access to pursue a delivery goal.", "goal")
         if command and command["kind"] == "create" and config.tool_mode == "disabled":
             raise HarnessError("command_tools_disabled", "Select a tool-enabled connection to create an agent or Skill in this chat.", "command")
+        if command and command["kind"] == "feedback" and (config.tool_mode == "disabled" or
+                                                         (config.tool_mode == "native" and not config.supports_native_tools())):
+            raise HarnessError("command_tools_disabled", "Select a tool-enabled connection to draft product feedback.", "command")
         secrets = []
         if config.provider != "fake":
             config.url()
@@ -163,24 +269,45 @@ class RunManager:
             execution.approval_mode = max((execution.approval_mode, budget.goal_policies[parent]), key=modes.index)
         key = self.store.begin_run(session_id, model_id, messages, handoff,
                                    bind_goal=(lambda db, rid, model: self.goals.bind(db, goal, rid, model)) if goal else None,
-                                   recover_run=goal["run_id"] if recovery else None)
+                                   recover_run=goal["run_id"] if recovery else None, followup_parent=followup_parent)
         if goal:
             budget.goal_run = key
         if budget.goal_run:
             budget.goal_policies[key] = execution.approval_mode
         self.budgets[key] = budget
+        if audit_handoff:
+            self.store.event(key, "request_audit_handoff", clean(audit_handoff, secrets))
         self.tasks[key] = asyncio.create_task(self._run(
             key, session, messages, config, secrets, execution, execution.approval_mode == "all", profile, budget,
-            command, requested_skill, goal))
+            command, requested_skill, goal, model_id, teaching, tuple(selected_skills.values()), browser_job, browser_binding,
+            audit_handoff))
         return key
 
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
-                   command, requested_skill, goal):
+                   command, requested_skill, goal, model_id, teaching, selected_skills, browser_job, browser_binding, audit_handoff):
         session_id = session["id"]
         pursuit = None
+        tools = None
+        browser_test = BrowserTest(browser_job, self.browser_page_factory) if browser_job else None
+        history_start = len(messages) - 1 if browser_test else 0
+        def check_current(*, final=False):
+            if final and goal is None:
+                if not self.store.seal_steering(key):
+                    raise RunSteered()
+            elif self.store.steer_pending(key):
+                raise RunSteered()
+
         async def emit(kind, data):
             safe = clean(data, secrets)
             self.store.event(key, kind, safe)
+            if teaching and kind == "tool_result" and data["name"] == "save_agent" and data["ok"]:
+                saved = data["result"]["agent"]
+                self.store.teaching_saved(session_id, saved["id"], saved["sha256"])
+            if kind == "output_budget_adjusted" and data["scope"] == "turn" and data["reason"] == "output_limit_rejected":
+                try:
+                    remember_enforced_output(self.settings, model_id, config, data["output_tokens"])
+                except (OSError, ValueError, HarnessError):
+                    self.store.event(key, "capability_save_failed", {"message": "Could not save the observed output limit."})
             if pursuit is not None:
                 await pursuit.observe(kind, safe)
         async def approve(call_id, name, args):
@@ -196,6 +323,7 @@ class RunManager:
                           "delivery_revision": details.get("revision"),
                           "delivery_stage": details.get("approval_operation") or name}
                 preview = clean({"approval_id": approval_id, "cwd": details["cwd"], "argv": details["argv"]}, secrets)
+            check_current()
             can_allow_all = kind == "execute" and not always_ask
             if kind == "mcp_write":
                 target["execution_target"] = self.mcp.approval_target(args["server"])
@@ -214,6 +342,11 @@ class RunManager:
             try:
                 accepted = await asyncio.wait_for(future, 600)
                 self.store.status(key, "running")
+                if accepted is None:
+                    await emit("approval_resolved", {"approved": False, "superseded": True,
+                                                     "approval_id": approval_id, "call_id": call_id})
+                    raise RunSteered()
+                check_current()
                 await emit("approval_resolved", {"approved":accepted, "approval_id":approval_id, "call_id":call_id})
                 if accepted and entry.get("approve_once"):
                     entry["approve_once"](args, approval_id, key, call_id)
@@ -229,27 +362,69 @@ class RunManager:
                        "profile_id": session["profile_id"], "profile_sha256": profile.get("sha256") or None,
                        "team_id":session["team_id"],"shared_step_limit":budget.limit,
                        "tool_mode":config.tool_mode,"workspace":str(self.settings.workspace)})
+            library = self.request_knowledge
+            if session.get("request_trial"):
+                library = library.for_trial(session_id)
+                await emit("request_trial_started", session["request_trial"])
             if command:
                 await emit("command_selected", {"command": command["command"], "kind": command["kind"],
                            "skill_id": command.get("skill_id"), "skill_sha256": (requested_skill or {}).get("sha256")})
             coordinates = profile["id"] in ("general", "product-manager")
             team_tools = TeamTools(self, session, key) if session["team_id"] or coordinates else None
-            tools = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
-                                 profiles=self.profiles, profile=profile, team_tools=team_tools, operation_lock=self.workspace_lock,
-                                 request_knowledge=self.request_knowledge, mcp=self.mcp,
-                                 user_wording=next((m["content"] for m in reversed(messages) if m["role"] == "user"), ""))
-            if tools.writer and config.tool_mode != "disabled":
-                await run_worker(tools.writer.prepare, self.request_knowledge, tools.files, tools.entries, messages)
+            feedback = command and command["kind"] == "feedback"
+            authoring = bool(teaching or (command and command["kind"] == "authoring")
+                             or (requested_skill and requested_skill["id"] == "create-agent"))
+            preview_only = bool(command and command.get("preview_only"))
+            async def registry():
+                wording = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+                active = profile
+                if authoring and preview_only:
+                    active = {**profile, "tools": [name for name in profile["tools"] if name not in {"create_agent", "save_agent"}]}
+                result = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
+                                      profiles=self.profiles, profile=active, team_tools=team_tools,
+                                      operation_lock=self.workspace_lock, request_knowledge=library, mcp=self.mcp,
+                                      user_wording=wording, teaching=teaching, browser_test=browser_test, audit_handoff=audit_handoff)
+                if feedback and chat_commands.begins(wording.lstrip().casefold(), product_feedback.COMMAND):
+                    original = product_feedback.original_wording(wording, messages[:-1])
+                    product_feedback.register_feedback_tool(result, self.store, key, profile["id"], original, secrets)
+                if result.writer and config.tool_mode != "disabled":
+                    await run_worker(result.writer.prepare, library, result.files, result.entries, messages)
+                return result
+
+            tools = await registry()
             def save_receipt(report):
                 self.store.save_receipt(key, clean(report, secrets))
             tools.changes = TurnChanges(tools.files, save_receipt, self.store.receipt(key))
             save_receipt(tools.changes.report())
             async def run_round(*, claim_step=budget.claim, **options):
-                await run_turn(key, session_id, messages, config, tools, self.skills,
-                               execution, self.store, emit, approve, self.model_factory,
-                               execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
-                               profile=profile, claim_step=claim_step, requested_skill=requested_skill,
-                               prompt_root=self.settings.root, **options)
+                nonlocal tools, preview_only, teaching
+                options.setdefault("seen_calls", set())
+                while True:
+                    try:
+                        await run_turn(key, session_id, messages, config, tools, self.skills,
+                                       execution, self.store, emit, approve, self.model_factory,
+                                       execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
+                                       profile=tools.profile, claim_step=claim_step, requested_skill=requested_skill,
+                                       selected_skills=selected_skills, authoring_request=command and command["kind"],
+                                       prompt_root=self.settings.root, check_current=check_current, history_start=history_start, **options)
+                        return
+                    except RunSteered:
+                        if tools.writer and (tools.writer.saved or tools.writer.failed):
+                            await deliver_writer_outcome(tools.writer, messages, self.store, key, session_id, emit)
+                        messages[:] = repair_incomplete(messages)
+                        corrections = self.store.apply_steering(key, session_id, messages)
+                        if authoring:
+                            for correction in corrections:
+                                preview_only = chat_commands.agent_preview_only(correction["content"], preview_only)
+                            if teaching:
+                                saved = self.store.session(session_id)["agent_teaching"]
+                                teaching = self.profiles.get(saved["role_id"])
+                                if teaching["sha256"] != saved["sha256"]:
+                                    raise source_conflict()
+                        if tools.writer or feedback or authoring:
+                            changes = tools.changes
+                            tools = await registry()
+                            tools.changes = changes
             if goal:
                 pursuit = GoalRun(self.goals, goal, key, tools, secrets)
                 await pursuit.run(messages, run_round, budget)
@@ -259,7 +434,20 @@ class RunManager:
             await self.teams.finish(key, "completed", clean(result, secrets))
             self.store.status(key, "completed")
             await emit("completed", {})
+            followups = self.store.queued_run_messages(key, "after_success")
+            if followups and not self.closing:
+                prompt = "\n\n".join(item["content"] for item in followups)
+                try:
+                    followup_id = self.start(session_id, prompt, model_id, followup_parent=key)
+                except HarnessError as exc:
+                    await emit("run_followup_waiting", {"message": exc.message})
+                except Exception:
+                    await emit("run_followup_waiting", {"message": "Could not start the queued message. Open it as a draft."})
+                else:
+                    await emit("run_followup_started", {"run_id": followup_id, "count": len(followups)})
         except asyncio.CancelledError:
+            if tools and tools.writer and (tools.writer.saved or tools.writer.failed):
+                await deliver_writer_outcome(tools.writer, messages, self.store, key, session_id, emit)
             if goal and self.closing:
                 self.goals.interrupted(key)
                 self.store.status(key, "interrupted")
@@ -285,6 +473,16 @@ class RunManager:
             self.store.status(key, "failed", error)
             await emit("error", error)
         finally:
+            if browser_test is not None:
+                state = self.store.run(key, 2**63 - 1)
+                error = (state["error"] or {}).get("message")
+                report = browser_test.report(error or ("Test interrupted." if state["status"] != "completed" else None))
+                await emit("browser_report", {**report, **(browser_binding or {}), "run_id": key,
+                                               "download_url": f"/api/runs/{key}/browser-report"})
+                try:
+                    await browser_test.close()
+                except Exception:
+                    await emit("browser_cleanup_failed", {"message": "Edge did not confirm that the isolated test window closed."})
             self.approvals.pop(key, None)
             budget.goal_policies.pop(key, None)
             self.budgets.pop(key, None)

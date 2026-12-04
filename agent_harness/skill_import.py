@@ -14,6 +14,7 @@ import yaml
 
 from .errors import HarnessError
 from .runtime.paths import sensitive, text_file
+from .runtime.skills import skill_metadata
 
 
 MAX_ENTRIES = 10_000
@@ -194,16 +195,10 @@ def _check_manifest(manifest):
     _, body = text_file(manifest)
     if not body.strip():
         raise _invalid("Skill instructions cannot be empty.")
-    if body.startswith("---"):
-        parts = body.split("---", 2)
-        try:
-            metadata = yaml.safe_load(parts[1]) if len(parts) == 3 else None
-        except (yaml.YAMLError, ValueError, RecursionError) as exc:
-            raise _invalid("Invalid SKILL.md frontmatter.") from exc
-        if not isinstance(metadata, dict) or any(
-            key in metadata and not isinstance(metadata[key], str) for key in ("name", "description")
-        ):
-            raise _invalid("SKILL.md requires a metadata mapping with text names and descriptions.")
+    try:
+        skill_metadata(body)
+    except (yaml.YAMLError, ValueError, RecursionError) as exc:
+        raise _invalid("Invalid SKILL.md frontmatter. Provide a mapping with a text name and description.") from exc
 
 
 def _discover(base, root_name):

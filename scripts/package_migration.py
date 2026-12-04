@@ -9,6 +9,10 @@ import tempfile
 import zipfile
 
 
+# This accepted intermediate source is available in the release history by commit.
+V0114_COMMIT = "0ea392bf04e002f396b1400977d907014ed6b3d8"
+
+
 BASES = (
     ("v076", "v0.7.5", "v0.7.6"),
     ("v077", "v0.7.6", "v0.7.7"),
@@ -22,9 +26,11 @@ BASES = (
     ("M7", "v0.10.1", "v0.11.0"),
     ("M8", "v0.11.0", "v0.11.1"),
     ("M9", "v0.11.1", "v0.11.2"),
-    ("M10", "v0.11.2", None),
+    ("M10", "v0.11.2", "v0.11.3"),
+    ("M11", "v0.11.3", V0114_COMMIT),
+    ("M12", V0114_COMMIT, None),
 )
-VERSION = "0.11.3"
+VERSION = "0.12.0"
 ARCHIVE_NAME = "BAT-Agent-migration-v" + VERSION + ".zip"
 INDEX = "LOCAL-PACKAGE.json"
 

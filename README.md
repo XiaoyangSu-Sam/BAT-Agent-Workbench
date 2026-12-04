@@ -1,10 +1,12 @@
 # Agent Lab
 
-v0.11.3
+v0.12.0
 
 Agent Lab is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
 
 **Working on this repository as a coding agent?** Read [AGENTS.md](AGENTS.md) before making changes.
+
+**Setting up or checking Agent Lab for someone?** Follow [README_AGENT.md](README_AGENT.md).
 
 ## Get started
 
@@ -25,15 +27,17 @@ Open [the local workbench](http://127.0.0.1:8765). Leave the terminal open while
 
 ## Work with a model
 
-Enter the endpoint and model ID from your OpenAI-compatible service. Supply an API key if the service requires one. **Find models** can list available IDs. Choose **Test connection**, then **Open workspace**. You can save multiple connections and switch models from chat.
+Enter your OpenAI-compatible endpoint and any required API key. Choose a model with **Find models** or type its ID. **Test connection** shows the service's available capacity information and the result of a short chat check. Leave the output budget blank for automatic use of the available capacity, then choose **Save & use model**. Extra output checks are optional. You can save multiple connections and switch models from chat. [Reading the results](docs/connections.md#what-the-workbench-can-learn-automatically)
 
 Choose **Open workspace without a model** to browse files, edit code and inspect installed Skills. To try a coding task once connected, ask: “Read this script, explain what it does, and run its tests.” The activity panel shows tool calls and their results. You choose when the agent needs approval to edit or execute.
 
 ## Work with agents
 
-Start with **General**. Click its name below the composer or type `/agent` to open the chooser. Choose another agent to start a separate conversation. To keep the current transcript and use Coding on the next turn, send `/agent coding` in an idle standalone chat. Send `/agent status` to see the active role. General can create a specialist with `/create agent`. Import YAML under **Agents** or send `/agent bind <skill>` from a personal role to preload an installed Skill. [Chat and terminal commands](docs/agent-commands.md)
+Start with **General**. Click its name below the composer or type `/agent` to open the chooser. Choose another agent to start a separate conversation. To keep the current transcript and use Coding on the next turn, send `/agent coding` in an idle standalone chat. Send `/agent status` to see the active role. Ask General to create a specialist in plain language or use `/create agent`. Import YAML under **Agents** or send `/agent bind <skill>` from a personal role to bind an installed Skill for on-demand use. [Chat and terminal commands](docs/agent-commands.md)
 
 Open **Teams** to work with a Product Manager, Planner, Coding agent, Reviewer and Challenger in the same project. Each member has a separate chat. Open the team activity indicator in the header to see who is working or needs approval. The board tracks assignments, completed tasks, decisions, test evidence and the local release draft. [Team workflow](docs/agent-teams.md)
+
+Choose **Testing Agent** to exercise a local test application and download its observed results. [Browser testing](docs/browser-testing.md)
 
 Open the project folder that contains your agent files. For example, Agent Lab reads a project's `.github/agent.md` alongside its Claude Code and Codex roles. Select a role and choose **Inspect agent** to see its source, tools and Skill scope. Save a local edit to the original file, then send a message to use the updated instructions. Agent Lab creates new roles under the selected workspace's `.claude/agents/`. You decide which files to commit and share. [Local agent files and examples](docs/agent-profiles.md)
 
@@ -55,7 +59,7 @@ Send `/goal` followed by the outcome and how to check it. Agent Lab keeps workin
 
 ## Guides
 
-- [Apply the cumulative v0.11.3 migration ZIP with Copilot](docs/updates/v0.11.3.md)
+- [Apply the cumulative v0.12.0 migration ZIP with Copilot](docs/updates/v0.12.0.md)
 - [Workspace, MCP and agent implementation plan](docs/implementation-plan-v0.11.md)
 - [Understand General, role prompts and the context audit](docs/context-audit.md)
 - [Browse the bundled Skills, upstream sources and licenses](docs/bundled-skills.md)
