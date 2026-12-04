@@ -8,7 +8,7 @@ Start from config/*.yaml.example. Real config/*.yaml, .harness/, .venv/ and work
 - execution.yaml sets the workspace, interpreter and limits.
 - Optional `delivery.yaml` binds operator-owned verification, deployment and health commands to a specific workspace and target. [Delivery configuration](goal-delivery.md)
 
-On startup, Agent Lab copies legacy model entries and their default from `environment.yaml` into `model.yaml`, then removes the migrated keys from `environment.yaml`. A same-ID legacy named entry takes precedence over the old flat model. An existing named `model.yaml` is authoritative. Other `environment.yaml` settings stay in place.
+On startup, Agent Lab merges legacy named connections into `model.yaml` before removing their keys from `environment.yaml`. When both files contain a different connection with the same ID, the receiving installation's legacy entry keeps the ID and the `model.yaml` entry receives a `-model` suffix with a number if needed. The legacy selected default is retained when present. Other `environment.yaml` settings stay in place.
 
 `LLM_ENDPOINT`, `LLM_MODEL` and `LLM_API_KEY` can supply a connection when `default` is absent. Old flat `model.yaml` files keep their environment overrides until `default` is saved as a named connection. `$NAME` and `${NAME}` refer to credential environment variables. `--demo` selects the scripted provider.
 

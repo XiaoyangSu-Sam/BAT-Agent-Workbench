@@ -193,29 +193,24 @@ class RunManager:
             teaching = self.profiles.get(pin["role_id"])
             if teaching["sha256"] != pin["sha256"]:
                 raise source_conflict()
-            command = {"command": "teach agent", "kind": "teaching"}
-            allowed = set(profile["tools"])
-            if chat_commands.AGENT_DRAFT_REQUEST.search(prompt):
-                allowed.discard("save_agent")
+            command = {"command": "teach agent", "kind": "teaching", "preview_only": chat_commands.agent_preview_only(prompt)}
             instruction = (f"Teach only workspace agent {teaching['id']} using its source at {teaching['source_path']}. "
                            "Read the current source. Use preview_agent with the full revised definition, preserving "
                            "unrelated instructions, settings and comments. Apply only a reusable correction. "
                            "Keep facts and changes about a single request in its original chat. If the correction "
                            "could apply to either, ask which the user means. Summarize the rule in everyday language. "
                            "Use save_agent only when a reusable update is authorized and the tool is available.")
-            profile = {**profile, "tools": sorted(allowed), "instructions": profile["instructions"] + "\n\n" + instruction}
+            profile = {**profile, "instructions": profile["instructions"] + "\n\n" + instruction}
         elif direct and not goal and browser_job is None:
             if prompt.lstrip().startswith("/"):
                 command, requested_skill = chat_commands.select(prompt, self.profiles.scoped_skills(profile), profile)
             elif ("create_agent" in profile["tools"] and chat_commands.NATURAL_AGENT_CREATION.match(prompt.lstrip())):
                 command = {"command": "create agent", "kind": "authoring",
-                           "preview_only": bool(chat_commands.AGENT_DRAFT_REQUEST.search(prompt))}
+                           "preview_only": chat_commands.agent_preview_only(prompt)}
             if command and command["kind"] == "mode":
                 profile = chat_commands.mode_profile(profile, command, self.settings.root)
             elif (command and command["kind"] == "authoring") or (requested_skill and requested_skill["id"] == "create-agent"):
                 allowed = chat_commands.AGENT_CREATION_TOOLS.intersection(profile["tools"])
-                if command.get("preview_only"):
-                    allowed -= {"create_agent", "save_agent"}
                 profile = {**profile, "tools": sorted(allowed)}
         selected_skills = {}
         if requested_skill:
@@ -377,10 +372,16 @@ class RunManager:
             coordinates = profile["id"] in ("general", "product-manager")
             team_tools = TeamTools(self, session, key) if session["team_id"] or coordinates else None
             feedback = command and command["kind"] == "feedback"
+            authoring = bool(teaching or (command and command["kind"] == "authoring")
+                             or (requested_skill and requested_skill["id"] == "create-agent"))
+            preview_only = bool(command and command.get("preview_only"))
             async def registry():
                 wording = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+                active = profile
+                if authoring and preview_only:
+                    active = {**profile, "tools": [name for name in profile["tools"] if name not in {"create_agent", "save_agent"}]}
                 result = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
-                                      profiles=self.profiles, profile=profile, team_tools=team_tools,
+                                      profiles=self.profiles, profile=active, team_tools=team_tools,
                                       operation_lock=self.workspace_lock, request_knowledge=library, mcp=self.mcp,
                                       user_wording=wording, teaching=teaching, browser_test=browser_test, audit_handoff=audit_handoff)
                 if feedback and chat_commands.begins(wording.lstrip().casefold(), product_feedback.COMMAND):
@@ -396,14 +397,14 @@ class RunManager:
             tools.changes = TurnChanges(tools.files, save_receipt, self.store.receipt(key))
             save_receipt(tools.changes.report())
             async def run_round(*, claim_step=budget.claim, **options):
-                nonlocal tools
+                nonlocal tools, preview_only, teaching
                 options.setdefault("seen_calls", set())
                 while True:
                     try:
                         await run_turn(key, session_id, messages, config, tools, self.skills,
                                        execution, self.store, emit, approve, self.model_factory,
                                        execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
-                                       profile=profile, claim_step=claim_step, requested_skill=requested_skill,
+                                       profile=tools.profile, claim_step=claim_step, requested_skill=requested_skill,
                                        selected_skills=selected_skills, authoring_request=command and command["kind"],
                                        prompt_root=self.settings.root, check_current=check_current, history_start=history_start, **options)
                         return
@@ -411,8 +412,16 @@ class RunManager:
                         if tools.writer and (tools.writer.saved or tools.writer.failed):
                             await deliver_writer_outcome(tools.writer, messages, self.store, key, session_id, emit)
                         messages[:] = repair_incomplete(messages)
-                        self.store.apply_steering(key, session_id, messages)
-                        if tools.writer or feedback:
+                        corrections = self.store.apply_steering(key, session_id, messages)
+                        if authoring:
+                            for correction in corrections:
+                                preview_only = chat_commands.agent_preview_only(correction["content"], preview_only)
+                            if teaching:
+                                saved = self.store.session(session_id)["agent_teaching"]
+                                teaching = self.profiles.get(saved["role_id"])
+                                if teaching["sha256"] != saved["sha256"]:
+                                    raise source_conflict()
+                        if tools.writer or feedback or authoring:
                             changes = tools.changes
                             tools = await registry()
                             tools.changes = changes

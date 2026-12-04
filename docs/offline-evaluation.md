@@ -124,7 +124,7 @@ Record the initiating role, exact prompts, check names and budget in one case fi
 }
 ```
 
-Save each full run response as JSON, combining the `events` arrays from every page of `GET /api/runs/{id}`. Pass the initiating run first, then each follow-up or delegate run once. Keep the raw JSON with the fictional test records. Determine each check from its independent artifact or observation. Use `null` for an unobserved check. Record whether the agent claimed completion, the follow-up count and the stopwatch elapsed time if measured. Preserve failed and timed-out runs. Start a fresh repetition for a retry.
+Save each full run response as JSON, combining the `events` arrays from every page of `GET /api/runs/{id}`. Pass the initiating run first, then each follow-up or delegate run once. A completed run requires its own start and terminal events. Interrupted runs can have missing telemetry. Keep the raw JSON with the fictional test records. Determine each check from its independent artifact or observation. Use `null` for an unobserved check. Record whether the agent claimed completion, the follow-up count and the stopwatch elapsed time if measured. Preserve failed and timed-out runs. Start a fresh repetition for a retry.
 
 ```json
 {

@@ -385,7 +385,10 @@ function renderEvent(event,initial,modelId){
  events.push(event);$("activityCount").textContent=events.length+" events";after=Math.max(after,event.seq);const d=event.data;
  const detail=el("details",undefined,"event");
  let title=d.name||event.type;
- if(event.type==="skill_model_input")title="Skills in model input · Step "+d.step;
+ if(event.type==="skill_model_input"){
+  title="Skills in model input · Step "+d.step;
+  if(d.provider_attempt)title+=" · Request "+d.provider_attempt;
+ }
  if(event.type==="skill_execution")title="Skill tool · "+d.skill_id+(d.ok?"":" · Failed");
  if(event.type==="tool_result"&&["read_skill","read_skill_resource"].includes(d.name))
   title=d.ok?"Skill read · "+d.result.skill_id:"Skill read failed";

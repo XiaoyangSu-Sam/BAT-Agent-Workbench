@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 import pytest
+from agent_harness.capabilities import EndpointCapabilities
 from agent_harness.store import Store
 from agent_harness.runtime.manager import RunManager
 from agent_harness.runtime.context import repair_incomplete
@@ -91,6 +92,62 @@ def test_steering_expires_approval_and_skips_the_rest_of_a_write_batch(settings,
         assert [(item["call_id"], item["error"]["code"]) for item in store.tool_results(run_id) if not item["ok"]] == [
             ("B", "run_steered"), ("C", "run_steered")]
         assert sum(event["type"] == "run_message_applied" for event in run["events"]) == 1
+
+    asyncio.run(scenario())
+
+
+def test_steering_to_preview_withdraws_agent_save_tools(settings, skills):
+    class Builder:
+        def __init__(self, _):
+            pass
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            if messages[-1]["role"] == "tool" and messages[-1]["tool_call_id"] == "retry-create":
+                return {"role": "assistant", "content": "Preview available."}
+            user = next(msg["content"] for msg in reversed(messages) if msg["role"] == "user")
+            names = {entry["function"]["name"] for entry in schemas}
+            retry = user.startswith("Preview only")
+            assert ("create_agent" in names) is not retry
+            assert ("save_agent" in names) is not retry
+            assert "preview_agent" in names
+            args = {"name": "handover-helper", "description": "Summarize a handover.", "instructions": "Keep the owner."}
+            return {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "retry-create" if retry else "create", "type": "function",
+                 "function": {"name": "create_agent", "arguments": json.dumps(args)}}]}
+
+    async def scenario():
+        settings.execution.approval_mode = "all"
+        store = Store(settings.state_dir / "runs.sqlite3")
+        manager = RunManager(settings, store, skills, Builder)
+        session = manager.create_session(role_id="agent-builder")["id"]
+        key = manager.start(session, "Create an agent to summarize a handover.")
+        await wait_approval(manager, key)
+        manager.queue_run_message(key, "preview-correction", "Preview only. Leave the workspace agent unsaved.", "steer")
+        await asyncio.wait_for(manager.tasks[key], 10)
+        run = store.run(key)
+        assert run["status"] == "completed", run["error"]
+        assert not (settings.workspace / ".claude/agents/handover-helper.md").exists()
+        assert [(entry["call_id"], entry["error"]["code"]) for entry in store.tool_results(key)] == [
+            ("create", "run_steered"), ("retry-create", "unknown_tool")]
+
+    asyncio.run(scenario())
+
+
+def test_local_model_rejection_does_not_report_a_skill_was_dispatched(settings, skills):
+    async def scenario():
+        model = ModelConfig(endpoint="http://127.0.0.1:9876/v1", model="fixture")
+        settings.bind_capabilities(model, EndpointCapabilities(endpoint=model.url(), model=model.model,
+                                                               supported_parameters=["temperature"]))
+        settings.models = {"fixture": model}
+        settings.default_model = "fixture"
+        store = Store(settings.state_dir / "runs.sqlite3")
+        manager = RunManager(settings, store, skills)
+        session = manager.create_session()["id"]
+        key = manager.start(session, "Summarize a note.", selected_skill_ids=["local-coding"])
+        await asyncio.wait_for(manager.tasks[key], 10)
+        run = store.run(key)
+        assert run["error"]["code"] == "unsupported_output_parameter"
+        assert not any(event["type"] in {"model_request", "skill_model_input"} for event in run["events"])
 
     asyncio.run(scenario())
 

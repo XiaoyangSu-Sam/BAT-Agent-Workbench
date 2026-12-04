@@ -433,6 +433,7 @@ class Store:
             db.execute("UPDATE sessions SET messages=? WHERE id=?", (json.dumps(messages + additions), session_id))
             db.execute("UPDATE run_messages SET state='ready' WHERE run_id=? AND delivery='steer' AND state='queued'", (key,))
         messages.extend(additions)
+        return additions
 
     def apply_run_message(self, key, message_id):
         with self.connect() as db:

@@ -13,7 +13,7 @@ from agent_harness.errors import HarnessError
 
 
 FORMAT = "agent-lab-workbench-trial-v1"
-TERMINAL = {"completed", "cancelled", "failed", "interrupted"}
+TERMINAL = {"completed": "completed", "cancelled": "cancelled", "failed": "error", "interrupted": "interrupted"}
 STOP_REASONS = {"completed", "timeout", "model_error", "operator_stop", "environment_error"}
 
 
@@ -25,14 +25,18 @@ def summarize_run(state, model):
     events = state["events"]
     seq = [event["seq"] for event in events]
     check(seq == sorted(set(seq)), "Run events must be in sequence with each event included once.")
+    check(all(event.get("run_id") == state["id"] for event in events), "An event belongs to a different run.")
     check(state["status"] in TERMINAL, "Stop or finish every recorded run before exporting its events.")
     counts = Counter(event["type"] for event in events)
     start = next((event for event in events if event["type"] == "run_started"), None)
-    end = next((event for event in reversed(events) if event["type"] in {"completed", "error", "cancelled", "interrupted"}), None)
+    end = next((event for event in reversed(events) if event["type"] == TERMINAL[state["status"]]), None)
+    complete = counts["run_started"] == 1 and end is not None and start["seq"] < end["seq"]
+    check(state["status"] != "completed" or complete,
+          "A completed run export needs its start and terminal event. Export every event page.")
     if start:
         check((start["data"]["provider"], start["data"]["model"]) == (model.provider, model.model),
               "A run used a different provider or model from the supplied connection.")
-    elapsed = milliseconds(start["time"], end["time"]) if start and end else None
+    elapsed = milliseconds(start["time"], end["time"]) if complete else None
     model_waits, approvals, tool_steps, usage = [], {}, set(), []
     approval_ms, step = 0, None
     for event in events:
@@ -62,9 +66,10 @@ def summarize_run(state, model):
         tokens[key] = sum(reported) if reported else None
     receipt = state.get("change_receipt")
     return {"id": state["id"], "role": (start or {}).get("data", {}).get("role_id"), "status": state["status"],
-            "error_code": (state.get("error") or {}).get("code"), "model_steps": counts["model_wait_started"],
-            "requests_sent": counts["model_request"], "model_retries": counts["model_retry"],
-            "tool_calls_started": counts["tool_started"], "tool_rounds": len(tool_steps),
+            "telemetry_complete": complete, "error_code": (state.get("error") or {}).get("code"),
+            "model_steps": counts["model_wait_started"] if complete else None,
+            "requests_sent": counts["model_request"] if complete else None, "model_retries": counts["model_retry"] if complete else None,
+            "tool_calls_started": counts["tool_started"] if complete else None, "tool_rounds": len(tool_steps) if complete else None,
             "timing_ms": {"elapsed": elapsed, "model_and_network": model_ms, "approval_wait": approval_ms, "other": other_ms},
             "reported_tokens": tokens, "token_usage_events": len(usage),
             "workspace_files_in_receipt": len(receipt["files"]) if receipt else None,

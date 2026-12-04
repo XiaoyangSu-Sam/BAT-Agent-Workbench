@@ -26,10 +26,14 @@ SIMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 RESERVED = {"create", "creat", "skill", "goal", "agent", FEEDBACK_COMMAND[1:], *MODES, *CREATORS}
 AGENT_ACTIONS = {"status", "list", "use", "bind", "unbind"}
 AGENT_DRAFT_REQUEST = re.compile(
-    r"(?:^|[.!?;\n]|\bbut\b)\s*(?:please\s+)?(?:"
-    r"(?:preview|draft|design)[ -]only\b|"
+    r"(?:^|[.!?;。！？；\n]|\bbut\b)\s*(?:please\s+)?(?:"
+    r"(?:preview|draft|design)[ -]only\b|only (?:preview|draft|design)\b|"
     r"(?:do not|don't|don’t)\s+save\b|"
-    r"wait for (?:my|our) (?:approval|confirmation) before saving\b)", re.I
+    r"wait for (?:my|our) (?:approval|confirmation) before saving\b|(?:只|仅|先)预览|不要保存)", re.I
+)
+AGENT_SAVE_REQUEST = re.compile(
+    r"^(?:(?:actually|yes|please)[ ,]+)*save(?:\s+(?:it|now|this (?:agent|profile)|the (?:agent|profile|preview))\b|[.!]?\s*$)"
+    r"|^(?:请)?(?:现在)?保存(?:这个|该|智能体|专家|配置|[。！]?\s*$)", re.I
 )
 NATURAL_AGENT_CREATION = re.compile(
     r"^(?:(?:please|(?:can|could|would) you|help me|i (?:want|need) you to)\s+)*"
@@ -86,6 +90,12 @@ def catalog(skills, profile):
 
 def begins(prompt, spelling):
     return prompt == spelling or (prompt.startswith(spelling) and prompt[len(spelling):len(spelling) + 1].isspace())
+
+
+def agent_preview_only(wording, previous=False):
+    if AGENT_DRAFT_REQUEST.search(wording):
+        return True
+    return previous and not AGENT_SAVE_REQUEST.match(wording.strip())
 
 
 def is_goal_command(prompt):

@@ -166,14 +166,37 @@ def read_model_layout(root):
     environment = read_yaml(root / LEGACY_MODEL_FILE)
     legacy_keys = {"models", "default_model"}
     remainder = {key: value for key, value in environment.items() if key not in legacy_keys} if legacy_keys & environment.keys() else None
-    if "models" in document:
-        if not isinstance(document["models"], dict):
-            raise ValueError("model.yaml models must be a mapping keyed by model id")
-        return document, remainder, False
-
     named = environment.get("models", {})
     if not isinstance(named, dict):
         raise ValueError("environment.yaml models must be a mapping keyed by model id")
+    if "models" in document:
+        if not isinstance(document["models"], dict):
+            raise ValueError("model.yaml models must be a mapping keyed by model id")
+        if remainder is None:
+            return document, None, False
+        entries = dict(document["models"])
+        reserved = set(entries) | set(named)
+        default = document.get("default_model")
+        for name, legacy in named.items():
+            if name in entries and ModelConfig(**entries[name]) != ModelConfig(**legacy):
+                # Keep the receiving installation's ID and retain its competing entry under a new ID.
+                serial = 1
+                while True:
+                    suffix = "-model" if serial == 1 else f"-model-{serial}"
+                    alias = str(name)[:60 - len(suffix)] + suffix
+                    if alias not in reserved:
+                        break
+                    serial += 1
+                entries[alias] = entries[name]
+                reserved.add(alias)
+                if default == name:
+                    default = alias
+            entries[name] = legacy
+        data = {**document, "models": entries, "default_model": environment.get("default_model") or default}
+        if "default" in named:
+            data.pop("use_legacy_env_overrides", None)
+        return data, remainder, True
+
     entries = {"default": document} if document else {}
     entries.update(named)
     data = {"default_model": environment.get("default_model"), "models": entries}

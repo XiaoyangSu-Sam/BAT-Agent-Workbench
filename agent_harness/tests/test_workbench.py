@@ -57,6 +57,26 @@ def test_legacy_named_connections_migrate_once_and_ui_saves_to_model_file(settin
         assert model_file.read_bytes() == snapshot
 
 
+def test_mixed_model_files_keep_receiver_connection_ids_and_selected_model(settings):
+    folder = settings.root / "config"
+    folder.mkdir()
+    model_file, environment_file = folder / "model.yaml", folder / "environment.yaml"
+    staged = {"default_model": "shared", "models": {"shared": {"model": "new"}, "extra": {"model": "extra"}}}
+    legacy = {"default_model": "shared", "models": {"shared": {"model": "receiver", "api_key": "$RECEIVER_KEY"},
+                                                    "legacy": {"model": "legacy"}}, "custom": "keep"}
+    model_file.write_text(json.dumps(staged), encoding="utf-8")
+    environment_file.write_text(json.dumps(legacy), encoding="utf-8")
+    settings.reload()
+    assert settings.default_model == "shared"
+    assert settings.models["shared"].model == "receiver" and settings.models["shared"].api_key == "$RECEIVER_KEY"
+    assert {row.model for row in settings.models.values()} == {"receiver", "legacy", "new", "extra"}
+    assert read_yaml(environment_file) == {"custom": "keep"}
+    snapshot = model_file.read_bytes()
+    environment_file.write_text(json.dumps(legacy), encoding="utf-8")
+    settings.reload()
+    assert model_file.read_bytes() == snapshot
+
+
 @pytest.mark.parametrize("key", ["", "example-test-key"])
 def test_connection_uses_http_and_does_not_save_draft(settings, key):
     requests = []

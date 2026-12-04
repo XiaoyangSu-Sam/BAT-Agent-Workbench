@@ -134,19 +134,34 @@ class EdgeTestPage:
         snapshot = await self.page.evaluate("""() => {
             const visible = node => !!node.getClientRects().length && getComputedStyle(node).visibility === 'visible';
             const text = node => (node.innerText || '').trim().slice(0, 200);
+            const tableSelector = 'table,[role=grid],[role=table]';
+            const rowSelector = 'tr,[role=row]';
+            const cellSelector = 'th,td,[role=cell],[role=gridcell],[role=rowheader],[role=columnheader]';
             let remaining = 6000;
-            const regions = [...document.querySelectorAll('table,[role=grid],[role=table]')].filter(visible).slice(0, 4).map(table => {
-                const rows = [...table.querySelectorAll('tbody tr,[role=row]')].filter(row => visible(row) && !row.querySelector('th,[role=columnheader]'));
+            const regions = [...document.querySelectorAll(tableSelector)].filter(visible).slice(0, 4).map(table => {
                 const observed = [];
-                for (const row of rows.slice(0, 200)) {
-                    const cells = [...row.querySelectorAll('td,[role=gridcell],[role=cell]')].slice(0, 6).map(text);
+                let complete = !table.closest('[aria-busy=true]');
+                for (const row of table.querySelectorAll(rowSelector)) {
+                    const section = row.closest('thead,tfoot');
+                    if (row.closest(tableSelector) !== table || section?.closest(tableSelector) === table) continue;
+                    const data = [...row.querySelectorAll(cellSelector)].filter(cell => cell.closest(rowSelector) === row &&
+                        visible(cell) && !cell.matches('th[scope=col],th[scope=colgroup],[role=columnheader]'));
+                    if (!data.length) continue;
+                    if (data.every(cell => cell.matches('th:not([scope]):not([role])'))) {
+                        complete = false;
+                        continue;
+                    }
+                    const cells = data.slice(0, 6).map(text);
                     const size = JSON.stringify(cells).length;
-                    if (size > remaining) break;
+                    if (size > remaining || observed.length >= 200) {
+                        complete = false;
+                        break;
+                    }
                     remaining -= size;
                     observed.push(cells);
                 }
                 return {name: (table.getAttribute('aria-label') || table.caption?.innerText || '').trim().slice(0, 120),
-                    rows: observed, complete: rows.length === observed.length && !table.closest('[aria-busy=true]')};
+                    rows: observed, complete};
             });
             const alerts = [...document.querySelectorAll('[role=alert]')].filter(visible).slice(0, 12).map(text).filter(Boolean);
             return {regions, alerts};

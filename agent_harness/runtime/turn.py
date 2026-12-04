@@ -52,6 +52,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     # A factory may keep state across tool steps. Give it a private configuration for per-request limits.
     request_config = config.model_copy(update={"auto_output": False, "max_tokens": config.output_ceiling()})
     client = model_factory(request_config)
+    http_dispatch = isinstance(client, ModelClient) and config.provider != "fake"
     schemas = [] if config.tool_mode == "disabled" else tools.schemas()
     tool_names = [schema["function"]["name"] for schema in schemas]
     profile = profile or getattr(tools, "profile", None)
@@ -162,16 +163,28 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             for context_attempt in range(2):
                 try:
                     request_config.max_tokens = budget
-                    skill_inputs = skill_input_evidence(view.history, preloaded, explicit)
-                    if skill_inputs:
-                        await emit("skill_model_input", {"step": step + 1, "attempt": context_attempt + 1, "skills": skill_inputs})
+
+                    async def record_dispatch(provider_attempt=None):
+                        check_current()
+                        skill_inputs = skill_input_evidence(view.history, preloaded, explicit)
+                        if skill_inputs:
+                            await emit("skill_model_input", {"step": step + 1, "attempt": context_attempt + 1,
+                                "provider_attempt": provider_attempt, "skills": skill_inputs})
+                        for message in view.history:
+                            message_id = message.get("_steering_id")
+                            if message_id and store.apply_run_message(run_id, message_id):
+                                await emit("run_message_applied", {"message_id": message_id, "content": message["content"],
+                                                                   "step": step + 1})
+
+                    async def model_event(kind, data):
+                        if http_dispatch and kind == "model_request":
+                            await record_dispatch(data["attempt"])
+                        await emit(kind, data)
+
                     check_current()
-                    for message in view.history:
-                        message_id = message.get("_steering_id")
-                        if message_id and store.apply_run_message(run_id, message_id):
-                            await emit("run_message_applied", {"message_id": message_id, "content": message["content"],
-                                                               "step": step + 1})
-                    reply = await client.complete(view.wire, offered, emit, tools=bool(offered))
+                    if not http_dispatch:
+                        await record_dispatch()
+                    reply = await client.complete(view.wire, offered, model_event, tools=bool(offered))
                     break
                 except HarnessError as exc:
                     if exc.code not in {"model_context_overflow", "output_limit_rejected"}:

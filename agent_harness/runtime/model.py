@@ -105,6 +105,7 @@ class ModelClient:
         if length_field is None:
             raise HarnessError("unsupported_output_parameter",
                 "The service lists no compatible parameter for bounding the output of this request.", "model")
+        url = c.url()
         evidence = c.active_capabilities()
         parameters = evidence.supported_parameters if evidence else None
         rejected = evidence.rejected_parameters if evidence else ()
@@ -148,7 +149,7 @@ class ModelClient:
                 try:
                     await emit("model_request", {"attempt": attempt + 1, "model": c.model, "output_budget": ceiling})
                     async with asyncio.timeout(c.timeout):
-                        async with client.stream("POST", c.url(), json=body, headers=headers,
+                        async with client.stream("POST", url, json=body, headers=headers,
                                                  extensions={"trace": trace}) as response:
                             status = response.status_code
                             if status >= 300:

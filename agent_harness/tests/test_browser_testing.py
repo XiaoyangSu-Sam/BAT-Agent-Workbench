@@ -9,6 +9,36 @@ from agent_harness.tests.test_workbench import client_for
 from agent_harness.errors import HarnessError
 
 
+def test_edge_counts_visible_row_headers_and_skips_hidden_id_cells():
+    playwright = pytest.importorskip("playwright.async_api")
+    target = "http://127.0.0.1:9876/fixture"
+    html = """<table aria-label="Results"><thead><tr><th>Id</th><th>Owner</th></tr></thead><tbody>
+        <tr><td hidden>Hidden</td><th scope="row">T01</th><td>Riley</td></tr>
+        <tr><td hidden>Hidden</td><td>T02</td><td>Casey</td></tr>
+        </tbody></table>"""
+
+    async def scenario():
+        async with playwright.async_playwright() as engine:
+            try:
+                browser = await engine.chromium.launch(channel="msedge", headless=True)
+            except playwright.Error:
+                pytest.skip("Installed Edge is required to validate actual table observations.")
+            async with browser:
+                page = await browser.new_page()
+                await page.route(target, lambda route: route.fulfill(status=200, content_type="text/html", body=html))
+                await page.goto(target)
+                job = BrowserJob(url=target, task="Check visible results.", checks=[
+                    {"id": "empty", "kind": "row_count", "expected": 0, "region": "Results"},
+                    {"id": "ids", "kind": "row_ids", "expected": ["T01", "T02"], "region": "Results"}])
+                test = BrowserTest(job)
+                test.page.page = page
+                observation = await test.observe()
+                assert test.check("empty", observation["id"])["actual"] == 2
+                assert test.check("ids", observation["id"])["verdict"] == "passed"
+
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("remaining", [[], [["T01"], ["T02"]]])
 def test_report_uses_the_observed_result_and_rejects_stale_action_references(remaining):
     class FixturePage:
