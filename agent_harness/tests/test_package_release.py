@@ -75,7 +75,8 @@ def test_migration_stages_include_the_public_v0111_baseline():
     assert stages["M8"] == ("v0.11.0", "v0.11.1")
     assert stages["M9"] == ("v0.11.1", "v0.11.2")
     assert stages["M10"] == ("v0.11.2", "v0.11.3")
-    assert stages["M11"] == ("v0.11.3", None)
+    assert stages["M11"] == ("v0.11.3", migration.V0114_COMMIT)
+    assert stages["M12"] == (migration.V0114_COMMIT, None)
     for previous, following in zip(migration.BASES, migration.BASES[1:]):
         assert previous[2] == following[1]
     assert migration.BASES[-1][2] is None
@@ -88,6 +89,9 @@ def test_release_metadata_points_to_the_same_local_package():
     locked = next(package for package in lock["package"] if package["name"] == project["name"])
     assert project["version"] == locked["version"] == __version__ == migration.VERSION
     guide = root / "docs" / "updates" / f"v{migration.VERSION}.md"
+    web = json.loads((root / "web" / "package.json").read_text(encoding="utf-8"))
+    web_lock = json.loads((root / "web" / "package-lock.json").read_text(encoding="utf-8"))
+    assert web["version"] == web_lock["version"] == web_lock["packages"][""]["version"] == migration.VERSION
     prompt = (guide.parent / "local-copilot.txt").read_text(encoding="utf-8").strip()
     assert migration.ARCHIVE_NAME in guide.read_text(encoding="utf-8")
     assert migration.ARCHIVE_NAME in prompt
