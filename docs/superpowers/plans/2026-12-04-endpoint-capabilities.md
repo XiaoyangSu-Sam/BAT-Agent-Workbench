@@ -12,7 +12,7 @@ Preserve old YAML and custom endpoint paths. Keep model credentials inside the c
 
 ## Implementation and checks
 
-- [ ] Add coverage for rich, sparse and unavailable listings, named output-limit errors and a short reply to a high allowance. Extend discovery, the connection test and optional bounded probes. Return a capability report and a server-issued check ID scoped to the tested target.
-- [ ] Add persistent typed evidence and legacy-compatible connection settings. Save only matching evidence; invalidate stale tests. Keep unknown values blank in the connection form. Expose quick results and optional cancellable probes, including their bounded request cost, in the existing workbench.
-- [ ] Test configured and automatic budgets with a 32,000-token window and 8,000-token ceiling. Carry the effective allowance through compaction, retries, events and wire transport. Respect supported parameters and the lower of conflicting limits.
-- [ ] Exercise the complete flow with a loopback service and browser. Update user-facing configuration guidance, run the full Python suite, inspect the release diff, and build a locally verifiable release candidate from the current mainline.
+- [x] Add coverage for rich, sparse and unavailable listings, named output-limit errors and a short reply to a high allowance. Extend discovery, the connection test and optional bounded probes. Return a capability report and a server-issued check ID scoped to the tested target.
+- [x] Add persistent typed evidence and legacy-compatible connection settings. Save only matching evidence; invalidate stale tests. Keep unknown values blank in the connection form. Expose quick results and optional cancellable probes, including their bounded request cost, in the existing workbench.
+- [x] Test configured and automatic budgets with a 32,000-token window and 8,000-token ceiling. Carry the effective allowance through compaction, retries, events and wire transport. Respect supported parameters and the lower of conflicting limits.
+- [x] Exercise the complete flow with a loopback service and browser. Update user-facing configuration guidance, run the full Python suite, inspect the release diff, and build a locally verifiable release candidate from the current mainline.
