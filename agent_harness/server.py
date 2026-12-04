@@ -51,6 +51,9 @@ class RunMessageInput(BaseModel):
     content: str = Field(min_length=1, max_length=50000)
     delivery: Literal["steer", "after_success"] = "steer"
 
+class BrowserStart(BrowserJob):
+    team_id: str | None = Field(default=None, min_length=1, max_length=128)
+
 class ExecutionApprovalInput(BaseModel):
     allow_all: bool
 
@@ -528,24 +531,26 @@ def create_app(root=None, model_factory=None):
         return manager.run(run_id, max(0, after))
 
     @app.post("/api/browser-tests")
-    async def browser_test(value: BrowserJob):
+    async def browser_test(value: BrowserStart):
+        job = BrowserJob.model_validate(value.model_dump(exclude={"team_id"}))
+        if value.team_id:
+            manager.teams.access(value.team_id)
+            if not job.checks:
+                raise HarnessError("browser_checks_required", "Add a fixed check before sharing a reusable scenario.", "browser")
         session = manager.create_session("Browser test", role_id="testing")
         try:
-            run_id = manager.start(session["id"], value.task, browser_job=value)
+            run_id = manager.start(session["id"], job.task, browser_job=job)
         except HarnessError:
             store.delete_session(session["id"])
             raise
-        return {"session_id": session["id"], "run_id": run_id}
+        result = {"session_id": session["id"], "run_id": run_id}
+        if value.team_id:
+            result["scenario_id"] = manager.teams.save_browser_scenario(value.team_id, job)
+        return result
 
     @app.get("/api/runs/{run_id}/browser-report")
     async def browser_report(run_id: str):
-        manager.run(run_id, 2**63 - 1)
-        with store.connect() as db:
-            row = db.execute("SELECT data FROM events WHERE run_id=? AND type='browser_report' ORDER BY seq DESC LIMIT 1",
-                             (run_id,)).fetchone()
-        if row is None:
-            raise HarnessError("browser_report_unavailable", "Wait for the test to finish before opening its report.", "browser")
-        return HTMLResponse(render_browser_report(json.loads(row["data"])), headers={
+        return HTMLResponse(render_browser_report(manager.browser_report(run_id)), headers={
             "Content-Disposition": f'attachment; filename="browser-test-{run_id}.html"',
         })
 

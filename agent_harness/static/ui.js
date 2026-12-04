@@ -370,7 +370,7 @@ function renderEvent(event,initial,modelId){
  if(event.type==="skill_catalog")title="Skill catalog metadata · "+d.count+" entries";
  if(event.type==="run_message_queued")title=d.delivery==="steer"?"Correction queued":"Message queued for after success";
  if(event.type==="run_message_applied")title="Correction applied";
- if(event.type==="browser_report")title="Browser test · "+d.verdict.replaceAll("_", " ");
+ if(["browser_report","browser_report_returned"].includes(event.type))title="Browser test · "+d.verdict.replaceAll("_", " ");
  detail.append(el("summary",title+" · "+new Date(event.time*1000).toLocaleTimeString()));
  if(event.type==="skill_model_input"){
   const included=el("ul"), sources={user_selection:"selected for this turn",preload:"always loaded",tool_read:"retained tool result"};
@@ -380,7 +380,7 @@ function renderEvent(event,initial,modelId){
   }
   detail.append(included);
  }
- if(event.type==="browser_report"){
+ if(["browser_report","browser_report_returned"].includes(event.type)){
   const report=el("button","Download test report","secondary");report.type="button";
   report.onclick=()=>requestWorkbench.download(d.download_url, config.workspace).catch(err=>error(err.message));
   detail.append(report);

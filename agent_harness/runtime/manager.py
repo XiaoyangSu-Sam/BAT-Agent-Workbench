@@ -142,6 +142,15 @@ class RunManager:
             pending.future.set_result(None)
         return message
 
+    def browser_report(self, run_id):
+        self.run(run_id, 2**63 - 1)
+        with self.store.connect() as db:
+            row = db.execute("SELECT data FROM events WHERE run_id=? AND type='browser_report' ORDER BY seq DESC LIMIT 1",
+                             (run_id,)).fetchone()
+        if row is None:
+            raise HarnessError("browser_report_unavailable", "Wait for the test to finish before opening its report.", "browser")
+        return json.loads(row["data"])
+
     def session_busy(self, session_id):
         self._check_session(self.store.session_scope(session_id))
         with self.store.connect() as db:
@@ -150,7 +159,7 @@ class RunManager:
         return row is not None
 
     def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=(), followup_parent=None,
-              browser_job=None):
+              browser_job=None, browser_binding=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
@@ -255,15 +264,16 @@ class RunManager:
         self.budgets[key] = budget
         self.tasks[key] = asyncio.create_task(self._run(
             key, session, messages, config, secrets, execution, execution.approval_mode == "all", profile, budget,
-            command, requested_skill, goal, model_id, teaching, tuple(selected_skills.values()), browser_job))
+            command, requested_skill, goal, model_id, teaching, tuple(selected_skills.values()), browser_job, browser_binding))
         return key
 
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
-                   command, requested_skill, goal, model_id, teaching, selected_skills, browser_job):
+                   command, requested_skill, goal, model_id, teaching, selected_skills, browser_job, browser_binding):
         session_id = session["id"]
         pursuit = None
         tools = None
         browser_test = BrowserTest(browser_job, self.browser_page_factory) if browser_job else None
+        history_start = len(messages) - 1 if browser_test else 0
         def check_current(*, final=False):
             if final and goal is None:
                 if not self.store.seal_steering(key):
@@ -370,7 +380,7 @@ class RunManager:
                                        execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
                                        profile=profile, claim_step=claim_step, requested_skill=requested_skill,
                                        selected_skills=selected_skills, authoring_request=command and command["kind"],
-                                       prompt_root=self.settings.root, check_current=check_current, **options)
+                                       prompt_root=self.settings.root, check_current=check_current, history_start=history_start, **options)
                         return
                     except RunSteered:
                         if tools.writer and (tools.writer.saved or tools.writer.failed):
@@ -433,7 +443,8 @@ class RunManager:
                 state = self.store.run(key, 2**63 - 1)
                 error = (state["error"] or {}).get("message")
                 report = browser_test.report(error or ("Test interrupted." if state["status"] != "completed" else None))
-                await emit("browser_report", {**report, "run_id": key, "download_url": f"/api/runs/{key}/browser-report"})
+                await emit("browser_report", {**report, **(browser_binding or {}), "run_id": key,
+                                               "download_url": f"/api/runs/{key}/browser-report"})
                 try:
                     await browser_test.close()
                 except Exception:

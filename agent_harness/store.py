@@ -90,6 +90,8 @@ class Store:
                     id TEXT PRIMARY KEY, team_id TEXT NOT NULL, task_id TEXT NOT NULL, plan_id TEXT NOT NULL,
                     run_id TEXT UNIQUE NOT NULL, role_id TEXT NOT NULL, revision TEXT NOT NULL, verdict TEXT NOT NULL,
                     evidence TEXT NOT NULL, created REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS team_browser_scenarios (
+                    id TEXT PRIMARY KEY, team_id TEXT NOT NULL, job TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS team_candidates (
                     id TEXT PRIMARY KEY, team_id TEXT NOT NULL, plan_id TEXT NOT NULL, task_id TEXT NOT NULL,
                     revision TEXT NOT NULL, body TEXT NOT NULL, created REAL NOT NULL);

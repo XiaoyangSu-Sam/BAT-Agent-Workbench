@@ -84,3 +84,69 @@ def test_browser_role_reports_through_the_workbench_without_source_tools(setting
         assert "Browser test · Failed" in final["content"] and "All tests passed" not in final["content"]
         report = client.get(final["request_downloads"][0])
         assert report.is_success and "Testing Agent · Failed" in report.text and "<td>1</td><td>failed</td>" in report.text
+
+
+def test_team_coding_gets_failed_and_repaired_reports_for_the_same_scenario(settings):
+    class FixturePage:
+        def __init__(self, _url):
+            pass
+
+        async def observe(self):
+            rows = [] if (settings.workspace / "fix.txt").exists() else [["T01"]]
+            return {"controls": [], "regions": [{"name": "Results", "rows": rows, "complete": True}], "alerts": []}
+
+        async def close(self):
+            pass
+
+    class TeamModel:
+        def __init__(self, _):
+            self.step = 0
+            self.first_task = None
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            self.step += 1
+            if "Active agent: Testing Agent" in messages[0]["content"]:
+                if self.step == 1:
+                    assert len(messages) == 2
+                    name, args = "browser_observe", {}
+                elif self.step == 2:
+                    record = json.loads(messages[-1]["content"])["result"]
+                    name, args = "browser_check", {"check_id": "empty", "observation": record["id"]}
+                else:
+                    return {"role": "assistant", "content": "Observed."}
+            else:
+                scenario = next(message["content"].split()[-1] for message in reversed(messages) if message["role"] == "user")
+                if self.step == 1:
+                    name, args = "test_browser_scenario", {"scenario_id": scenario}
+                elif self.step == 2:
+                    failed = json.loads(messages[-1]["content"])["result"]
+                    assert failed["verdict"] == "failed"
+                    self.first_task = failed["task_id"]
+                    name, args = "write_file", {"path":"fix.txt", "content":"Clear old rows."}
+                elif self.step == 3:
+                    name, args = "test_browser_scenario", {"scenario_id": scenario, "follow_up_of": self.first_task}
+                else:
+                    assert json.loads(messages[-1]["content"])["result"]["verdict"] == "passed"
+                    return {"role": "assistant", "content": "The original case passed after the repair."}
+            assert name in {schema["function"]["name"] for schema in schemas}
+            return {"role": "assistant", "content": None, "tool_calls": [{"type":"function", "id": str(self.step),
+                    "function": {"name": name, "arguments": json.dumps(args)}}]}
+
+    with client_for(settings.root, TeamModel) as client:
+        demo(client)
+        client.app.state.manager.browser_page_factory = FixturePage
+        team = client.post("/api/teams", json={"name":"Browser pilot", "role_ids":["coding"]}).json()
+        coding = next(member["id"] for member in team["members"] if member["role_id"] == "coding")
+        response = client.post("/api/browser-tests", json={"team_id": team["id"], "task":"Check empty results.",
+            "url":"http://127.0.0.1:9876/", "checks":[{"id":"empty", "kind":"row_count", "expected":0}]})
+        assert response.is_success, response.text
+        approved = response.json()
+        wait_for_run(client, approved["run_id"])
+        run = client.post(f"/api/sessions/{coding}/runs", json={"prompt": "Check and repair scenario " + approved["scenario_id"]})
+        assert run.is_success, run.text
+        reports = [event["data"] for event in wait_for_run(client, run.json()["run_id"])["events"]
+                   if event["type"] == "browser_report_returned"]
+        assert [report["verdict"] for report in reports] == ["failed", "passed"]
+        assert reports[0]["revision"] != reports[1]["revision"]
+        assert all(report["scenario_id"] == approved["scenario_id"] for report in reports)
+        assert all(client.get(report["download_url"]).is_success for report in reports)

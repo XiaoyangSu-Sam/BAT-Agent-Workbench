@@ -4,7 +4,8 @@ import time
 import uuid
 from pathlib import Path
 
-from .agent_profiles import BOARD, LEAD
+from .agent_profiles import BOARD, BROWSER_TEAM_TOOLS, LEAD
+from .browser_testing import BrowserJob
 from .errors import HarnessError
 from .skill_import_routes import run_worker
 from .store import ACTIVE
@@ -17,7 +18,7 @@ TASKS = """SELECT t.id,t.team_id,t.from_session,t.to_session,t.run_id,t.parent_r
 PLAN = """SELECT id,team_id,content,scope,acceptance,author,status,created,approved_by FROM team_plans"""
 REVIEWS = """SELECT v.*,r.status AS run_status FROM team_reviews v JOIN runs r ON r.id=v.run_id"""
 CONFIGURABLE_ROLES = {"product-manager", "planner", "coding", "reviewer", "challenger"}
-TEAM_TOOLS = BOARD | LEAD | {"submit_review", "approve_plan"}
+TEAM_TOOLS = BOARD | LEAD | BROWSER_TEAM_TOOLS | {"submit_review", "approve_plan"}
 
 
 def fail(code, message):
@@ -256,17 +257,45 @@ class Teams:
                 "prompt": prompt, "parent_run_id": parent_run_id, "follow_up_of": follow_up_of,
                 "plan_id": plan["id"] if plan and plan["status"] == "approved" else None}
 
-    def dispatch(self, team_id, from_session, to_session, prompt, *, parent_run_id=None, follow_up_of=None):
+    def save_browser_scenario(self, team_id, job):
+        self.access(team_id)
+        if not job.checks:
+            fail("browser_checks_required", "Add at least one fixed check before sharing a reusable browser scenario.")
+        key = uuid.uuid4().hex
+        with self.store.connect() as db:
+            db.execute("INSERT INTO team_browser_scenarios(id,team_id,job) VALUES (?,?,?)",
+                       (key, team_id, job.model_dump_json()))
+        return key
+
+    def browser_scenarios(self, team_id):
+        self.access(team_id)
+        with self.store.connect() as db:
+            rows = db.execute("SELECT id,job FROM team_browser_scenarios WHERE team_id=? ORDER BY rowid DESC LIMIT 25", (team_id,))
+            return [{"id": row["id"], "task": json.loads(row["job"])["task"][:500]} for row in rows]
+
+    def browser_scenario(self, team_id, scenario_id):
+        self.access(team_id)
+        with self.store.connect() as db:
+            row = db.execute("SELECT job FROM team_browser_scenarios WHERE id=? AND team_id=?",
+                             (scenario_id, team_id)).fetchone()
+        if row is None:
+            fail("browser_scenario_unavailable", "Choose a browser scenario explicitly shared with this team.")
+        return BrowserJob.model_validate_json(row["job"])
+
+    def dispatch(self, team_id, from_session, to_session, prompt, *, parent_run_id=None, follow_up_of=None,
+                 browser_job=None, browser_binding=None):
         sender = self.member(team_id, from_session)
         recipient = self.member(team_id, to_session)
+        browser_handoff = (sender["role_id"] == "coding" and recipient["role_id"] == "testing"
+                           and browser_job is not None and parent_run_id is not None)
         if from_session == to_session or not (sender["role_id"] == "general" or
-                (sender["role_id"] == "product-manager" and recipient["role_id"] == "coding")):
+                (sender["role_id"] == "product-manager" and recipient["role_id"] == "coding") or browser_handoff):
             fail("delegation_denied", "General can delegate to team members. The Product Manager can delegate to Coding.")
-        if recipient["role_id"] == "coding":
+        if recipient["role_id"] == "coding" or browser_handoff:
             self.check_implementation(team_id)
         handoff = self.assignment(team_id, from_session, prompt, parent_run_id, follow_up_of)
         instruction = f"Team handoff from {sender['role_id']} (task {handoff['id']}).\n\n" + prompt
-        self.manager.start(to_session, instruction, handoff=handoff)
+        self.manager.start(to_session, instruction, handoff=handoff, browser_job=browser_job, browser_binding=browser_binding)
         return self.task(team_id, handoff["id"])
 
     async def finish(self, run_id, status, result, error=None):

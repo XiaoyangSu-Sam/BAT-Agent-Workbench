@@ -41,7 +41,7 @@ async def deliver_writer_outcome(writer, messages, store, run_id, session_id, em
 async def run_turn(run_id, session_id, messages, config, tools, skills, execution,
                    store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None,
                    claim_step=None, prompt_root=None, requested_skill=None, selected_skills=(), authoring_request=None,
-                   goal_context=None, seen_calls=None, check_current=None):
+                   goal_context=None, seen_calls=None, check_current=None, history_start=0):
     check_current = check_current or (lambda **_: None)
     seen = set() if seen_calls is None else seen_calls
     if config.tool_mode == "native" and not config.supports_native_tools():
@@ -59,7 +59,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                                      hub_status=tools.hub_status, prompt_root=prompt_root, requested_skill=requested_skill,
                                      selected_skills=selected_skills)
     schema_prompt = "\nTools:\n" + json.dumps(schemas) if config.tool_mode == "json" and schemas else ""
-    context = WorkingContext(store, session_id, messages, config, execution, client, prompt_root)
+    context = WorkingContext(store, session_id, messages[history_start:], config, execution, client, prompt_root)
     writer = getattr(tools, "writer", None)
     file_correction = ""
     user_prompt = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
@@ -84,11 +84,11 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             instruction += "\n\n" + writer.correction
         if creation and creation.correction and not creation.attempted:
             instruction += "\n\n" + creation.correction
-        wire_input = messages
+        wire_input = messages[history_start:]
         if writer and writer.form_context:
-            user_index = max(i for i, message in enumerate(messages) if message["role"] == "user")
-            wire_input = list(messages)
-            wire_input[user_index] = {**messages[user_index], "content": messages[user_index]["content"] + writer.form_context}
+            user_index = max(i for i, message in enumerate(wire_input) if message["role"] == "user")
+            user = wire_input[user_index]
+            wire_input[user_index] = {**user, "content": user["content"] + writer.form_context}
         return await context.prepare(wire_input, instruction, offered, emit, **retry)
 
     async def usage(view, budget):

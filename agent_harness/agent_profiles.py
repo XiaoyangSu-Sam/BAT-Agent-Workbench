@@ -25,6 +25,7 @@ REQUEST_DRAFT = REQUEST_READ | {"learn_document", "save_request_checklist"}
 CODE = READ | {"write_file", "edit_file", "run_command", "run_python_script", "run_notebook",
                "run_jupyter_cell", "run_jupyter_script", "run_jupyter_notebook_cell", "web_search"}
 BOARD = {"team_board", "read_team_chat", "send_team_message", "inspect_changes"}
+BROWSER_TEAM_TOOLS = {"list_browser_scenarios", "test_browser_scenario"}
 LEAD = {"delegate_task", "submit_plan", "prepare_release"}
 BUILDER = {"create_agent", "list_agents", "preview_agent", "save_agent", "export_agent"}
 
@@ -53,7 +54,7 @@ BUILTINS = {
     "planner": ("Planner", "Inspect the work and propose an implementable plan.",
                 READ | BOARD | {"submit_plan"}),
     "coding": ("Coding", "Implement the approved task and verify its behavior.",
-               CODE | BOARD),
+               CODE | BOARD | BROWSER_TEAM_TOOLS),
     "reviewer": ("Reviewer", "Independently review changes against the approved plan.",
                  READ | BOARD | {"submit_review"}),
     "challenger": ("Challenger", "Challenge assumptions, edge cases and evidence before release.",

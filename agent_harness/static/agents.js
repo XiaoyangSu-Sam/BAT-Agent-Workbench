@@ -354,6 +354,9 @@ const agentWorkbench = (() => {
     trial.append(el("summary", "Try a request checklist"), labeledControl("Trial policy", trialPolicy),
       labeledControl("Fictional request", sample), startTrial);
     const browser = el("details"), target = el("input"), persona = el("input"), task = el("textarea"), values = el("textarea");
+    const shareWithTeam = el("input"); shareWithTeam.type = "checkbox";
+    const shareField = labeledControl("Save scenario for this team", shareWithTeam);
+    shareField.hidden = !session?.team_id;
     target.type = "url"; target.placeholder = "http://127.0.0.1:8080/";
     persona.maxLength = 160; task.rows = 3; values.rows = 3;
     const expectedChecks = el("section");
@@ -384,13 +387,14 @@ const agentWorkbench = (() => {
         return {id: item.id, kind, expected, region: item.region.value.trim()};
       });
       const data = await result(api("/browser-tests", {url: target.value.trim(), persona: persona.value.trim(),
-        task: task.value.trim(), inputs: values.value.split(/\r?\n/).filter(value => value.trim()), checks}));
+        task: task.value.trim(), inputs: values.value.split(/\r?\n/).filter(value => value.trim()), checks,
+        team_id: shareWithTeam.checked ? session?.team_id : null}));
       if (!data) return;
       dialog.close(); await loadSession(data.session_id);
     }, true);
     browser.append(el("summary", "Test a local web page"), labeledControl("Local test URL", target), labeledControl("Persona", persona),
       labeledControl("Task and expected steps", task), labeledControl("Test inputs, one per line", values),
-      expectedChecks, workbenchButton("Add a check", addCheck), startBrowser);
+      expectedChecks, workbenchButton("Add a check", addCheck), shareField, startBrowser);
 
     function syncControls() {
       preview.disabled = !ready(); save.disabled = !canSave();
