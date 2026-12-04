@@ -17,6 +17,10 @@ from .errors import HarnessError
 from .runtime.paths import inside
 
 
+_LEARNED = """SELECT doc.*,retirement.retired FROM knowledge_documents doc
+    LEFT JOIN knowledge_retirements retirement USING(workspace,path,sha256) WHERE doc.workspace=?"""
+
+
 class RequestInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
 
@@ -112,6 +116,7 @@ class _Sources:
         self.access = file_tools.access if file_tools is not None else None
         self.documents = {}
         self.checked = {}
+        self.retired = {}
 
     def visible(self, path):
         return self.access is None or self.access(self.root / path, False)
@@ -149,6 +154,12 @@ class _Sources:
         path = citation["path"]
         if not self.visible(path):
             return "restricted"
+        version = path, citation["sha256"]
+        if version not in self.retired:
+            self.retired[version] = db.execute("SELECT 1 FROM knowledge_retirements WHERE workspace=? AND path=? AND sha256=?",
+                                               (self.workspace, *version)).fetchone() is not None
+        if self.retired[version]:
+            return "retired"
         if path not in self.documents:
             self.documents[path] = db.execute(
                 "SELECT sha256,size,warnings FROM knowledge_documents WHERE workspace=? AND path=?",
@@ -159,6 +170,11 @@ class _Sources:
         if citation["sha256"] != doc["sha256"]:
             return "changed"
         return self.status(path, doc["sha256"], doc["size"])
+
+    def document_status(self, document):
+        if document["retired"] is not None:
+            return "retired"
+        return self.status(document["path"], document["sha256"], document["size"])
 
     def resolve(self, db, references):
         verified = []
@@ -185,7 +201,7 @@ class _Sources:
                 stale = True
                 if status == "restricted":
                     ref.clear()
-                else:
+                elif status != "retired":
                     ref.pop("quote", None)
                 ref["source_status"] = status
             elif warnings is not None:
@@ -213,6 +229,9 @@ class RequestKnowledge:
                     workspace TEXT NOT NULL, path TEXT NOT NULL, ordinal INTEGER NOT NULL,
                     location TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY(workspace,path,ordinal),
                     UNIQUE(workspace,path,location));
+                CREATE TABLE IF NOT EXISTS knowledge_retirements (
+                    workspace TEXT NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, retired REAL NOT NULL,
+                    PRIMARY KEY(workspace,path,sha256));
                 CREATE TABLE IF NOT EXISTS request_checklists (
                     workspace TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, request TEXT NOT NULL,
                     items TEXT NOT NULL, revision INTEGER NOT NULL, author_session TEXT NOT NULL, audit TEXT,
@@ -239,9 +258,8 @@ class RequestKnowledge:
         namespace = f"trial:{session_id}"
         with closing(self.store.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM knowledge_documents WHERE workspace=? AND path=?",
-                             (sources.workspace, path)).fetchone()
-            if row is None or sources.status(path, row["sha256"], row["size"]) != "current":
+            row = db.execute(_LEARNED + " AND doc.path=?", (sources.workspace, path)).fetchone()
+            if row is None or sources.document_status(row) != "current":
                 raise HarnessError("document_unavailable", "Choose a current learned policy for the trial.", "requests")
             db.execute("""INSERT INTO knowledge_documents
                 SELECT ?,path,sha256,size,format,item_count,warnings,learned FROM knowledge_documents
@@ -254,7 +272,7 @@ class RequestKnowledge:
     def _document(sources, row):
         return {"path": row["path"], "sha256": row["sha256"], "size": row["size"], "format": row["format"],
                 "item_count": row["item_count"], "warnings": json.loads(row["warnings"]), "learned": row["learned"],
-                "status": sources.status(row["path"], row["sha256"], row["size"])}
+                "status": sources.document_status(row), "retired": row["retired"]}
 
     def learn_document(self, path, *, file_tools=None):
         sources = self._sources(file_tools)
@@ -279,23 +297,37 @@ class RequestKnowledge:
             db.execute("DELETE FROM knowledge_passages WHERE workspace=? AND path=?", (sources.workspace, path))
             db.executemany("INSERT INTO knowledge_passages(workspace,path,ordinal,location,text) VALUES (?,?,?,?,?)",
                 ((sources.workspace, path, number, item["location"], item["text"]) for number, item in enumerate(items)))
-            row = db.execute("SELECT * FROM knowledge_documents WHERE workspace=? AND path=?",
-                             (sources.workspace, path)).fetchone()
+            db.execute("DELETE FROM knowledge_retirements WHERE workspace=? AND path=? AND sha256=?",
+                       (sources.workspace, path, sha256))
+            row = db.execute(_LEARNED + " AND doc.path=?", (sources.workspace, path)).fetchone()
         return self._document(sources, row)
+
+    def retire_document(self, path, expected_sha256):
+        sources = self._sources(None)
+        path = sources.target(path).relative_to(sources.root).as_posix()
+        with closing(self.store.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(_LEARNED + " AND doc.path=?", (sources.workspace, path)).fetchone()
+            if row is None or row["sha256"] != expected_sha256:
+                raise HarnessError("file_conflict", "The learned source changed. Reopen the library before retiring it.", "requests")
+            db.execute("INSERT OR IGNORE INTO knowledge_retirements(workspace,path,sha256,retired) VALUES (?,?,?,?)",
+                       (sources.workspace, path, expected_sha256, time.time()))
+            result = db.execute(_LEARNED + " AND doc.path=?", (sources.workspace, path)).fetchone()
+        return self._document(sources, result)
 
     def mentioned_sources(self, wording, *, file_tools):
         """Resolve explicitly mentioned learned paths within this agent's file access."""
         sources = self._sources(file_tools)
         normalized = wording.replace("\\", "/")
         with closing(self.store.connect()) as db:
-            paths = db.execute("SELECT path FROM knowledge_documents WHERE workspace=? ORDER BY path", (sources.workspace,))
+            paths = db.execute(_LEARNED + " AND retirement.retired IS NULL ORDER BY doc.path", (sources.workspace,))
             return [row["path"] for row in paths if sources.visible(row["path"]) and re.search(
                 r"(?<![\w/.-])" + re.escape(row["path"]) + r"(?![\w/-]|\.\w)", normalized, re.IGNORECASE)]
 
     def list_knowledge(self, *, file_tools=None):
         sources = self._sources(file_tools)
         with closing(self.store.connect()) as db, db:
-            rows = db.execute("SELECT * FROM knowledge_documents WHERE workspace=? ORDER BY path", (sources.workspace,))
+            rows = db.execute(_LEARNED + " ORDER BY doc.path", (sources.workspace,))
             return {"documents": [self._document(sources, row) for row in rows if sources.visible(row["path"])]}
 
     def search_knowledge(self, query="", path=None, offset=0, *, file_tools=None):
@@ -311,12 +343,11 @@ class RequestKnowledge:
             # A simultaneous refresh must not pair old catalog digests with newer passage text.
             db.execute("BEGIN")
             db.create_function("casefold", 1, str.casefold, deterministic=True)
-            docs = db.execute("""SELECT path,sha256,size,warnings FROM knowledge_documents WHERE workspace=?
-                AND (? IS NULL OR path=?) ORDER BY path""", (sources.workspace, path, path))
+            docs = db.execute(_LEARNED + " AND (? IS NULL OR doc.path=?) ORDER BY doc.path", (sources.workspace, path, path))
             for doc in docs:
                 if not sources.visible(doc["path"]):
                     continue
-                state = sources.status(doc["path"], doc["sha256"], doc["size"])
+                state = sources.document_status(doc)
                 if state != "current":
                     unavailable.append({"path": doc["path"], "status": state})
                     continue

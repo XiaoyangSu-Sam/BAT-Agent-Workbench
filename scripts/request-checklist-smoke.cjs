@@ -95,6 +95,12 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
     await trialLink.waitFor({timeout: 45000});
     const [trialDownload] = await Promise.all([page.waitForEvent("download"), trialLink.click()]);
     assert.match(await fs.readFile(await trialDownload.path(), "utf8"), /access-policy\.csv.*row 2/s);
+    await open();
+    const policy = page.locator("#requestSources li").filter({hasText: "access-policy.csv"});
+    await policy.getByRole("button", {name: "Retire", exact: true}).click();
+    await policy.getByText("access-policy.csv · retired", {exact: true}).waitFor();
+    await policy.getByRole("button", {name: "Refresh", exact: true}).click();
+    await policy.getByText("access-policy.csv · current", {exact: true}).waitFor();
     await page.context().setOffline(true);
     await page.goto(pathToFileURL(downloaded).href);
     await page.getByRole("heading", {name: "Example request for dashboard access"}).waitFor();
@@ -103,7 +109,7 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
     assert.match(await page.locator("main").innerText(), /Approval.*Attach written approval/s);
     assert.deepEqual(errors, []);
     if (exampleOutput) await fs.copyFile(downloaded, exampleOutput, fs.constants.COPYFILE_EXCL);
-    console.log("PASS: reopened the original draft, downloaded its revision-specific audit and an isolated custom-agent trial, and opened the cited HTML offline.");
+    console.log("PASS: revision-specific audit, isolated specialist trial, policy retirement and refresh, and offline checklist download.");
   } finally {
     await page.close();
   }

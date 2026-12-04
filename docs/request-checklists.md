@@ -7,6 +7,7 @@ A request checklist records what the requester wants, which requirements apply, 
 1. Open the filesystem workspace that contains your references. Place the documents in that workspace using your usual file manager.
 2. Open **Agents** in the sidebar, choose **Request Writer** and select **Request checklists**. The same action is available on profiles with checklist-writing or auditing tools. Enter or choose a relative file path. **Preview** shows the text and source locations that Agent Lab can read. Use the next-page control for longer documents.
 3. Choose **Learn document** for each reference you want later chats in this workspace to consult. Other chats can search the saved passages without access to the conversation that learned them.
+4. When a guide is renamed or replaced, learn the new file and choose **Retire** on the old entry. Retired versions leave document search and new trials. Existing checklist citations keep their source hash, location and captured excerpt. An audit backed by retired evidence requires review. Choose **Refresh** to learn the current file at the original path again.
 
 | File | Where a citation points | What to check in the preview |
 | --- | --- | --- |

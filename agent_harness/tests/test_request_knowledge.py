@@ -82,6 +82,34 @@ def test_stale_sources_are_withheld_and_refresh_replaces_passages(knowledge, set
     assert knowledge.list_knowledge()["documents"][0]["status"] == "missing"
 
 
+def test_retired_policy_versions_leave_search_and_keep_their_citation(knowledge, settings, citation):
+    record = draft(knowledge, citation)
+    knowledge.audit_request_checklist(record["id"], 1, [finding(citation)], reviewer_session="auditor")
+    prior = settings.workspace / "guide.txt"
+    current = prior.rename(settings.workspace / "ownership-reference.txt")
+    current.write_text("Record the current service owner.", encoding="utf-8")
+    retired = knowledge.retire_document("guide.txt", citation["sha256"])
+    assert retired["status"] == "retired" and knowledge.retire_document("guide.txt", citation["sha256"]) == retired
+    with pytest.raises(HarnessError, match="current learned policy"):
+        knowledge.choose_trial_policy("other-trial", "guide.txt")
+    knowledge.learn_document(current.name)
+    [match] = knowledge.search_knowledge("owner")["matches"]
+    assert match["path"] == current.name
+
+    prior.write_text("A different rule is recorded here.", encoding="utf-8")
+    latest = knowledge.learn_document(prior.name)
+    assert latest["status"] == "current" and latest["sha256"] != citation["sha256"]
+    with pytest.raises(HarnessError, match="changed"):
+        knowledge.retire_document(prior.name, citation["sha256"])
+    history = knowledge.get_request_checklist(record["id"])
+    [evidence] = history["items"][0]["evidence"]
+    assert evidence == {**citation, "source_status": "retired"}
+    assert history["audit"]["status"] == "needs_review"
+    assert "Owner must be named." in render_checklist(history)
+    with pytest.raises(HarnessError, match="current learned source"):
+        draft(knowledge, citation, author_session="new-writer")
+
+
 def test_foreign_locations_digests_and_invented_quotes_cannot_back_a_pass(knowledge, citation):
     record = draft(knowledge, citation)
     for broken in ({**citation, "location": "line 19"}, {**citation, "quote": "invented"},

@@ -40,6 +40,7 @@ const requestWorkbench = (() => {
       if (doc.warnings?.length) item.firstChild.append(el("small", doc.warnings.join(" ")));
       item.append(button("Read", () => preview(doc.path)));
       if (doc.status !== "current") item.append(button("Refresh", () => learn(doc.path)));
+      if (doc.status !== "retired") item.append(button("Retire", () => retire(doc)));
       sources.append(item);
     }
     if (!catalog.documents.length) sources.append(row("No documents learned in this workspace."));
@@ -77,6 +78,10 @@ const requestWorkbench = (() => {
     status("Learning document…");
     const doc = await api(scopedPath("/knowledge/documents"), {path});
     await refresh(); status(["Learned " + path, ...(doc.warnings || [])].join(" "));
+  }
+  async function retire(doc) {
+    await api(scopedPath("/knowledge/documents/retire"), {path: doc.path, expected_sha256: doc.sha256});
+    await refresh(); status("Retired " + doc.path);
   }
   async function download(route, workspace) {
     const checklist = checklistDownload.exec(route), report = browserReport.exec(route), feedback = feedbackDraft.exec(route);

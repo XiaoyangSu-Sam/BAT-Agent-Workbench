@@ -32,7 +32,11 @@ def _evidence(refs):
             lines.append("<li>Source outside the current role’s file scope.</li>")
             continue
         lines.append("<li><strong>" + escape(ref["path"]) + "</strong> · " + escape(ref["location"]))
-        if ref.get("source_status"):
+        if ref.get("source_status") == "retired":
+            lines.append("<p>Source retired. The excerpt is from the cited version.</p>")
+            if ref.get("quote"):
+                lines.append("<blockquote>" + escape(ref["quote"]) + "</blockquote>")
+        elif ref.get("source_status"):
             lines.append("<p>Source " + escape(ref["source_status"]) + ". Refresh this citation.</p>")
         elif ref.get("quote"):
             lines.append("<blockquote>" + escape(ref["quote"]) + "</blockquote>")
@@ -110,6 +114,10 @@ class DocumentSelection(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
 
 
+class RetireDocument(DocumentSelection):
+    expected_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class AuditHandoffInput(BaseModel):
     origin_session_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     revision: int = Field(ge=1)
@@ -137,6 +145,10 @@ def register_request_routes(app, manager):
     @app.post("/api/knowledge/documents")
     async def learn_document(value: DocumentSelection, workspace: WorkspaceQuery = None):
         return await in_workspace(workspace, service.learn_document, value.path)
+
+    @app.post("/api/knowledge/documents/retire")
+    async def retire_document(value: RetireDocument, workspace: WorkspaceQuery = None):
+        return await in_workspace(workspace, service.retire_document, value.path, value.expected_sha256)
 
     @app.get("/api/knowledge/search")
     async def search(query: str = Query("", max_length=500), path: str | None = Query(None, max_length=4096),
