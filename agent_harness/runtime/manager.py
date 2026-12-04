@@ -108,7 +108,7 @@ class RunManager:
                              (session_id, *ACTIVE)).fetchone()
         return row is not None
 
-    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None):
+    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, teaching=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
@@ -118,11 +118,27 @@ class RunManager:
             handoff = self.teams.assignment(session["team_id"], session_id, prompt)
         profile = self.teams.run_profile(session)
         command, requested_skill = None, None
-        if direct and not goal and prompt.lstrip().startswith("/"):
-            command, requested_skill = chat_commands.select(prompt, self.profiles.scoped_skills(profile), profile)
+        if teaching is not None:
+            command = {"command": "teach agent", "kind": "teaching"}
+            allowed = {"read_file", "preview_agent", "save_agent"}.intersection(profile["tools"])
+            if chat_commands.AGENT_DRAFT_REQUEST.search(prompt):
+                allowed.discard("save_agent")
+            instruction = (f"Teach only workspace agent {teaching['id']} using its source at {teaching['source_path']}. "
+                           "Read the current source. Use preview_agent with the full revised definition, preserving "
+                           "unrelated instructions, settings and comments. Apply only a reusable correction. "
+                           "Keep facts and changes about a single request in its original chat. If the correction "
+                           "could apply to either, ask which the user means. Summarize the rule in everyday language. "
+                           "Use save_agent only when a reusable update is authorized and the tool is available.")
+            profile = {**profile, "tools": sorted(allowed), "instructions": profile["instructions"] + "\n\n" + instruction}
+        elif direct and not goal:
+            if prompt.lstrip().startswith("/"):
+                command, requested_skill = chat_commands.select(prompt, self.profiles.scoped_skills(profile), profile)
+            elif ("create_agent" in profile["tools"] and chat_commands.NATURAL_AGENT_CREATION.match(prompt.lstrip())):
+                command = {"command": "create agent", "kind": "authoring",
+                           "preview_only": bool(chat_commands.AGENT_DRAFT_REQUEST.search(prompt))}
             if command and command["kind"] == "mode":
                 profile = chat_commands.mode_profile(profile, command, self.settings.root)
-            elif requested_skill and requested_skill["id"] == "create-agent":
+            elif (command and command["kind"] == "authoring") or (requested_skill and requested_skill["id"] == "create-agent"):
                 allowed = chat_commands.AGENT_CREATION_TOOLS.intersection(profile["tools"])
                 if command.get("preview_only"):
                     allowed -= {"create_agent", "save_agent"}
@@ -172,11 +188,11 @@ class RunManager:
         self.budgets[key] = budget
         self.tasks[key] = asyncio.create_task(self._run(
             key, session, messages, config, secrets, execution, execution.approval_mode == "all", profile, budget,
-            command, requested_skill, goal, model_id))
+            command, requested_skill, goal, model_id, teaching))
         return key
 
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
-                   command, requested_skill, goal, model_id):
+                   command, requested_skill, goal, model_id, teaching):
         session_id = session["id"]
         pursuit = None
         tools = None
@@ -244,7 +260,8 @@ class RunManager:
             tools = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
                                  profiles=self.profiles, profile=profile, team_tools=team_tools, operation_lock=self.workspace_lock,
                                  request_knowledge=self.request_knowledge, mcp=self.mcp,
-                                 user_wording=next((m["content"] for m in reversed(messages) if m["role"] == "user"), ""))
+                                 user_wording=next((m["content"] for m in reversed(messages) if m["role"] == "user"), ""),
+                                 teaching=teaching)
             if tools.writer and config.tool_mode != "disabled":
                 await run_worker(tools.writer.prepare, self.request_knowledge, tools.files, tools.entries, messages)
             def save_receipt(report):
@@ -256,6 +273,7 @@ class RunManager:
                                execution, self.store, emit, approve, self.model_factory,
                                execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
                                profile=profile, claim_step=claim_step, requested_skill=requested_skill,
+                               authoring_request=command and command["kind"],
                                prompt_root=self.settings.root, **options)
             if goal:
                 pursuit = GoalRun(self.goals, goal, key, tools, secrets)

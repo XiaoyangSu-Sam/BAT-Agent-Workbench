@@ -4,6 +4,7 @@ from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from .agent_formats import MAX_SOURCE
+from .agent_profiles import source_conflict
 from .errors import HarnessError
 
 
@@ -29,6 +30,13 @@ class AgentSourceEdit(BaseModel):
     content: str = Field(min_length=1, max_length=MAX_SOURCE)
     expected_sha256: str = Field(pattern=r"^(|[a-f0-9]{64})$")
     source_path: str = Field(min_length=1)
+    workspace: str = Field(min_length=1)
+
+
+class AgentTeaching(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    correction: str = Field(min_length=1, max_length=8000)
+    expected_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     workspace: str = Field(min_length=1)
 
 
@@ -63,6 +71,26 @@ def register_agent_routes(app, manager):
     async def save_source(role_id: str, value: AgentSourceEdit):
         ensure_idle()
         return manager.profiles.edit_source(role_id, **value.model_dump(), save=True)
+
+    @app.post("/api/agents/{role_id}/teach")
+    async def teach(role_id: str, value: AgentTeaching):
+        ensure_idle()
+        manager.profiles.check_workspace(value.workspace)
+        role = manager.profiles.get(role_id)
+        if role["builtin"]:
+            raise HarnessError("invalid_agent", "Choose a workspace agent to teach.", "agents")
+        if role["sha256"] != value.expected_sha256:
+            raise source_conflict()
+        correction = value.correction.strip()
+        if not correction:
+            raise HarnessError("invalid_agent", "Enter a reusable correction.", "agents")
+        session = manager.create_session(f"Teach {role_id}", role_id="agent-builder")
+        try:
+            run_id = manager.start(session["id"], correction, teaching=role)
+        except HarnessError:
+            manager.store.delete_session(session["id"])
+            raise
+        return {"session_id": session["id"], "run_id": run_id}
 
     @app.get("/api/agents/{role_id}/export")
     async def export(role_id: str, format: AgentFormat = Query(default="claude"), workspace: str | None = None):

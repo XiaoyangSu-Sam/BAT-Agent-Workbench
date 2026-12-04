@@ -21,7 +21,7 @@ def string(maximum=10000, minimum=0):
 class ToolRegistry:
     def __init__(self, settings, skills, *, hubs=None, session_id=None, imports=None,
                  profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None, mcp=None,
-                 user_wording=None):
+                 user_wording=None, teaching=None):
         self.entries = {}
         can_save = bool(profile and "save_request_checklist" in profile["tools"])
         writer_flow = can_save and (not profile["builtin"] or profile["id"] == "request-writer")
@@ -63,7 +63,7 @@ class ToolRegistry:
                 {"path": path, "change_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
                 ["path", "change_id"], self.files.read_diff)
             if profile["builtin"] and profile["id"] in {"general", "agent-builder"}:
-                register_builder_tools(add, profiles)
+                register_builder_tools(add, profiles, teaching=teaching)
             if team_tools is not None:
                 team_tools.register(add)
         if configured_search_provider():

@@ -18,7 +18,10 @@ def demo(client, mode="native"):
 def complete(client, session, prompt):
     response = client.post(f"/api/sessions/{session}/runs", json={"prompt": prompt})
     assert response.is_success, response.text
-    key = response.json()["run_id"]
+    return wait_for_run(client, response.json()["run_id"])
+
+
+def wait_for_run(client, key):
     for _ in range(200):
         run = client.get("/api/runs/" + key).json()
         if run["status"] not in {"running", "awaiting_approval"}:
@@ -75,6 +78,46 @@ def test_custom_writer_opens_a_saved_checklist_and_keeps_questions_read_only(set
         assert not (settings.workspace / "inventory.html").exists()
         complete(client, session, "Who can approve this request?")
         assert len(client.get("/api/request-checklists").json()["checklists"]) == 1
+
+
+def test_teaching_applies_a_reusable_correction_only_to_the_selected_role(settings):
+    source = ("---\nname: inventory-helper\ndescription: Help with access.\ntools: []\n"
+              "x-bat-request-grants: [checklist-draft]\n---\nFollow the policy.\n")
+    correction = "For future requests, start incomplete draft titles with Pending sign-off."
+
+    class TeachingModel:
+        def __init__(self, _):
+            self.step = 0
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            assert next(message["content"] for message in messages if message["role"] == "user") == correction
+            assert "create_agent" not in {schema["function"]["name"] for schema in schemas}
+            self.step += 1
+            if self.step == 1:
+                name, payload = "preview_agent", {"content": source.replace("inventory-helper", "other-helper")}
+            elif self.step == 2:
+                assert not json.loads(messages[-1]["content"])["ok"]
+                name, payload = "preview_agent", {"content": source + "Prefix incomplete new drafts with Pending sign-off.\n"}
+            elif self.step == 3:
+                name, payload = "save_agent", {"ticket": json.loads(messages[-1]["content"])["result"]["ticket"]}
+            else:
+                return {"role": "assistant", "content": "Updated the incomplete-draft title rule."}
+            return {"role": "assistant", "content": None, "tool_calls": [{"id": str(self.step), "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(payload)}}]}
+
+    with client_for(settings.root, TeachingModel) as client:
+        demo(client)
+        saved = client.post("/api/agents/save", json={"content": source}).json()["agent"]
+        payload = {"correction": correction, "workspace": str(settings.workspace), "expected_sha256": saved["sha256"]}
+        response = client.post("/api/agents/inventory-helper/teach", json=payload)
+        assert response.is_success, response.text
+        run = wait_for_run(client, response.json()["run_id"])
+        receipt = [event["data"]["content"] for event in run["events"] if event["type"] == "assistant"][-1]
+        edited = client.get("/api/agents/inventory-helper").json()
+        assert "inventory-helper.md" in receipt and "Pending sign-off" in edited["instructions"]
+        assert edited["sha256"] != saved["sha256"] and edited["tools"] == saved["tools"]
+        assert client.get("/api/agents/other-helper").json()["error"]["code"] == "unknown_agent"
+        assert client.post("/api/agents/inventory-helper/teach", json=payload).status_code == 409
 
 
 @pytest.mark.parametrize("mode", ["native", "json"])

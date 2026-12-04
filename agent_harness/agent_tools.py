@@ -3,7 +3,7 @@ from pathlib import Path
 from secrets import token_urlsafe
 
 from .agent_formats import CLAUDE_TOOLS, MAX_BODY, MAX_SOURCE, REQUEST_GRANTS, markdown
-from .agent_profiles import AGENT_DIRS, SKILL_DIRS, direct_agent_format
+from .agent_profiles import AGENT_DIRS, SKILL_DIRS, direct_agent_format, source_conflict
 from .chat_commands import AGENT_ACTIONS
 from .errors import HarnessError
 
@@ -62,7 +62,7 @@ def file_access(workspace, installed, scoped, profile, installation):
     return allowed
 
 
-def register_builder_tools(add, profiles):
+def register_builder_tools(add, profiles, *, teaching=None):
     draft = {}
     text = {"type": "string", "minLength": 1, "maxLength": MAX_SOURCE}
     formats = {"type": "string", "enum": ["claude", "codex", "copilot"]}
@@ -73,7 +73,18 @@ def register_builder_tools(add, profiles):
               "expected_sha256": {"type": "string", "pattern": "^(|[a-f0-9]{64})$"}}
 
     def preview(**args):
+        if teaching is not None:
+            args.update(format=teaching["source_format"], filename=Path(teaching["source_path"]).name,
+                        expected_sha256=teaching["sha256"])
         result = profiles.preview(**args)
+        if teaching is not None:
+            agent = result["agent"]
+            if agent["id"] != teaching["id"] or agent["source_path"] != teaching["source_path"]:
+                raise HarnessError("invalid_agent", "Keep the identity of the workspace agent being taught.", "agents")
+            if agent["sha256"] != teaching["sha256"]:
+                raise source_conflict()
+            if any(agent[key] != teaching[key] for key in ("tools", "skill_names", "model_id", "max_turns")):
+                raise HarnessError("invalid_agent", "Keep existing tools, Skills, model and turn limit when teaching.", "agents")
         args.pop("target_format", None)
         ticket = token_urlsafe(24)
         draft.clear()

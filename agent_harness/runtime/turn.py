@@ -36,7 +36,8 @@ async def deliver_writer_outcome(writer, messages, store, run_id, session_id, em
 
 async def run_turn(run_id, session_id, messages, config, tools, skills, execution,
                    store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None,
-                   claim_step=None, prompt_root=None, requested_skill=None, goal_context=None, seen_calls=None):
+                   claim_step=None, prompt_root=None, requested_skill=None, authoring_request=None,
+                   goal_context=None, seen_calls=None):
     seen = set() if seen_calls is None else seen_calls
     if config.tool_mode == "native" and not config.supports_native_tools():
         config = config.model_copy(update={"tool_mode": "disabled"})
@@ -55,8 +56,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     writer = getattr(tools, "writer", None)
     file_correction = ""
     user_prompt = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
-    creation = (AgentCreationTurn() if requested_skill and requested_skill["id"] == "create-agent"
-                and "create_agent" in tool_names else None)
+    teaching = authoring_request == "teaching"
+    creating = authoring_request == "authoring" or (requested_skill and requested_skill["id"] == "create-agent")
+    creation = (AgentCreationTurn() if (creating and "create_agent" in tool_names)
+                or (teaching and "save_agent" in tool_names) else None)
     if writer and writer.clarification:
         messages.append(writer.clarification)
         store.save_messages(session_id, messages)
@@ -122,7 +125,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if writer and writer.correction and writer.fields and not writer.saved:
             offered = [s for s in tools.schemas() if s["function"]["name"] == "save_request_checklist"]
         if creation and creation.correction and not creation.attempted and config.tool_mode == "native":
-            offered = [s for s in schemas if s["function"]["name"] in {"create_agent", "preview_agent", "save_agent"}]
+            offered = [s for s in schemas if s["function"]["name"] in {"create_agent", "preview_agent", "save_agent",
+                                                                     "read_file", "list_knowledge", "search_knowledge"}]
         view = await prepare(offered)
         budget = budget_for(view)
         if step == 0:
@@ -179,12 +183,14 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             raise HarnessError("tools_disabled", "Provider returned tools while chat-only mode is enabled.", "model")
         if creation and not calls:
             if not creation.attempted and not creation.correction and step + 1 < limit:
-                creation.correction = ("You are Agent Builder. The user selected /create agent. If they asked for a new "
-                                       "role, return a create_agent call now with a name, description and reusable "
-                                       "instructions. For an update, use its preview ticket. Omit tools for chat, and use "
-                                       "Read when the job opens a workspace file. Inputs are supplied when the role is "
-                                       "used. Follow explicit requests to preview or wait. Ask only about a decision "
-                                       "needed to define the role itself.")
+                creation.correction = ("No agent save has been observed. For an authorized request to create a role, "
+                                       "call create_agent or save an existing preview ticket. Use the smallest grants "
+                                       "for the job. If a required policy is missing or ambiguous, ask the user to select "
+                                       "it. Respect preview-only requests and ask only about material decisions.")
+                if teaching:
+                    creation.correction = ("No reusable correction has been saved. If the request clearly changes future "
+                                           "behavior, preview and save the pinned agent definition. If the requested "
+                                           "scope is unclear, ask the user to confirm it.")
                 continue
             text = reply["content"] = creation.reply(text)
         selected_edit = writer and writer.patch_keys is not None and not writer.saved and not writer.correction

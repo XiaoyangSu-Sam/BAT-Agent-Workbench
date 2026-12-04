@@ -2,6 +2,7 @@
 import json
 import re
 
+from .agent_formats import REQUEST_GRANTS
 from .agent_profiles import BUILDER, SKILL_READ
 from .errors import HarnessError
 
@@ -17,15 +18,24 @@ MODES = {
 READ_TOOLS = {"list_files", "read_file", "read_document", "list_knowledge", "search_knowledge",
               "list_request_checklists", "get_request_checklist", "search_files", "read_diff", "list_skills", "read_skill",
               "read_skill_resource", "team_board", "read_team_chat", "inspect_changes"}
-AGENT_CREATION_TOOLS = BUILDER | SKILL_READ | {"list_files", "read_file", "read_document", "search_files"}
+AGENT_CREATION_TOOLS = BUILDER | SKILL_READ | REQUEST_GRANTS["knowledge-read"] | {
+    "list_files", "read_file", "read_document", "search_files",
+}
 SIMPLE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 RESERVED = {"create", "creat", "skill", "goal", "agent", *MODES, *CREATORS}
 AGENT_ACTIONS = {"status", "list", "use", "bind", "unbind"}
 AGENT_DRAFT_REQUEST = re.compile(
-    r"(?:^|[.!?;\n])\s*(?:please\s+)?(?:"
+    r"(?:^|[.!?;\n]|\bbut\b)\s*(?:please\s+)?(?:"
     r"(?:preview|draft|design)[ -]only\b|"
     r"(?:do not|don't|don’t)\s+save\b|"
-    r"wait for (?:my|our) (?:approval|confirmation) before saving\b)"
+    r"wait for (?:my|our) (?:approval|confirmation) before saving\b)", re.I
+)
+NATURAL_AGENT_CREATION = re.compile(
+    r"^(?:(?:please|(?:can|could|would) you|help me|i (?:want|need) you to)\s+)*"
+    r"(?:create|build|make|set up)\s+(?:(?:me|us)\s+)?(?:(?:a|an|another|my|our)\s+)?"
+    r"(?:(?!(?:for|with|using|to|from|about)\b)[\w-]+\s+){0,6}"
+    r"(?:agent|assistant|expert|helper|specialist)\b"
+    r"|^(?:请)?(?:帮我|给我)?(?:创建|建立|建|做)(?:一?个)?[^。！？\n]{0,24}(?:助手|助理|专家|智能体)", re.I
 )
 
 

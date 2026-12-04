@@ -311,7 +311,10 @@ def test_fresh_general_chat_can_draft_save_and_discover_a_new_specialist(setting
     async def scenario():
         run = manager.start(manager.create_session()["id"], "Create a trace reader agent.")
         await manager.tasks[run]
-        assert store.run(run)["status"] == "completed", store.run(run)["error"]
+        result = store.run(run)
+        assert result["status"] == "completed", result["error"]
+        answer = [event["data"]["content"] for event in result["events"] if event["type"] == "assistant"][-1]
+        assert ".claude/agents/trace-reader.md" in answer and "/agent trace-reader" in answer
         assert manager.create_session("New independent chat", role_id="trace-reader")["role_id"] == "trace-reader"
 
     asyncio.run(scenario())

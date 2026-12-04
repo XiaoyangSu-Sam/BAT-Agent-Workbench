@@ -41,7 +41,7 @@ BUILTINS = {
     "general": ("General", "Help with questions, writing, analysis and tasks that call for tools or teammates.",
                 CODE | BOARD | LEAD | BUILDER | REQUEST_DRAFT | {"mcp_write", "approve_plan", "write_skill_file", "list_available_skills", "install_skills"}),
     "agent-builder": ("Agent Builder", "Create reusable agents from a description or an existing native profile.",
-                      READ | BOARD | BUILDER),
+                      READ | BOARD | BUILDER | REQUEST_GRANTS["knowledge-read"]),
     "product-manager": ("Product Manager", "Translate user intent into acceptance criteria, a plan and handoffs.",
                         READ | BOARD | LEAD | REQUEST_DRAFT),
     "request-writer": ("Request Writer", "Draft a request checklist using the workspace's reference documents.",

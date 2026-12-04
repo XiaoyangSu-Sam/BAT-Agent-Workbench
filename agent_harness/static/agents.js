@@ -302,6 +302,21 @@ const agentWorkbench = (() => {
       await requestWorkbench.open();
     });
     checklists.id = "checklistsButton";
+    const teaching = el("details");
+    const correction = el("textarea");
+    correction.rows = 3;
+    correction.maxLength = 8000;
+    const teach = workbenchButton("Send to Agent Builder", async () => {
+      if (submitting || busy) throw new Error("Finish or stop the current task before teaching an agent.");
+      if (!mayDiscard()) return;
+      const agent = entry(), text = correction.value.trim();
+      if (!text) { correction.focus(); return; }
+      const data = await result(api(agentPath() + "/teach", {workspace, correction: text, expected_sha256: agent.sha256}));
+      if (!data) return;
+      dialog.close();
+      await loadSession(data.session_id);
+    });
+    teaching.append(el("summary", "Teach future behavior"), labeledControl("Reusable correction", correction), teach);
 
     function syncControls() {
       preview.disabled = !ready(); save.disabled = !canSave();
@@ -391,6 +406,7 @@ const agentWorkbench = (() => {
       load.disabled = chat.disabled = switchChat.disabled = previewExport.disabled = exportFile.disabled = !agent;
       copy.hidden = !agent?.builtin;
       checklists.hidden = !agent?.tools?.some(tool => ["save_request_checklist", "audit_request_checklist"].includes(tool));
+      teaching.hidden = agent?.builtin !== false;
       status.textContent = "";
       if (!agent) return false;
       // A workspace role already carries its source path in the catalog. Built-ins also have a packaged fallback.
@@ -406,6 +422,7 @@ const agentWorkbench = (() => {
     role.onchange = () => {
       if (nativeMode && !mayDiscard()) { role.value = selectedId; return; }
       selectedId = role.value;
+      correction.value = "";
       selectRole(nativeMode);
     };
     const changed = () => { invalidate(); status.textContent = ""; };
@@ -436,7 +453,7 @@ const agentWorkbench = (() => {
     const exports = el("div", undefined, "agent-actions"); exports.append(labeledControl("Export as", exportFormat), previewExport, exportFile);
     const exportSection = el("section", undefined, "agent-export");
     exportSection.append(el("h3", "Export profile"), exports, exportedField);
-    dialog.replaceChildren(header, labeledControl("Workspace agent", role), facts, actions, definition, status, exportSection,
+    dialog.replaceChildren(header, labeledControl("Workspace agent", role), facts, actions, teaching, definition, status, exportSection,
       notes("Catalog warnings", catalogWarnings));
     setEditor(false);
     await selectRole(editSelected);
