@@ -1,6 +1,6 @@
 # Agent Lab
 
-v0.11.3
+v0.11.4
 
 Agent Lab is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
 
@@ -25,7 +25,7 @@ Open [the local workbench](http://127.0.0.1:8765). Leave the terminal open while
 
 ## Work with a model
 
-Enter the endpoint and model ID from your OpenAI-compatible service. Supply an API key if the service requires one. **Find models** can list available IDs. Choose **Test connection**, then **Open workspace**. You can save multiple connections and switch models from chat.
+Enter your OpenAI-compatible endpoint and any required API key. Choose a model with **Find models** or type its ID. **Test connection** shows the service's available capacity information and the result of a short chat check. Leave the output budget blank for automatic use of the available capacity, then choose **Save & use model**. Extra output checks are optional. You can save multiple connections and switch models from chat. [Reading the results](docs/connections.md#what-the-workbench-can-learn-automatically)
 
 Choose **Open workspace without a model** to browse files, edit code and inspect installed Skills. To try a coding task once connected, ask: “Read this script, explain what it does, and run its tests.” The activity panel shows tool calls and their results. You choose when the agent needs approval to edit or execute.
 
@@ -55,7 +55,7 @@ Send `/goal` followed by the outcome and how to check it. Agent Lab keeps workin
 
 ## Guides
 
-- [Apply the cumulative v0.11.3 migration ZIP with Copilot](docs/updates/v0.11.3.md)
+- [Apply the cumulative v0.11.4 migration ZIP with Copilot](docs/updates/v0.11.4.md)
 - [Workspace, MCP and agent implementation plan](docs/implementation-plan-v0.11.md)
 - [Understand General, role prompts and the context audit](docs/context-audit.md)
 - [Browse the bundled Skills, upstream sources and licenses](docs/bundled-skills.md)

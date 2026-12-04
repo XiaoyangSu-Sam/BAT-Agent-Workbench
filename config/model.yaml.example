@@ -13,6 +13,8 @@ timeout: 180
 connect_timeout: 10
 max_retries: 2
 max_tokens: 4096
+# Set true to use the deployment's reported output capacity and available room.
+auto_output: false
 tool_mode: native  # native | json (explicit fallback) | disabled (chat only)
 # Preserve same-turn reasoning for native tools. Omit to use the model default.
 # preserve_tool_reasoning: false

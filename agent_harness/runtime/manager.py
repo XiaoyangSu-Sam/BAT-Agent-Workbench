@@ -14,6 +14,7 @@ from ..goals import GoalRun, Goals, STOP_ERRORS
 from ..request_knowledge import RequestKnowledge
 from ..hub_routes import HubSessions
 from ..mcp_connections import McpConnections
+from ..model_settings import remember_enforced_output
 from ..skill_import_routes import SkillImports, run_worker
 from ..teams import Teams
 from ..team_tools import TeamTools
@@ -171,16 +172,21 @@ class RunManager:
         self.budgets[key] = budget
         self.tasks[key] = asyncio.create_task(self._run(
             key, session, messages, config, secrets, execution, execution.approval_mode == "all", profile, budget,
-            command, requested_skill, goal))
+            command, requested_skill, goal, model_id))
         return key
 
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
-                   command, requested_skill, goal):
+                   command, requested_skill, goal, model_id):
         session_id = session["id"]
         pursuit = None
         async def emit(kind, data):
             safe = clean(data, secrets)
             self.store.event(key, kind, safe)
+            if kind == "output_budget_adjusted" and data["scope"] == "turn" and data["reason"] == "output_limit_rejected":
+                try:
+                    remember_enforced_output(self.settings, model_id, config, data["output_tokens"])
+                except (OSError, ValueError, HarnessError):
+                    self.store.event(key, "capability_save_failed", {"message": "Could not save the observed output limit."})
             if pursuit is not None:
                 await pursuit.observe(kind, safe)
         async def approve(call_id, name, args):

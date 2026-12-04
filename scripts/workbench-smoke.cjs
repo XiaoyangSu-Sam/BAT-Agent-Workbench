@@ -73,7 +73,7 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
  assert.equal(await page.locator("#enterWorkspace").isDisabled(),true);
  await page.fill("#endpoint",modelOrigin + "/v1");
  await page.click("#findModels");await page.locator("#discoveredModels").waitFor({state:"visible"});
- await page.selectOption("#discoveredModels","qa-model");assert.equal(await page.locator("#contextWindow").inputValue(),"32768");
+ await page.selectOption("#discoveredModels","qa-model");assert.equal(await page.locator("#contextWindow").inputValue(),"");
  await page.click("#testConnection");await page.locator("#connectionResult.success").waitFor();
  await page.fill("#modelName","qa-model-updated");assert.equal(await page.locator("#enterWorkspace").isDisabled(),true);
  await page.fill("#apiKey","qa-only-temporary-key");await page.click("#testConnection");
@@ -194,6 +194,9 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
  await page.fill("#endpoint",modelOrigin + "/secondary/v1");
  await page.fill("#modelName","nvidia/nemotron-3.5-super-vl-120b-a12b");
  await page.click("#testConnection");await page.locator("#connectionResult.success").waitFor();
+ assert.match(await page.locator("#connectionResult > strong").innerText(), /^Reached /);
+ assert.doesNotMatch(await page.locator("#connectionResult").innerText(), /Verified ·/);
+ await page.locator("#probeResults").getByText("Quick check · Output truncated").waitFor();
  await page.click("#enterWorkspace");
  await page.waitForFunction(()=>document.querySelector("#model").value==="secondary");
  await page.locator("#providerBadge[data-state=online]").waitFor();

@@ -28,13 +28,14 @@ If a working curl request uses a custom path, select **Exact request URL** on th
 | timeout | 180 | Total time bound for each request attempt, seconds |
 | connect_timeout | 10 | Connection timeout, seconds |
 | max_retries | 2 | 0–5, only transient model requests |
-| max_tokens | 4096 | Requested maximum output tokens |
+| max_tokens | 4096 | Positive maximum requested in manual mode. A service or context limit may reduce the effective request. |
+| auto_output | false in existing configurations | New connections in the workbench use automatic budgeting. Saved manual settings keep their existing value. |
 | tool_mode | native | native, json or disabled |
 | trust_env | true | Honor proxy/certificate environment |
 | context_window | null | Optional confirmed model capacity, 1,024–10,000,000 tokens |
 | preserve_tool_reasoning | null | Auto for the canonical Nemotron 3.5 Super VL model ID. Set true or false to override native tool continuation per connection. |
 
-A configured `context_window` also guides automatic compaction. Agent Lab estimates the input budget and reserves room for `max_tokens`. The endpoint's tokenizer can produce a different count. An explicit context overflow triggers one tighter handoff and model request. Transport retries for transient failures retain their own limit. [Context compaction](context-compaction.md)
+The saved capability report records the target, check time and available evidence for that deployment. Enter a manual context window only when you know the deployment capacity. A context window and an output ceiling are separate limits. The local context manager estimates the input and uses the effective output budget sent with the request. The endpoint's tokenizer determines actual usage. [Context compaction](context-compaction.md)
 
 ### Execution fields
 
@@ -67,10 +68,11 @@ Errors use {error:{code,message,stage,retryable,...}}. Validation errors never e
 | --- | --- |
 | GET /health | Status and version |
 | GET /api/config | Includes `web_search_provider` as `searxng`, `brave`, or null. Search credentials and the SearXNG URL stay on the server. |
-| POST /api/models/test | Test unsaved connection; one actual chat request, no persistence |
+| POST /api/models/test | Read available deployment metadata and test a draft using a short chat. Returns a capability report and a temporary check ID for this target. |
+| POST /api/models/probe | On demand, submit the tested draft, check ID and selected output allowance. Returns an updated report and distinguishes the requested allowance from observed output usage. |
 | POST /api/models/{id}/check | Probe a saved connection with a short chat request using its own settings |
 | POST /api/models/discover | Discover model identifiers via sibling /models |
-| POST /api/models | Save/add/update a named model and make it default |
+| POST /api/models | Save the connection and its matching checked capabilities, then make it the default. |
 | POST /api/diagnostics/{id} | Chat + synthetic tool round-trip diagnostic |
 | POST /api/diagnostics/{id}/vision | Test a saved native model with a generated image and an echo tool. Returns `vision_tools` and a status message. |
 | GET /api/workspace/state | Current absolute working directory and opaque workspace revision. |

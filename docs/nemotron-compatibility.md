@@ -19,8 +19,8 @@ The deployment must parse model output into structured tool calls. NVIDIA's mode
 
 ## Transport and failures
 
-- The saved-model indicator uses a short chat probe. A valid response that exhausts its small output budget can establish reachability. Test connection still requires a complete text reply. Test model and tools checks the separate tool round trip.
-- Reasoning uses output tokens in the NVIDIA deployment. If a full request ends with `finish_reason: length`, the task reports the limit and discards the incomplete response before dispatching tools. Adjust **Max output tokens** in Advanced settings to a budget allowed by your deployment.
+- The saved-model indicator and quick connection test can establish reachability when a short probe exhausts its allowance. The report distinguishes truncation from a complete text reply. Test model and tools checks the separate tool round trip.
+- Reasoning uses output tokens in the NVIDIA deployment. If a full request ends with `finish_reason: length`, the task reports the limit and discards the incomplete response before dispatching tools. In Advanced settings, leave **Your output budget** blank for automatic sizing, or enter a manual budget allowed by your deployment.
 - HTTP status, timeout, invalid JSON, malformed completion and unexpected SSE have distinct errors. A gateway that streams despite `stream: false` is rejected from its response headers. The HTTP client uses the configured proxy and certificate settings. Redirects are reported without forwarding credentials.
 - Model requests use bounded timeouts and retry eligible temporary failures. The transport does not retry local tool side effects. The activity log records observed request phases, latency and an upstream request ID when available. It does not send or display model credentials.
 - Model context capacity depends on the actual served profile. Use a verified deployment value or compatible model-list metadata for the context ring. The ring labels the separate local character limit.

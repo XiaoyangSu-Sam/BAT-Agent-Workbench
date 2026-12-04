@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.11.4
+
+- Test connection shows the deployment's reported context window, output ceiling and parameter list when available. Additional short-answer probes show the requested allowance and observed output separately.
+- New connections support automatic output budgeting. Existing manual budgets carry over. Context management and model requests share the effective allowance.
+- The M11 transfer stage updates v0.11.3 installations. [Migration and acceptance](docs/updates/v0.11.4.md)
+
 ## v0.11.3
 
 - Request Writer can resolve an edit across a clarification and preserve unrelated checklist fields and source citations.

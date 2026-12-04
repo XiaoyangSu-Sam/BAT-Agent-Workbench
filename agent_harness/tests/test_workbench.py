@@ -31,6 +31,8 @@ def test_connection_uses_http_and_does_not_save_draft(settings, key):
     requests = []
     def handle(request):
         requests.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": [{"id": "custom-model"}]})
         body = json.loads(request.content)
         assert body["model"] == "custom-model"
         assert "tools" not in body
@@ -42,7 +44,7 @@ def test_connection_uses_http_and_does_not_save_draft(settings, key):
     with client_for(settings.root, factory) as client:
         report = client.post("/api/models/test", json=value)
         assert report.status_code == 200 and report.json()["connected"]
-        assert len(requests) == 1
+        assert [r.method for r in requests] == ["GET", "POST"]
         assert not (settings.root / "config/environment.yaml").exists()
         assert client.get("/api/config").json()["setup_required"]
         assert client.post("/api/models", json=value).status_code == 200
@@ -58,6 +60,8 @@ def test_custom_endpoint_404_is_fixed_by_exact_mode_and_survives_reload(settings
 
     def handle(request):
         requests.append(str(request.url))
+        if request.method == "GET":
+            return httpx.Response(404)
         body = json.loads(request.content)
         assert request.headers["content-type"] == "application/json"
         assert "authorization" not in request.headers
@@ -82,7 +86,7 @@ def test_custom_endpoint_404_is_fixed_by_exact_mode_and_survives_reload(settings
         cfg = client.app.state.settings.model()
         assert cfg.url() == endpoint and cfg.api_key == ""
         assert client.post("/api/models/test", json=value).json()["connected"]
-    assert requests == [endpoint.rstrip("/") + "/v1/chat/completions", endpoint, endpoint]
+    assert requests == [endpoint.rstrip("/") + "/v1/models", endpoint.rstrip("/") + "/v1/chat/completions", endpoint, endpoint]
 
 
 def test_failed_connection_and_invalid_input_do_not_echo_key(settings):
@@ -128,8 +132,10 @@ def test_saved_model_checks_use_the_selected_endpoint_and_credential(settings, m
     assert seen == [("https://alpha.invalid/v1/chat/completions", "alpha", None),
                     ("https://beta.invalid/custom", "beta", "Bearer fixture-secondary-key")]
 
-def test_nemotron_reasoning_exhaustion_is_reachable_only_for_short_probe(settings):
+def test_reasoning_exhaustion_establishes_reachability_for_bounded_checks(settings):
     def handle(request):
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": []})
         budget = json.loads(request.content)["max_tokens"]
         return httpx.Response(200, json={
             "choices": [{"finish_reason": "length", "message": {
@@ -143,7 +149,11 @@ def test_nemotron_reasoning_exhaustion_is_reachable_only_for_short_probe(setting
              "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"}
     with client_for(settings.root, factory) as client:
         full = client.post("/api/models/test", json=value)
-        assert full.status_code == 400 and full.json()["error"]["code"] == "output_truncated"
+        assert full.status_code == 200 and full.json()["connected"]
+        assert full.json()["reply_status"] == "output_truncated"
+        probe = full.json()["capabilities"]["quick_probe"]
+        assert (probe["status"], probe["requested"], probe["generated"]) == ("truncated", 256, 256)
+        assert full.json()["capabilities"]["max_output_tokens"] is None and "Work in progress" not in full.text
         assert client.post("/api/models", json=value).status_code == 200
         short = client.post("/api/models/nemotron/check", json={})
         assert short.status_code == 200 and short.json()["connected"]

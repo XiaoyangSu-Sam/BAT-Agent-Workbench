@@ -95,11 +95,33 @@ function initAppEvents(){
  for(const button of document.querySelectorAll("[data-panel]"))button.onclick=()=>{
  for(const other of document.querySelectorAll("[data-panel]"))other.classList.toggle("active",other===button);
  for(const id of ["output","changes","events"])$(id).classList.toggle("hidden",id!==button.dataset.panel);};
- $("diagnose").onclick=async()=>{
- if(!$("model").value)return;$("diagnosticDialog").showModal();$("diagnosticStatus").textContent="Testing chat and tool calls with real requests…";$("diagnosticResult").textContent="";$("diagnose").disabled=true;
- try{const data=await api("/diagnostics/"+encodeURIComponent($("model").value),{});$("diagnosticStatus").textContent=data.tools==="passed"?"Chat and tool round-trip passed":data.tools==="disabled"?"Chat works. Tools are disabled for this connection.":data.mode==="offline"?"Offline demo · No real model was tested":"Chat works, but tool support is not confirmed. Check the model service’s tool parser or select JSON protocol in connection settings.";$("diagnosticResult").textContent=JSON.stringify(data,null,2);}
- catch(e){$("diagnosticStatus").textContent="Check failed";$("diagnosticResult").textContent=e.message+"\n\n"+(e.details?.suggestions||[]).join("\n");}
- finally{$("diagnose").disabled=busy;}};
+ let diagnosticCheck=null;
+ $("diagnose").onclick=()=>{
+  if(!$("model").value)return;
+  $("diagnosticStatus").textContent="";$("diagnosticResult").textContent="";
+  $("runDiagnostic").disabled=false;$("diagnosticDialog").showModal();
+ };
+ $("runDiagnostic").onclick=async()=>{
+  if(diagnosticCheck || busy)return;
+  const check=new AbortController();
+  diagnosticCheck=check;$("runDiagnostic").disabled=true;
+  $("diagnosticStatus").textContent="Testing chat and tool calls…";$("diagnosticResult").textContent="";
+  try{
+   const data=await api("/diagnostics/"+encodeURIComponent($("model").value),{},"POST",check.signal);
+   if(check.signal.aborted)return;
+   let message="Chat works. The tool round trip was not confirmed.";
+   if(data.mode==="offline")message="Offline demo · No real model was tested";
+   else if(data.tools==="passed")message="Verified · Chat and tool round trip passed.";
+   else if(data.tools==="disabled")message="Chat works. Tools are disabled for this connection.";
+   else if(data.message)message+=" "+data.message;
+   $("diagnosticStatus").textContent=message;$("diagnosticResult").textContent=JSON.stringify(data,null,2);
+  }catch(e){
+   if(!check.signal.aborted){$("diagnosticStatus").textContent="Check failed";$("diagnosticResult").textContent=[e.message,...(e.details?.suggestions||[])].join("\n");}
+  }finally{
+   if(diagnosticCheck===check){diagnosticCheck=null;$("runDiagnostic").disabled=false;}
+  }
+ };
+ $("diagnosticDialog").addEventListener("close",()=>{diagnosticCheck?.abort();diagnosticCheck=null;});
  $("closeDiagnostic").onclick=()=>$("diagnosticDialog").close();
  $("export").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({run_id:runId,events},null,2)],{type:"application/json"}));const a=el("a");a.href=url;a.download="Agentlab-run-"+(runId||"empty")+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 }

@@ -1,4 +1,5 @@
 import os
+import hmac
 import re
 import sys
 import uuid
@@ -7,6 +8,8 @@ from urllib.parse import urlsplit, urlunsplit
 import yaml
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 from typing import Literal
+from .capabilities import EndpointCapabilities
+from .capability_scope import scope_binding
 from .errors import HarnessError
 from .runtime.web_search import configured_search_provider
 
@@ -21,11 +24,60 @@ class ModelConfig(BaseModel):
     timeout: float = Field(default=180, gt=0, le=1800)
     connect_timeout: float = Field(default=10, gt=0, le=120)
     max_retries: int = Field(default=2, ge=0, le=5)
-    max_tokens: int = Field(default=4096, gt=0, le=131072)
+    max_tokens: int = Field(default=4096, gt=0)
+    auto_output: bool = False
+    capabilities: EndpointCapabilities | None = None
+    capability_binding: str | None = None
     tool_mode: Literal["native", "json", "disabled"] = "native"
     trust_env: bool = True
     context_window: int | None = Field(default=None, ge=1024, le=10000000)
     preserve_tool_reasoning: bool | None = None
+
+    @field_validator("max_tokens", mode="before")
+    @classmethod
+    def reject_boolean_budget(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("The output allowance must be a positive token count.")
+        return value
+
+    def active_capabilities(self):
+        evidence = self.capabilities
+        if evidence is None or evidence.model != self.model or self.provider == "fake":
+            return None
+        try:
+            url = self.url()
+        except HarnessError:
+            return None
+        return evidence if evidence.endpoint == url else None
+
+    def effective_context_window(self):
+        evidence = self.active_capabilities()
+        reported = evidence.context_window if evidence else None
+        return min((n for n in (self.context_window, reported) if n is not None), default=None)
+
+    def output_ceiling(self):
+        evidence = self.active_capabilities()
+        limits = (evidence.max_output_tokens, evidence.enforced_output_limit) if evidence else ()
+        if not self.auto_output:
+            limits = (*limits, self.max_tokens)
+        return min((n for n in limits if n is not None), default=4096)
+
+    def output_parameter(self):
+        evidence = self.active_capabilities()
+        if evidence is None:
+            return "max_tokens"
+        rejected = evidence.rejected_parameters
+        if evidence.output_token_parameter and evidence.output_token_parameter not in rejected:
+            return evidence.output_token_parameter
+        parameters = evidence.supported_parameters
+        if parameters is None:
+            return "max_tokens" if "max_tokens" not in rejected else None
+        return next((field for field in ("max_completion_tokens", "max_tokens")
+                     if field in parameters and field not in rejected), None)
+
+    def supports_native_tools(self):
+        evidence = self.active_capabilities()
+        return evidence is None or evidence.supported_parameters is None or "tools" in evidence.supported_parameters
 
     def continues_tool_reasoning(self):
         if self.tool_mode != "native":
@@ -133,11 +185,27 @@ class Settings:
     def state_dir(self):
         return self.root / ".harness"
 
+    def bind_capabilities(self, config, evidence):
+        if evidence is not None and (evidence.endpoint, evidence.model) != (config.url(), config.model):
+            raise HarnessError("stale_capability_check", "Test this endpoint and model again.", "configuration")
+        config.capability_binding = scope_binding(config, self.state_dir, create=True) if evidence is not None else None
+        config.capabilities = evidence
+        return config
+
     def model(self, name=None):
         key = name or self.default_model
         if key not in self.models:
             raise HarnessError("model_not_configured", "Configure a model, or start with --demo.", "configuration")
-        return self.models[key].model_copy(deep=True)
+        config = self.models[key].model_copy(deep=True)
+        expected = None
+        if config.capability_binding and config.active_capabilities() is not None:
+            try:
+                expected = scope_binding(config, self.state_dir)
+            except HarnessError:
+                pass  # An unavailable credential can be corrected from the settings screen.
+        if expected is None or not hmac.compare_digest(expected.encode(), config.capability_binding.encode()):
+            config.capabilities = config.capability_binding = None
+        return config
 
     def public(self):
         def ready(model):
@@ -148,14 +216,16 @@ class Settings:
                 return True
             except HarnessError:
                 return False
-        return {"models": [{**v.model_dump(exclude={"api_key"}), "id": k, "model": v.model, "provider": v.provider,
-                            "tool_mode": v.tool_mode, "endpoint": v.endpoint,
-                            "credential_configured": bool(v.api_key),
-                            "credential_env": v.api_key.lstrip("$").strip("{}") if v.api_key.startswith("$") else "",
-                            "ready": ready(v), "context_window": v.context_window}
-                           for k, v in self.models.items()],
+        models = []
+        for name in self.models:
+            model = self.model(name)
+            models.append({**model.model_dump(exclude={"api_key", "capability_binding"}), "id": name,
+                           "credential_configured": bool(model.api_key),
+                           "credential_env": model.api_key.lstrip("$").strip("{}") if model.api_key.startswith("$") else "",
+                           "ready": ready(model)})
+        return {"models": models,
                 "default_model": self.default_model,
                 "web_search_provider": configured_search_provider(),
-                "setup_required": not any(ready(m) for m in self.models.values()),
+                "setup_required": not any(model["ready"] for model in models),
                 "workspace": str(self.workspace), "workspace_revision": self.workspace_revision,
                 "execution": self.execution.model_dump()}

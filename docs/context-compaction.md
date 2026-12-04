@@ -4,12 +4,12 @@ Agent Lab shortens the history sent to the model as a conversation grows. Keep u
 
 ## When a handoff happens
 
-Before each model step, Agent Lab counts the serialized messages and the effective tool definitions. Native definitions are counted in the tools field and JSON-mode definitions in the system message. Agent Lab normally starts compacting at 85% of the smaller applicable input allowance and aims to leave room for several more exchanges.
+Before each model step, Agent Lab counts the serialized messages and the effective tool definitions. Native definitions are counted in the tools field and JSON-mode definitions in the system message. It normally starts compacting when the input exceeds 85% of the local character limit or exceeds the model's estimated input allowance. While selecting history it initially sets aside up to 512 output tokens, capped at a quarter of a small model window. After selecting the input it can use the remaining space up to the applicable output ceiling.
 
 | Setting | How Agent Lab uses it |
 | --- | --- |
 | **Local character limit** | The installation's **max_context_chars** bounds the serialized working input. |
-| **Model context window** | When configured, Agent Lab reserves the actual **Max output tokens** and estimates input at three serialized characters per token, plus 16 tokens for message formatting. The endpoint's tokenizer determines the actual usage. |
+| **Model context window** | A reported or entered window guides how much input and output fit together. Automatic mode fits the ordinary request to the prepared input and deployment limits. Manual mode respects the chosen output budget. The receipt reports the allowance actually requested. The endpoint's tokenizer determines actual usage. |
 | **Unreported model capacity** | Agent Lab uses the local character limit. A specific context-length rejection from the endpoint can trigger one smaller retry of the model step. |
 
 Each handoff records a bounded account of earlier work and keeps recent exchanges. The latest user request stays intact. If you pause a goal to give Agent Lab a restriction or correction, its next rounds retain your latest substantive message in full. The **/goal resume** command remains visible in the transcript and the runtime distinguishes it from those instructions. The runtime supplies the current role, tool list, selected Skills and goal state from their normal sources. A historical note cannot supply approval or establish that an action succeeded.

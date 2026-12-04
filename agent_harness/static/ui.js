@@ -54,12 +54,12 @@ function setRunStatus(state) {
  badge.setAttribute("aria-label", badge.title);
 }
 const toolLabels={list_available_skills:"List importable Skills",install_skills:"Install Skills",write_skill_file:"Write Skill file",list_files:"Explore files",read_file:"Read file",search_files:"Search code",web_search:"Search the web",write_file:"Write file",edit_file:"Edit code",run_command:"Run command",run_python_script:"Run Python",run_notebook:"Run notebook",list_skills:"List Skills",read_skill:"Read Skill",read_skill_resource:"Read Skill resource"};
-async function api(path,body,method=body===undefined?"GET":"POST"){
+async function api(path,body,method=body===undefined?"GET":"POST",signal){
  const upload=body instanceof File;
  const revision=path==="/config"||path==="/workspace/state"?null:config?.workspace_revision;
  const headers={"Content-Type":upload?"application/zip":"application/json","X-Harness-Token":token};
  if(revision)headers["X-BAT-Workspace-Revision"]=revision;
- const r=await fetch("/api"+path,{method,headers,body:upload?body:JSON.stringify(body)});
+ const r=await fetch("/api"+path,{method,headers,body:upload?body:JSON.stringify(body),signal});
  const data=await r.json();
  if(revision&&revision!==config?.workspace_revision)throw new Error("The working directory changed while this request was in progress.");
  if(!r.ok){
@@ -462,10 +462,16 @@ function renderContext(){
   detail = `Last request used ${total.toLocaleString()} / ${limit.toLocaleString()} tokens (${percent}%). `
    + `Input ${prompt_tokens.toLocaleString()}, output ${completion_tokens.toLocaleString()}.`;
  } else if (localKnown) {
-  detail = `Local input used ${characters.toLocaleString()} / ${character_limit.toLocaleString()} characters (${percent}%). `
-   + "Model token usage or context capacity is unavailable.";
+  detail = `Local input used ${characters.toLocaleString()} / ${character_limit.toLocaleString()} characters (${percent}%). `;
+  detail += Number.isFinite(prompt_tokens) && Number.isFinite(completion_tokens)
+   ? `Service usage: input ${prompt_tokens.toLocaleString()}, output ${completion_tokens.toLocaleString()} tokens. Context capacity is unknown.`
+   : "Model token usage or context capacity is unavailable.";
  } else {
   detail = "Context usage appears after a request. Set the model's confirmed context window in connection settings if it is unavailable.";
+ }
+ if (contextUsage.reserved_output_tokens > 0) {
+  detail += " Output allowance reserved: " + contextUsage.reserved_output_tokens.toLocaleString() + " tokens";
+  detail += contextUsage.output_parameter ? " (" + contextUsage.output_parameter + ")." : ".";
  }
  gauge.title = detail;
  gauge.setAttribute("aria-label", label + (percent === null ? " unknown" : " " + percent + " percent"));

@@ -2,7 +2,7 @@ import asyncio
 import hashlib
 import json
 import time
-from .compaction import WorkingContext, limit_error
+from .compaction import WorkingContext, available_output_tokens, estimated_prompt_tokens, limit_error
 from .change_receipts import unconfirmed_file_claim
 from .context import system_prompt, json_action
 from .model import ModelClient
@@ -14,7 +14,11 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                    store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None,
                    claim_step=None, prompt_root=None, requested_skill=None, goal_context=None, seen_calls=None):
     seen = set() if seen_calls is None else seen_calls
-    client = model_factory(config)
+    if config.tool_mode == "native" and not config.supports_native_tools():
+        config = config.model_copy(update={"tool_mode": "disabled"})
+    # A factory may keep state across tool steps. Give it a private configuration for per-request limits.
+    request_config = config.model_copy(update={"auto_output": False, "max_tokens": config.output_ceiling()})
+    client = model_factory(request_config)
     schemas = [] if config.tool_mode == "disabled" else tools.schemas()
     tool_names = [schema["function"]["name"] for schema in schemas]
     profile = profile or getattr(tools, "profile", None)
@@ -23,7 +27,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     base_instruction = system_prompt(skills, config.tool_mode, profile, tool_names=tool_names,
                                      hub_status=tools.hub_status, prompt_root=prompt_root, requested_skill=requested_skill)
     schema_prompt = "\nTools:\n" + json.dumps(schemas) if config.tool_mode == "json" and schemas else ""
-    context = WorkingContext(store, session_id, messages, config, execution, schemas, client, prompt_root)
+    context = WorkingContext(store, session_id, messages, config, execution, client, prompt_root)
     writer = getattr(tools, "writer", None)
     file_correction = ""
     user_prompt = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
@@ -42,7 +46,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         store.save_messages(session_id, messages)
         await emit("assistant", {"content": result, "request_downloads": urls})
 
-    async def prepare(**retry):
+    async def prepare(offered, **retry):
+        request_config.max_tokens = context.output_limit
         goal = goal_context() if callable(goal_context) else goal_context
         instruction = base_instruction + ("\n\n" + goal if goal else "") + schema_prompt
         if file_correction:
@@ -56,17 +61,53 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             user_index = max(i for i, message in enumerate(messages) if message["role"] == "user")
             wire_input = list(messages)
             wire_input[user_index] = {**messages[user_index], "content": messages[user_index]["content"] + writer.form_context}
-        return await context.prepare(wire_input, instruction, emit, **retry)
+        return await context.prepare(wire_input, instruction, offered, emit, **retry)
 
-    async def usage(view):
-        await emit("context_usage", {"model": config.model, "model_context_window": config.context_window,
+    async def usage(view, budget):
+        await emit("context_usage", {"model": config.model, "model_context_window": context.context_window,
                    "characters": view.characters, "character_limit": execution.max_context_chars,
-                   "estimated_prompt_tokens": (view.characters + 2) // 3 + 16, "reserved_output_tokens": config.max_tokens})
+                   "output_parameter": config.output_parameter() if config.provider != "fake" else None,
+                   "estimated_prompt_tokens": estimated_prompt_tokens(view.characters), "reserved_output_tokens": budget})
+
+    def budget_for(view):
+        return available_output_tokens(view.characters, context.context_window, context.output_limit)
+
+    async def retry_view(exc, view, budget, offered):
+        if exc.code == "output_limit_rejected":
+            limit = exc.details.get("enforced_output_limit")
+            if type(limit) is not int or not 0 < limit < budget:
+                raise exc
+            context.output_limit = limit
+            adjusted, scope = limit, "turn"
+        else:
+            window = exc.details.get("model_context_window")
+            if window:
+                context.context_window = min(window, context.context_window or window)
+            remaining = exc.details.get("remaining_output_tokens")
+            adjusted = budget_for(view)
+            if remaining is not None:
+                adjusted = min(remaining, adjusted)
+            if not 0 < adjusted < budget:
+                view = await prepare(offered, rejection=exc, rejected_chars=view.characters)
+                adjusted = min(budget, budget_for(view))
+            scope = "request"
+        if adjusted < 1:
+            raise limit_error() from exc
+        if adjusted != budget:
+            await emit("output_budget_adjusted", {"scope": scope, "reason": exc.code, "previous_output_tokens": budget,
+                                                 "output_tokens": adjusted})
+        return view, adjusted
 
     for step in range(limit):
         if claim_step is not None:
             claim_step()
-        view = await prepare()
+        offered = schemas
+        if writer and writer.correction and writer.fields and not writer.saved:
+            offered = [s for s in tools.schemas() if s["function"]["name"] == "save_request_checklist"]
+        if creation and creation.correction and not creation.attempted and config.tool_mode == "native":
+            offered = [s for s in schemas if s["function"]["name"] in {"create_agent", "preview_agent", "save_agent"}]
+        view = await prepare(offered)
+        budget = budget_for(view)
         if step == 0:
             await emit("context_prepared", {
                 "system_prompt_sha256": hashlib.sha256(view.wire[0]["content"].encode("utf-8")).hexdigest(),
@@ -75,7 +116,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 "preloaded_skill_ids": [item["id"] for item in getattr(skills, "preloaded", ())],
                 "requested_skill_id": requested_skill["id"] if requested_skill else None,
             })
-        await usage(view)
+        await usage(view, budget)
         await emit("step", {"number":step+1, "limit":limit})
         started = time.monotonic()
         outcome = "failed"
@@ -83,20 +124,18 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         try:
             for context_attempt in range(2):
                 try:
-                    offered = schemas
-                    if writer and writer.correction and writer.fields and not writer.saved:
-                        offered = [s for s in tools.schemas() if s["function"]["name"] == "save_request_checklist"]
-                    if creation and creation.correction and not creation.attempted and config.tool_mode == "native":
-                        offered = [s for s in schemas if s["function"]["name"] in {"create_agent", "preview_agent", "save_agent"}]
+                    request_config.max_tokens = budget
                     reply = await client.complete(view.wire, offered, emit, tools=bool(offered))
                     break
                 except HarnessError as exc:
-                    if exc.code != "model_context_overflow":
+                    if exc.code not in {"model_context_overflow", "output_limit_rejected"}:
                         raise
                     if context_attempt:
-                        raise limit_error() from exc
-                    view = await prepare(rejection=exc, rejected_chars=view.characters)
-                    await usage(view)
+                        if exc.code == "model_context_overflow":
+                            raise limit_error() from exc
+                        raise
+                    view, budget = await retry_view(exc, view, budget, offered)
+                    await usage(view, budget)
             outcome = "received"
         except HarnessError:
             if writer and (writer.saved or writer.failed):
@@ -109,7 +148,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             elapsed_ms = max(0, round((time.monotonic()-started)*1000))
             await emit("model_wait_finished", {"step":step+1, "elapsed_ms":elapsed_ms, "outcome":outcome})
         if reply.get("_usage"):
-            await emit("token_usage", {"model":config.model, "model_context_window":config.context_window, **reply["_usage"]})
+            await emit("token_usage", {"model":config.model, "model_context_window":context.context_window, **reply["_usage"]})
         reasoning = reply.get("_reasoning")
         await emit("reasoning", {"content":reasoning, "available":bool(reasoning)})
         calls = reply.get("tool_calls", [])

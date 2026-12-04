@@ -34,20 +34,19 @@ def network_error(exc):
     return HarnessError("network_error", "A network connection could not be completed.", "network", True,
         suggestions=["Check the endpoint, VPN and proxy settings.", "Check the server's routing, firewall and IP allowlist requirements."])
 
-def context_overflow(body):
+def _error_payload(body):
     try:
         payload = json.loads(body)
     except (ValueError, UnicodeError, RecursionError):
-        return None
+        return {}
     if not isinstance(payload, dict):
-        return None
+        return {}
     error = payload.get("error", payload.get("detail", payload))
-    if isinstance(error, dict):
-        codes = {str(error.get(k, "")).lower() for k in ("code", "type")}
-        text = error.get("message", "")
-    else:
-        codes, text = set(), error
-    text = text.lower() if isinstance(text, str) else ""
+    return error if isinstance(error, dict) else {"message": error}
+
+
+def _context_overflow(error, text):
+    codes = {str(error.get(k, "")).lower() for k in ("code", "type")}
     if not codes.intersection({"context_length_exceeded", "context_window_exceeded", "prompt_too_long",
                                "context_length_error", "exceed_context_size_error"}):
         if not re.search(r"maximum context length (?:is|of) [\d,]+ tokens|context (length|window) (is )?exceeded|"
@@ -59,19 +58,76 @@ def context_overflow(body):
         window = int(size.group(1).replace(",", "")) if size else 0
     except ValueError:
         window = 0
-    if not window and isinstance(error, dict) and type(error.get("n_ctx")) is int:
+    if not window and type(error.get("n_ctx")) is int:
         window = error["n_ctx"]
     return {"model_context_window": window} if 0 < window <= 10000000 else {}
+
+
+_REQUEST_FIELD = r"\b(max_tokens|max_completion_tokens|temperature)\b"
+_TOKEN_NUMBER = r"([0-9]+(?:,[0-9]{3})*)(?![0-9a-z]|[.,][0-9])"
+
+
+def _output_rejection(error, text):
+    field = re.search(_REQUEST_FIELD, text)
+    parameter = error.get("param")
+    if parameter is None:
+        parameter = field[1] if field else None
+    if parameter not in ("max_tokens", "max_completion_tokens", "temperature"):
+        return None
+    if (error.get("code") == "unsupported_parameter" or
+        re.search(r"(?:unsupported|unrecognized|unknown) (?:request )?(?:parameter|field|argument)[: '\x22]*"
+                  + re.escape(parameter) + r"\b|\b" + re.escape(parameter)
+                  + r"\b['\x22 ]+(?:is )?(?:not supported|unsupported|unrecognized)", text)):
+        if parameter == "temperature":
+            return "model_parameter_unsupported", {"parameter": parameter}
+        finding = {"output_parameter": parameter}
+        replacement = re.search(r"\buse ['\x22]?(max_completion_tokens|max_tokens)['\x22]? instead\b", text)
+        if replacement and replacement[1] != parameter:
+            finding["suggested_parameter"] = replacement[1]
+        return "output_parameter_unsupported", finding
+    if parameter == "temperature":
+        return None
+    # Keep the quantity attached to a named field or to the model's output capacity.
+    # Other numbers in errors commonly describe the request, context, or input size.
+    constraint = r"(?:must be (?:at most|less than or equal to|<=)|cannot exceed|must not exceed)"
+    ranges = (
+        r"\b" + re.escape(parameter) + r"\b['\x22 :]*" + constraint + r"\s*" + _TOKEN_NUMBER,
+        r"\binvalid [\x22']" + re.escape(parameter) + r"[\x22']: integer too large\. expected a value <=\s*" + _TOKEN_NUMBER,
+        r"\b(?:this|the) model supports at most\s*" + _TOKEN_NUMBER + r"\s+(?:output|completion) tokens\b",
+    )
+    match = next((found for pattern in ranges if (found := re.search(pattern, text))), None)
+    if not match or len(match[1]) > 20:
+        return None
+    limit = int(match[1].replace(",", ""))
+    if re.search(r"context|\b(?:input|prompt|remaining|available|messages)\b|"
+                 r"\b(?:this|the current) request\b", text):
+        return "model_context_overflow", {"remaining_output_tokens": limit} if limit else {}
+    if limit > 0:
+        return "output_limit_rejected", {"output_parameter": parameter, "enforced_output_limit": limit}
+    return None
 
 
 def status_error(response, body=b""):
     status = response.status_code
     if status in (400, 413, 422) and body:
-        overflow = context_overflow(body)
-        if overflow is not None:
+        error = _error_payload(body)
+        message = error.get("message")
+        text = message.lower() if isinstance(message, str) else ""
+        overflow = _context_overflow(error, text)
+        rejection = _output_rejection(error, text)
+        details = {"http_status": status, "request_id": response.headers.get("x-request-id", "")[:120]}
+        if overflow is not None or (rejection and rejection[0] == "model_context_overflow"):
+            if rejection and rejection[0] == "model_context_overflow":
+                details.update(rejection[1])
             return HarnessError("model_context_overflow", "The endpoint rejected the input context length.", "context",
-                http_status=status, request_id=response.headers.get("x-request-id", "")[:120], **overflow,
+                **details, **(overflow or {}),
                 suggestions=["Check the model's deployed context window and Max output tokens."])
+        if rejection:
+            code, finding = rejection
+            field = finding.get("output_parameter") or finding["parameter"]
+            message = (f"The endpoint reported a limit of {finding['enforced_output_limit']} tokens for {field}."
+                       if code == "output_limit_rejected" else f"The endpoint rejected the parameter {field} as unsupported.")
+            return HarnessError(code, message, "model", **details, **finding)
     code, message, actions = {
         400: ("request_rejected", "The server rejected the request format or model settings.",
               ["Check the model name and whether this service supports Chat Completions."]),

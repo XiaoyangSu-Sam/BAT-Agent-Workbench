@@ -38,7 +38,7 @@
  <form id="connectionForm" class="connect-form">
   <label for="savedConnection">Saved models</label>
   <div class="saved-model-row"><select id="savedConnection"><option value="">New connection…</option></select><button id="addModel" type="button" class="secondary">Add model</button></div>
-  <div id="visionDiagnostic" class="discovery-row hidden"><button id="testVision" type="button" class="secondary">Test image and tools</button><span id="visionStatus" class="muted" role="status"></span></div>
+  <div id="visionDiagnostic" class="discovery-row hidden"><button id="testVision" type="button" class="secondary" aria-describedby="visionHelp">Test image and tools</button><span id="visionHelp" class="muted">Sends a generated image. Up to two requests, each allowing up to 2,048 output tokens (60 seconds total).</span><span id="visionStatus" role="status"></span></div>
   <div class="connection-pair"><label>Connection name<input id="connectionId" value="default" pattern="[A-Za-z0-9_-]{1,60}" required></label>
   <label>Endpoint type<select id="endpointMode"><option value="auto">API base URL or standard chat URL</option><option value="exact">Exact request URL</option></select></label></div>
   <label>Endpoint <span class="required">*</span><input id="endpoint" type="url" required placeholder="Enter your endpoint" spellcheck="false" autocomplete="off" aria-describedby="endpointHelp"></label>
@@ -48,11 +48,28 @@
   <div class="discovery-row"><button id="findModels" type="button" class="secondary">Find models</button><span id="discoveryHelp" class="muted">Choose from your service’s available models.</span></div>
   <select id="discoveredModels" class="hidden" aria-label="Available models"></select>
   <label>Model name <span class="required">*</span><input id="modelName" required placeholder="Enter model name" spellcheck="false" autocomplete="off"></label>
-  <details class="advanced"><summary>Advanced settings</summary><label>Tool protocol<select id="toolMode"><option value="native">Native tool calling</option><option value="json">JSON protocol</option><option value="disabled">Chat only</option></select></label><label>Read API key from an environment variable (optional)<input id="keyEnv" placeholder="e.g. LLM_API_KEY" pattern="[A-Za-z_][A-Za-z0-9_]*"></label><label>Max output tokens<input id="completionBudget" type="number" min="1" max="131072" required></label><label>Model context window (tokens, optional)<input id="contextWindow" type="number" min="1024" max="10000000" placeholder="Only if confirmed by your service"></label><small>A key entered here stays in memory until the server stops.</small></details>
+  <details class="advanced"><summary>Advanced settings</summary>
+   <label>Tool protocol<select id="toolMode"><option value="native">Native tool calling</option><option value="json">JSON protocol</option><option value="disabled">Chat only</option></select></label>
+   <label>Read API key from an environment variable (optional)<input id="keyEnv" placeholder="e.g. LLM_API_KEY" pattern="[A-Za-z_][A-Za-z0-9_]*"></label><small>A key entered here stays in memory until the server stops.</small>
+   <label>Your output budget (tokens, optional)<input id="completionBudget" type="number" min="1" placeholder="Automatic" aria-describedby="outputBudgetHelp"></label>
+   <small id="outputBudgetHelp">Leave blank to use the service limit. If the limit is unknown, automatic mode uses a working budget of 4,096 tokens.</small>
+   <label>Manual context window (tokens, optional)<input id="contextWindow" type="number" min="1024" max="10000000" placeholder="Only if confirmed by your service"></label>
+  </details>
   <details class="advanced"><summary>Web search</summary><p id="webSearchStatus" class="muted"></p></details>
   <div id="connectionResult" class="connection-result hidden" role="status"></div>
-  <div class="connect-actions"><button id="useSavedModel" type="button" class="secondary hidden">Use saved model</button><button id="testConnection" type="button" class="secondary">Test connection</button><button id="enterWorkspace" type="submit" class="primary" disabled>Open workspace <span>→</span></button></div>
-  <p class="connect-footnote">This sends a real request to your endpoint. No key means no Authorization header.</p>
+  <section id="capabilityPanel" class="capability-panel hidden" aria-labelledby="capabilityHeading">
+   <h3 id="capabilityHeading">Model capabilities</h3><p id="capabilityScope" class="muted"></p>
+   <dl id="capabilityValues"></dl><p id="effectiveBudget"></p>
+   <div id="probeResults" aria-live="polite"></div>
+   <details id="probeControls" class="advanced hidden"><summary>Check an output allowance</summary>
+    <label>Request allowance<select id="probeBudget"><option value="8192">8,192 tokens</option><option value="32768">32,768 tokens</option></select></label>
+    <p id="probeHelp">Sends one synthetic chat request with the selected output allowance. The service may charge for input and generated tokens.</p>
+    <button id="runProbe" type="button" class="secondary" aria-describedby="probeHelp">Check allowance</button>
+    <span id="probeStatus" role="status"></span>
+   </details>
+  </section>
+  <div class="connect-actions"><button id="useSavedModel" type="button" class="secondary hidden">Use saved model</button><button id="cancelCheck" type="button" class="secondary hidden">Cancel check</button><button id="testConnection" type="button" class="secondary">Test connection</button><button id="enterWorkspace" type="submit" class="primary" disabled>Open workspace <span>→</span></button></div>
+  <p class="connect-footnote">Test connection checks service metadata and sends a short chat request. If the service rejects a setting, it may retry once. Each request allows up to 256 output tokens.</p>
  </form></div>
 </section>
 <div id="workbench" class="workbench hidden">
@@ -149,7 +166,9 @@
  <p id="moveChatError" class="inline-error" role="alert" hidden></p><button id="confirmMoveChat" class="primary" type="submit">Move</button>
 </form></dialog>
 <script src="/static/projects.js"></script>
-<dialog id="diagnosticDialog"><div class="dialog-head"><h3>Model connection diagnostics</h3><button id="closeDiagnostic" class="icon-btn" aria-label="Close diagnostics">×</button></div><p id="diagnosticStatus"></p><pre id="diagnosticResult"></pre></dialog>
+<dialog id="diagnosticDialog" aria-labelledby="diagnosticTitle"><div class="dialog-head"><h3 id="diagnosticTitle">Model connection diagnostics</h3><button id="closeDiagnostic" class="icon-btn" aria-label="Close diagnostics">×</button></div>
+ <p id="diagnosticBudget">Tests a short chat and a synthetic tool round trip. Up to three requests, each allowing up to 1,024 output tokens (90 seconds total). Chat-only mode sends one request.</p>
+ <button id="runDiagnostic" type="button" class="secondary" aria-describedby="diagnosticBudget">Test chat and tools</button><p id="diagnosticStatus" role="status"></p><pre id="diagnosticResult"></pre></dialog>
 <dialog id="skillImportDialog" aria-labelledby="skillImportHeading"></dialog>
 <dialog id="agentsDialog" class="agents-dialog" aria-labelledby="agentsHeading"></dialog>
 <dialog id="teamsDialog" class="agents-dialog" aria-labelledby="teamsHeading"></dialog>
