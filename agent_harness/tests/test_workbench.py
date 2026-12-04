@@ -4,6 +4,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from agent_harness.server import create_app
+from agent_harness.config import read_yaml
 from agent_harness.runtime.model import ModelClient
 
 def client_for(root, factory=None):
@@ -26,6 +27,36 @@ def test_first_run_and_existing_model_yaml(settings):
         assert not data["setup_required"]
         assert data["models"][0]["model"] == "test-model"
 
+def test_legacy_named_connections_migrate_once_and_ui_saves_to_model_file(settings, monkeypatch):
+    folder = settings.root / "config"
+    folder.mkdir()
+    model_file, environment_file = folder / "model.yaml", folder / "environment.yaml"
+    model_file.write_text("endpoint: http://bootstrap.test/v1\nmodel: bootstrap\n", encoding="utf-8")
+    environment_file.write_text("default_model: review\nmodels:\n  review:\n    endpoint: http://review.test/v1\n"
+                                "    model: reviewer\n    api_key: $REVIEW_TEST_KEY\nsettings:\n  owner: receiver\n",
+                                encoding="utf-8")
+    monkeypatch.setenv("LLM_MODEL", "legacy-env-model")
+    monkeypatch.setenv("REVIEW_TEST_KEY", "disposable-review-key")
+    with client_for(settings.root) as client:
+        config = client.get("/api/config").json()
+        assert config["default_model"] == "review"
+        assert {model["id"]: model["model"] for model in config["models"]} == {"default": "legacy-env-model", "review": "reviewer"}
+        assert read_yaml(environment_file) == {"settings": {"owner": "receiver"}}
+        migrated = read_yaml(model_file)
+        assert migrated["models"]["review"]["api_key"] == "$REVIEW_TEST_KEY"
+        assert migrated["models"]["default"]["model"] == "bootstrap"
+        saved = client.post("/api/models", json={"id":"review", "endpoint":"http://review.test/v1", "model":"reviewer-v2",
+                                                "auth_mode":"saved"})
+        assert saved.is_success, saved.text
+    snapshot = model_file.read_bytes()
+    assert b"disposable-review-key" not in snapshot
+    with client_for(settings.root) as client:
+        config = client.get("/api/config").json()
+        review = next(model for model in config["models"] if model["id"] == "review")
+        assert config["default_model"] == "review" and review["model"] == "reviewer-v2" and review["ready"]
+        assert model_file.read_bytes() == snapshot
+
+
 @pytest.mark.parametrize("key", ["", "example-test-key"])
 def test_connection_uses_http_and_does_not_save_draft(settings, key):
     requests = []
@@ -45,12 +76,12 @@ def test_connection_uses_http_and_does_not_save_draft(settings, key):
         report = client.post("/api/models/test", json=value)
         assert report.status_code == 200 and report.json()["connected"]
         assert [r.method for r in requests] == ["GET", "POST"]
-        assert not (settings.root / "config/environment.yaml").exists()
+        assert not (settings.root / "config/model.yaml").exists()
         assert client.get("/api/config").json()["setup_required"]
         assert client.post("/api/models", json=value).status_code == 200
         assert not client.get("/api/config").json()["setup_required"]
     if key:
-        assert key not in (settings.root / "config/environment.yaml").read_text()
+        assert key not in (settings.root / "config/model.yaml").read_text()
         with client_for(settings.root) as client:
             assert client.get("/api/config").json()["setup_required"]
 
@@ -101,7 +132,7 @@ def test_failed_connection_and_invalid_input_do_not_echo_key(settings):
         value["id"] = "invalid id"
         invalid = client.post("/api/models/test", json=value)
         assert invalid.status_code == 422 and "DO_NOT_ECHO" not in invalid.text
-        assert not (settings.root / "config/environment.yaml").exists()
+        assert not (settings.root / "config/model.yaml").exists()
 
 def test_saved_model_checks_use_the_selected_endpoint_and_credential(settings, monkeypatch):
     monkeypatch.setenv("SECOND_MODEL_KEY", "fixture-secondary-key")

@@ -86,7 +86,7 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
  await page.click("#filesActivity");
  await page.locator(".file-row").filter({hasText:"README.md"}).click();
  const root=metrics.root,workspace=path.join(root,"workspace");
- assert.equal(JSON.parse(JSON.stringify(fs.readFileSync(path.join(root,"config/environment.yaml"),"utf8"))).includes("qa-only-temporary-key"),false);
+ assert.equal(fs.readFileSync(path.join(root,"config/model.yaml"),"utf8").includes("qa-only-temporary-key"),false);
  await page.click("#skillsToggle");await localSkill.waitFor();
  await localSkill.getByText("View instructions",{exact:true}).click();await page.locator("#skillInstructions").filter({hasText:"Read the file"}).waitFor();
  await page.click("#closeSkill");await localSkill.getByText("Add to chat",{exact:true}).click();

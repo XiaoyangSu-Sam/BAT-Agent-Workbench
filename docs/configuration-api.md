@@ -4,14 +4,15 @@
 
 Start from config/*.yaml.example. Real config/*.yaml, .harness/, .venv/ and workspace output are ignored by Git.
 
-- model.yaml: one connection, id default.
-- environment.yaml: models mapping keyed by id and a default_model.
+- `model.yaml` stores the `models` mapping keyed by connection ID and the selected `default_model`.
 - execution.yaml sets the workspace, interpreter and limits.
 - Optional `delivery.yaml` binds operator-owned verification, deployment and health commands to a specific workspace and target. [Delivery configuration](goal-delivery.md)
 
-A same-id entry in environment.yaml overrides model.yaml. LLM_ENDPOINT, LLM_MODEL and LLM_API_KEY override corresponding single-model fields. $NAME and ${NAME} resolve credential environment variables; missing variables are explicit errors. Empty api_key means no authentication. --demo explicitly selects the scripted provider.
+On startup, Agent Lab copies legacy model entries and their default from `environment.yaml` into `model.yaml`, then removes the migrated keys from `environment.yaml`. A same-ID legacy named entry takes precedence over the old flat model. An existing named `model.yaml` is authoritative. Other `environment.yaml` settings stay in place.
 
-For an endpoint that requires no authentication, use `api_key: ""`. Omitting the field, leaving it blank (`api_key:`), or using `api_key: null` has the same effect: no Authorization header is sent. An explicit environment reference still requires a nonempty value; it does not silently fall back to no authentication. A nonempty `LLM_API_KEY` environment variable still overrides the single-model YAML setting.
+`LLM_ENDPOINT`, `LLM_MODEL` and `LLM_API_KEY` can supply a connection when `default` is absent. Old flat `model.yaml` files keep their environment overrides until `default` is saved as a named connection. `$NAME` and `${NAME}` refer to credential environment variables. `--demo` selects the scripted provider.
+
+For an endpoint that accepts anonymous calls, use `api_key: ""`, omit the field or use a blank or null value. An explicit environment variable reference requires a nonempty value.
 
 ### Model fields
 
@@ -54,7 +55,7 @@ execution approves process runs; all additionally approves writes; trusted autom
 
 The user may allow all execution for one conversation at a pending execution approval. This SQLite-backed override survives reload/restart and is checked before every execution tool. It does not bypass write approvals under all. Revoking restores the project policy for future operations; it does not cancel an already running process. New and other conversations keep their own settings.
 
-To remove a saved model, stop the server, back up environment.yaml, remove its models entry and select a remaining default_model. Remove an obsolete model.yaml fallback too if appropriate, then restart. There is no in-app delete button in this version.
+To remove a saved model, stop the server, back up `config/model.yaml`, remove the connection from `models`, choose a remaining `default_model` and restart.
 
 ## API conventions
 

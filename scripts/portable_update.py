@@ -27,7 +27,7 @@ def clean_path(root, name):
 def source_path(root, name):
     dest = clean_path(root, name)
     parts = PurePosixPath(name).parts
-    top_files = {"AGENTS.md", "CHANGELOG.md", "COPILOT_SETUP.md", "README.md", "SECURITY.md",
+    top_files = {"AGENTS.md", "CHANGELOG.md", "COPILOT_SETUP.md", "README.md", "README_AGENT.md", "SECURITY.md",
                  "SOURCE-MANIFEST.json", "pyproject.toml", "uv.lock", ".python-version",
                  ".gitignore", ".gitattributes"}
     if (name in top_files or name in {"workspace/README.md", "skills/local-coding/SKILL.md"}

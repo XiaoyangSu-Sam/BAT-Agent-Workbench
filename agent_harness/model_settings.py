@@ -1,11 +1,9 @@
-import os
 import re
-import tempfile
 import yaml
 from pydantic import BaseModel, Field, field_validator
 from typing import Literal
 from .capabilities import EndpointCapabilities, checked_now
-from .config import ModelConfig, read_yaml
+from .config import MODEL_FILE, ModelConfig, read_model_layout, write_yaml
 from .errors import HarnessError
 
 class ModelInput(BaseModel):
@@ -71,18 +69,6 @@ def same_target(first, second):
         return False
 
 
-def write_yaml(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            yaml.safe_dump(data, stream, sort_keys=False)
-        os.replace(temp, path)
-    finally:
-        if os.path.exists(temp):
-            os.unlink(temp)
-
-
 def remember_enforced_output(settings, model_id, snapshot, limit):
     """Remember an explicit deployment ceiling for the connection that received it."""
     current = settings.model(model_id)
@@ -93,17 +79,10 @@ def remember_enforced_output(settings, model_id, snapshot, limit):
     evidence.enforced_at = checked_now()
     settings.bind_capabilities(current, evidence)
     settings.models[model_id] = current
-    path = settings.root / "config/environment.yaml"
+    path = settings.root / MODEL_FILE
     try:
-        data = read_yaml(path)
-        entries = data.get("models", {})
-        if not isinstance(entries, dict):
-            raise ValueError("models must be a mapping")
-        entry = entries.get(model_id)
-        if entry is None and model_id == "default":
-            path = settings.root / "config/model.yaml"
-            data = read_yaml(path)
-            entry = data
+        data, _, _ = read_model_layout(settings.root)
+        entry = data["models"].get(model_id)
     except yaml.YAMLError as exc:
         raise ValueError("Unable to update model evidence in the configured YAML.") from exc
     if not entry:
@@ -131,20 +110,18 @@ def save_model(settings, value, *, capabilities=None):
         settings.bind_capabilities(cfg, capabilities)
     elif previous:
         settings.bind_capabilities(cfg, previous)
-    path = settings.root / "config/environment.yaml"
-    data = read_yaml(path)
-    if not isinstance(data.get("models", {}), dict):
-        raise HarnessError("invalid_configuration", "models must be a mapping.", "configuration")
+    path = settings.root / MODEL_FILE
+    data, _, _ = read_model_layout(settings.root)
     stored = cfg.model_dump()
     if value.auth_mode == "session":
         stored["api_key"] = "$" + value.api_key_env
     elif value.auth_mode == "saved":
-        previous = data.get("models", {}).get(value.id)
-        if previous is None:
-            previous = read_yaml(settings.root / "config/model.yaml")
+        previous = data["models"].get(value.id, {})
         stored["api_key"] = previous.get("api_key", "$LLM_API_KEY") if cfg.api_key else ""
-    data.setdefault("models", {})[value.id] = stored
+    data["models"][value.id] = stored
     data["default_model"] = value.id
+    if value.id == "default":
+        data.pop("use_legacy_env_overrides", None)
     write_yaml(path, data)
     settings.models[value.id] = cfg
     settings.default_model = value.id

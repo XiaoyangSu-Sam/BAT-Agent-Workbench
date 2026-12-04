@@ -65,7 +65,7 @@ def test_saved_key_reuse_does_not_persist_secret(settings):
     value=ModelInput(id="mine",endpoint="http://test",model="other",auth_mode="saved",context_window=32768)
     assert connection_config(value,settings).secret()=="sensitive-session-key"
     save_model(settings,value)
-    source=(settings.root/"config/environment.yaml").read_text()
+    source=(settings.root/"config/model.yaml").read_text()
     assert "sensitive-session-key" not in source
     assert yaml.safe_load(source)["models"]["mine"]["context_window"]==32768
     assert Settings(settings.root).public()["setup_required"]

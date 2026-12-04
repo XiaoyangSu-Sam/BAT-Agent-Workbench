@@ -6,6 +6,8 @@ Agent Lab is a local workbench for conversations with a general-purpose assistan
 
 **Working on this repository as a coding agent?** Read [AGENTS.md](AGENTS.md) before making changes.
 
+**Setting up or checking Agent Lab for someone?** Follow [README_AGENT.md](README_AGENT.md).
+
 ## Get started
 
 From the source folder, check the Python environment you already use for this project.
@@ -31,7 +33,7 @@ Choose **Open workspace without a model** to browse files, edit code and inspect
 
 ## Work with agents
 
-Start with **General**. Click its name below the composer or type `/agent` to open the chooser. Choose another agent to start a separate conversation. To keep the current transcript and use Coding on the next turn, send `/agent coding` in an idle standalone chat. Send `/agent status` to see the active role. General can create a specialist with `/create agent`. Import YAML under **Agents** or send `/agent bind <skill>` from a personal role to preload an installed Skill. [Chat and terminal commands](docs/agent-commands.md)
+Start with **General**. Click its name below the composer or type `/agent` to open the chooser. Choose another agent to start a separate conversation. To keep the current transcript and use Coding on the next turn, send `/agent coding` in an idle standalone chat. Send `/agent status` to see the active role. Ask General to create a specialist in plain language or use `/create agent`. Import YAML under **Agents** or send `/agent bind <skill>` from a personal role to bind an installed Skill for on-demand use. [Chat and terminal commands](docs/agent-commands.md)
 
 Open **Teams** to work with a Product Manager, Planner, Coding agent, Reviewer and Challenger in the same project. Each member has a separate chat. Open the team activity indicator in the header to see who is working or needs approval. The board tracks assignments, completed tasks, decisions, test evidence and the local release draft. [Team workflow](docs/agent-teams.md)
 

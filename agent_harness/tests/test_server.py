@@ -61,7 +61,7 @@ def test_api_host_origin_and_secrets(settings):
         response=client.post("/api/models",json=value)
         assert response.status_code==200,response.text
         assert "TEST_DO_NOT_PERSIST" not in response.text
-        assert "TEST_DO_NOT_PERSIST" not in settings.root.joinpath("config/environment.yaml").read_text()
+        assert "TEST_DO_NOT_PERSIST" not in settings.root.joinpath("config/model.yaml").read_text()
         assert client.get("/api/sessions/nonexistent").status_code==404
 
 
