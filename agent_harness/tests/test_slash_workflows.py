@@ -97,6 +97,8 @@ def test_teaching_applies_a_reusable_correction_only_to_the_selected_role(settin
     source = ("---\nname: inventory-helper\ndescription: Help with access.\ntools: []\n"
               "x-bat-request-grants: [checklist-draft]\n---\nFollow the policy.\n")
     correction = "For future requests, start incomplete draft titles with Pending sign-off."
+    followup = "Also keep the policy citation on every new draft."
+    corrected = source + "Prefix incomplete new drafts with Pending sign-off.\n"
 
     class TeachingModel:
         def __init__(self, _):
@@ -105,12 +107,16 @@ def test_teaching_applies_a_reusable_correction_only_to_the_selected_role(settin
         async def complete(self, messages, schemas, emit, tools=True):
             assert next(message["content"] for message in messages if message["role"] == "user") == correction
             assert "create_agent" not in {schema["function"]["name"] for schema in schemas}
+            latest = next(message["content"] for message in reversed(messages) if message["role"] == "user")
             self.step += 1
-            if self.step == 1:
+            if latest == followup and self.step == 1:
+                name, payload = "preview_agent", {"content": corrected + "Cite the policy in every draft.\n"}
+                self.step = 2
+            elif self.step == 1:
                 name, payload = "preview_agent", {"content": source.replace("inventory-helper", "other-helper")}
             elif self.step == 2:
                 assert not json.loads(messages[-1]["content"])["ok"]
-                name, payload = "preview_agent", {"content": source + "Prefix incomplete new drafts with Pending sign-off.\n"}
+                name, payload = "preview_agent", {"content": corrected}
             elif self.step == 3:
                 name, payload = "save_agent", {"ticket": json.loads(messages[-1]["content"])["result"]["ticket"]}
             else:
@@ -131,6 +137,9 @@ def test_teaching_applies_a_reusable_correction_only_to_the_selected_role(settin
         assert edited["sha256"] != saved["sha256"] and edited["tools"] == saved["tools"]
         assert client.get("/api/agents/other-helper").json()["error"]["code"] == "unknown_agent"
         assert client.post("/api/agents/inventory-helper/teach", json=payload).status_code == 409
+        complete(client, response.json()["session_id"], followup)
+        updated = client.get("/api/agents/inventory-helper").json()
+        assert "Cite the policy in every draft." in updated["instructions"] and updated["sha256"] != edited["sha256"]
 
 
 @pytest.mark.parametrize("mode", ["native", "json"])

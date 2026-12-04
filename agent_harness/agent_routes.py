@@ -94,9 +94,10 @@ def register_agent_routes(app, manager):
         correction = value.correction.strip()
         if not correction:
             raise HarnessError("invalid_agent", "Enter a reusable correction.", "agents")
-        session = manager.create_session(f"Teach {role_id}", role_id="agent-builder")
+        session = manager.create_session(f"Teach {role_id}", role_id="agent-builder",
+                                         agent_teaching={"role_id": role_id, "sha256": role["sha256"]})
         try:
-            run_id = manager.start(session["id"], correction, teaching=role)
+            run_id = manager.start(session["id"], correction)
         except HarnessError:
             manager.store.delete_session(session["id"])
             raise

@@ -9,7 +9,7 @@ from .change_receipts import TurnChanges
 from .tools import MUTATIONS, ToolRegistry
 from .. import chat_commands
 from ..agent_formats import REQUEST_GRANTS
-from ..agent_profiles import AgentProfiles
+from ..agent_profiles import AgentProfiles, source_conflict
 from ..errors import HarnessError, clean
 from ..goals import GoalRun, Goals, STOP_ERRORS
 from ..request_knowledge import RequestKnowledge
@@ -67,10 +67,12 @@ class RunManager:
         scoped = not profile["builtin"] or profile["id"] in {"request-writer", "request-auditor"}
         return str(self.settings.workspace) if scoped else None
 
-    def create_session(self, title="New task", approval_mode=None, role_id="general", project_id=None, *, request_trial=None):
+    def create_session(self, title="New task", approval_mode=None, role_id="general", project_id=None, *,
+                       request_trial=None, agent_teaching=None):
         profile = self.profiles.get(role_id)
         return self.store.create_session(title, approval_mode, profile["id"], self.role_workspace(profile),
-                                         project_id=project_id, workspace=str(self.settings.workspace), request_trial=request_trial)
+                                         project_id=project_id, workspace=str(self.settings.workspace),
+                                         request_trial=request_trial, agent_teaching=agent_teaching)
 
     def sessions(self, project_id=None, query=""):
         return self.store.sessions(str(self.settings.workspace), project_id, query)
@@ -82,6 +84,9 @@ class RunManager:
 
     def session_profile(self, session):
         profile = self.teams.run_profile(session)
+        if session.get("agent_teaching"):
+            allowed = {"read_file", "preview_agent", "save_agent"}.intersection(profile["tools"])
+            return {**profile, "tools": sorted(allowed)}
         trial = session.get("request_trial")
         if not trial:
             return profile
@@ -121,7 +126,7 @@ class RunManager:
                              (session_id, *ACTIVE)).fetchone()
         return row is not None
 
-    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, teaching=None):
+    def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
@@ -131,9 +136,14 @@ class RunManager:
             handoff = self.teams.assignment(session["team_id"], session_id, prompt)
         profile = self.session_profile(session)
         command, requested_skill = None, None
-        if teaching is not None:
+        pin = session.get("agent_teaching")
+        teaching = None
+        if pin:
+            teaching = self.profiles.get(pin["role_id"])
+            if teaching["sha256"] != pin["sha256"]:
+                raise source_conflict()
             command = {"command": "teach agent", "kind": "teaching"}
-            allowed = {"read_file", "preview_agent", "save_agent"}.intersection(profile["tools"])
+            allowed = set(profile["tools"])
             if chat_commands.AGENT_DRAFT_REQUEST.search(prompt):
                 allowed.discard("save_agent")
             instruction = (f"Teach only workspace agent {teaching['id']} using its source at {teaching['source_path']}. "
@@ -212,6 +222,9 @@ class RunManager:
         async def emit(kind, data):
             safe = clean(data, secrets)
             self.store.event(key, kind, safe)
+            if teaching and kind == "tool_result" and data["name"] == "save_agent" and data["ok"]:
+                saved = data["result"]["agent"]
+                self.store.teaching_saved(session_id, saved["id"], saved["sha256"])
             if kind == "output_budget_adjusted" and data["scope"] == "turn" and data["reason"] == "output_limit_rejected":
                 try:
                     remember_enforced_output(self.settings, model_id, config, data["output_tokens"])

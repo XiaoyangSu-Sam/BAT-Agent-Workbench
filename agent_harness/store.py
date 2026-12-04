@@ -113,6 +113,8 @@ class Store:
                 db.execute("ALTER TABLE sessions ADD COLUMN workspace TEXT")
             if "request_trial" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN request_trial TEXT")
+            if "agent_teaching" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN agent_teaching TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS sessions_by_workspace ON sessions(workspace)")
             if "chat_cleared" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN chat_cleared INTEGER NOT NULL DEFAULT 0")
@@ -168,15 +170,21 @@ class Store:
             raise HarnessError("unknown_project", "Choose a project in the current workspace.")
 
     def create_session(self, title="New task", approval_mode=None, role_id="general", role_workspace=None, *,
-                       project_id=None, workspace=None, request_trial=None):
+                       project_id=None, workspace=None, request_trial=None, agent_teaching=None):
         key = uuid.uuid4().hex
         with self.connect() as db:
             self._require_project(db, project_id, workspace)
             db.execute("""INSERT INTO sessions (id,title,created,messages,approval_mode,role_id,role_workspace,
-                project_id,workspace,request_trial) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                project_id,workspace,request_trial,agent_teaching) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace, project_id,
-                 workspace or role_workspace or self.default_workspace, json.dumps(request_trial) if request_trial else None))
+                 workspace or role_workspace or self.default_workspace, json.dumps(request_trial) if request_trial else None,
+                 json.dumps(agent_teaching) if agent_teaching else None))
         return self.session(key)
+
+    def teaching_saved(self, session_id, role_id, sha256):
+        with self.connect() as db:
+            db.execute("UPDATE sessions SET agent_teaching=? WHERE id=? AND agent_teaching IS NOT NULL",
+                       (json.dumps({"role_id": role_id, "sha256": sha256}), session_id))
 
     def sessions(self, workspace=None, project_id=None, query=""):
         with self.connect() as db:
@@ -301,17 +309,20 @@ class Store:
         result = dict(row)
         result["messages"] = json.loads(result["messages"])
         result["request_trial"] = json.loads(result["request_trial"]) if result["request_trial"] else None
+        result["agent_teaching"] = json.loads(result["agent_teaching"]) if result["agent_teaching"] else None
         return result
 
     def session_scope(self, key):
         with self.connect() as db:
-            row = db.execute("""SELECT s.id,s.role_id,s.role_workspace,s.team_id,s.profile_id,s.project_id,s.workspace,s.request_trial,
+            row = db.execute("""SELECT s.id,s.role_id,s.role_workspace,s.team_id,s.profile_id,s.project_id,s.workspace,
+                s.request_trial,s.agent_teaching,
                 p.workspace AS project_workspace FROM sessions s LEFT JOIN chat_projects p ON p.id=s.project_id
                 WHERE s.id=?""", (key,)).fetchone()
         if row is None:
             raise KeyError(key)
         result = dict(row)
         result["request_trial"] = json.loads(result["request_trial"]) if result["request_trial"] else None
+        result["agent_teaching"] = json.loads(result["agent_teaching"]) if result["agent_teaching"] else None
         return result
 
     def save_messages(self, key, messages):
