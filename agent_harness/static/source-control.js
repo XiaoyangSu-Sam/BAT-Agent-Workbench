@@ -42,6 +42,7 @@
   rows("sourceRemotes", status.remotes.map(remote => el("li", [remote.name, remote.mode, remote.url].join(" · "))), "No remotes.");
   $("sourceGitDetails").hidden = false;
   $("sourceGitStatus").textContent = status.truncated ? "Showing part of a large status result." : "";
+  dialog.dispatchEvent(new CustomEvent("source-control-status", {detail: status}));
  }
 
  async function loadDiff(current = request) {
@@ -103,6 +104,7 @@
   request = new AbortController();
   originatingDraft = composerDraftKey;
   issue = null;
+  window.issueHandoff?.reset();
   $("sourceDiffMode").value = "working";
   $("sourceIssuePreview").hidden = true;
   $("sourceIssueReference").value = "";
@@ -116,6 +118,7 @@
  dialog.addEventListener("close", () => {
   request?.abort();
   request = null;
+  window.issueHandoff?.reset();
  });
  $("sourceGitView").onclick = () => showView(true);
  $("sourceIssueView").onclick = () => showView(false);
@@ -130,6 +133,7 @@
   const current = request, status = $("sourceIssueStatus");
   const reference = $("sourceIssueReference").value.trim();
   issue = null;
+  window.issueHandoff?.reset();
   $("sourceIssuePreview").hidden = true;
   $("readSourceIssue").disabled = true;
   status.textContent = "Reading issue…";
@@ -138,6 +142,7 @@
    if (request !== current) return;
    issue = {result, revision: config.workspace_revision};
    renderIssue(result);
+   window.issueHandoff?.preview(result, current.signal);
    status.textContent = "";
   } catch (err) {
    if (request === current) status.textContent = err.message;

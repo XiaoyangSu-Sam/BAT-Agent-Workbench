@@ -32,6 +32,18 @@ Open **Source control** from the workspace sidebar. **Repository** shows the cur
 
 Under **GitHub issue**, enter a full issue URL or an issue number for the workspace's origin. **Read issue** previews the description and up to ten comments. **Add to draft** copies the source into the current conversation for review before sending. Agent Lab uses the installed GitHub CLI and its sign-in when available, with the public API as a fallback for GitHub.com.
 
+Review selected paths before staging, committing or switching branches. **Fetch** refreshes the local tracking information. A pull uses fast-forward updates. A push preview shows the feature branch and commits it would send. Refresh a stale preview after the ref or selected changes move. A successful push reports the actual remote commit. Use the same Git review tools in a local coding chat.
+
+Choose a workspace team in the issue preview to save a linked task. Reopen the same issue to update the source on that task. From the team board, use the cited Planner draft, approve the plan and start Coding. The originating chat retains the issue link and task status.
+
+## Computer Use
+
+Open **Computer Use** in a local conversation. Enter the exact URL of the approved page and open it in the dedicated visible Edge window. Complete sign-in or multi-factor authentication yourself, then choose **Return to Agent** when the intended page is visible. Use **Take control** for a manual step or **Stop** to close the session.
+
+Ask for a specific visible result. For a localhost query, identify the query or filter, the result to verify, and a new workspace-relative filename if you want an export. Approve the shown browser actions. The agent can observe a changed result and save the requested file in the initiating workspace. On an authorized HTTPS site, open the known item in Edge and ask for the visible title and link.
+
+Use the approved optional Python Playwright dependency and installed Edge. To start a local app from Computer Use, copy `config/browser_apps.yaml.example` to `config/browser_apps.yaml` and enter its existing working directory, loopback URL and Python launch arguments. Add `python` for an app-specific approved interpreter. Paths are absolute or relative to the Agent Lab checkout. The app keeps its own configuration and credentials.
+
 ## Where chats are saved
 
 Agent Lab stores the transcript in `.harness/runs.sqlite3` under the Agent Lab startup root. The default root is the directory where you start `python -m agent_harness`. An explicit `--root` selects a different root. Changing the folder in the workbench changes the workspace for file tools. It does not relocate this database. The database also holds run events, projects, learned reference passages and request checklists. Stop Agent Lab and back up the entire `.harness/` directory together with its SQLite sidecar files. Keep that backup private.

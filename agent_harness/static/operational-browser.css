@@ -1,0 +1,30 @@
+#computerUseDialog {
+  width: min(490px, 92vw);
+}
+
+#computerUseDialog .computer-use-form > label,
+#computerUseDialog .computer-use-apps > label {
+  display: block;
+  margin: 12px 0 5px;
+  font-weight: 650;
+}
+
+#computerUseUrl {
+  width: 100%;
+}
+
+#computerUseDialog .computer-use-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+#computerUseApp {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+#computerUseTarget {
+  overflow-wrap: anywhere;
+}

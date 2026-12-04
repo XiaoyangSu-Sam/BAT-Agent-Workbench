@@ -1,26 +1,18 @@
 import asyncio
 import hashlib
 import json
-import re
 import time
 from contextlib import closing
 from .compaction import WorkingContext, available_output_tokens, estimated_prompt_tokens, limit_error
 from .change_receipts import observed_file_writes, unconfirmed_file_claim, workspace_export_targets
 from .context import json_action, repair_incomplete, skill_catalog, skill_input_evidence, skill_prompt_inputs, system_prompt
 from .model import ModelClient
+from .read_recovery import ReadRecovery
 from ..agent_tools import AgentCreationTurn
 from ..errors import HarnessError
 from ..product_feedback import TOOL as FEEDBACK_TOOL, load_draft
 from ..request_audits import observed_audit, report_url
 from ..skill_import_routes import run_worker
-
-
-_EXPLICIT_SEARCH = re.compile(
-    r"^\s*(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:"
-    r"(?:search|browse)\s+(?:the web|online)\s+(?:for|and)\s+\S"
-    r"|look up\s+(?:online\s+\S|[^\n.!?]+\bonline\b(?=[.!?]|\s+(?:for|and)\b|$)))",
-    re.I,
-)
 
 
 class RunSteered(Exception):
@@ -76,11 +68,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     writer = getattr(tools, "writer", None)
     file_correction = ""
     user_prompt = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
-    explicit_search = ("web_search" in tool_names and isinstance(user_prompt, str)
-                       and bool(_EXPLICIT_SEARCH.match(user_prompt)))
-    search_attempted = search_correction = False
-    search_sources = False
-    search_problem = ""
+    browser_url = getattr(getattr(tools, "operational_browser", None), "url", "")
+    recovery = ReadRecovery.for_request(user_prompt, tool_names, browser_url)
     teaching = authoring_request == "teaching"
     creating = authoring_request == "authoring" or (requested_skill and requested_skill["id"] == "create-agent")
     creation = (AgentCreationTurn() if (creating and "create_agent" in tool_names)
@@ -98,9 +87,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         instruction = base_instruction + ("\n\n" + goal if goal else "") + schema_prompt
         if file_correction:
             instruction += "\n\n" + file_correction
-        if search_correction and not search_attempted:
-            instruction += ("\n\nSearch before answering. The user explicitly requested a web lookup. "
-                            "Use the offered web_search tool and cite the source that supports the answer.")
+        if recovery and recovery.correction and not recovery.confirmed:
+            instruction += "\n\n" + recovery.correction
         if writer and writer.correction:
             instruction += "\n\n" + writer.correction
         if creation and creation.correction and not creation.attempted:
@@ -237,14 +225,13 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 reply["tool_calls"] = calls
         if config.tool_mode == "disabled" and calls:
             raise HarnessError("tools_disabled", "Provider returned tools while chat-only mode is enabled.", "model")
-        if explicit_search and not search_attempted and not calls:
-            if not search_correction and step + 1 < limit:
-                search_correction = True
-                await emit("search_recovery", {"message": "The requested lookup did not run. Asking the model to use web search."})
+        if recovery and not recovery.confirmed and not calls:
+            followup = recovery.followup()
+            if followup and step + 1 < limit:
+                recovery.correction = followup
+                await emit("read_recovery", {"request_kind": recovery.kind, "message": followup})
                 continue
-            text = reply["content"] = "The model did not run the requested web search. Try the lookup again or switch models."
-        elif explicit_search and search_attempted and not search_sources and not calls:
-            text = reply["content"] = search_problem or "The web search returned no usable sources."
+            text = reply["content"] = recovery.failure()
         if creation and not calls:
             if not creation.attempted and not creation.correction and step + 1 < limit:
                 creation.correction = ("No agent save has been observed. For an authorized request to create a role, "
@@ -315,6 +302,9 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 raise HarnessError("file_save_unconfirmed", notice)
         if not calls:
             check_current(final=True)
+            if recovery:
+                await emit("read_evidence", {"request_kind": recovery.kind, "confirmed": recovery.confirmed,
+                                             "observed": recovery.observed})
         # Local display metadata; wire_messages removes it from subsequent requests.
         reply["_model_elapsed_ms"] = elapsed_ms
         for call in calls:
@@ -343,7 +333,9 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 entry = tools.validate(name, args)
                 await emit("tool_requested", {"call_id":call["id"],"name":name,"arguments":args})
                 kind = entry["kind"]
-                needs = kind in {"deployment", "mcp_write"} or (execution.approval_mode == "all" and kind != "read")
+                needs = kind in {"deployment", "mcp_write", "git_write", "browser_action"} or (
+                    execution.approval_mode == "all" and kind != "read"
+                )
                 if execution.approval_mode == "execution" and kind in {"execute", "preauthorized_deployment"}:
                     needs = not (execution_allowed and execution_allowed())
                 if needs and not await approve(call["id"], name, args):
@@ -353,8 +345,6 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                     await run_worker(entry["authorize_preconfigured"], args, run_id, call["id"])
                 # Persist the start event before touching the filesystem/process.
                 await emit("tool_started", {"call_id":call["id"],"name":name})
-                if name == "web_search":
-                    search_attempted = True
                 result = await tools.call(name, args, check_current=check_current)
                 output = {"ok":True,"result":result}
             except RunSteered:
@@ -368,12 +358,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                              "content":json.dumps(output, ensure_ascii=False)})
             store.save_messages(session_id, messages)
             await emit("tool_result", {"call_id":call["id"],"name":name,**output})
-            if name == "web_search":
-                if output["ok"]:
-                    search_sources |= bool(output["result"]["results"])
-                    search_problem = ""
-                elif output["error"]["code"] != "search_already_attempted":
-                    search_problem = output["error"]["message"]
+            if recovery:
+                recovery.record(name, output, args)
             if name in {"run_python_script", "run_notebook"} and isinstance(args, dict) and args.get("skill_id"):
                 await emit("skill_execution", {"skill_id": args["skill_id"], "path": args.get("path"), "tool": name,
                                                "call_id": call["id"], "ok": output["ok"]})

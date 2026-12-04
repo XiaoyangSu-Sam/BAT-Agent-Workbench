@@ -12,7 +12,7 @@ from ..skill_import_routes import run_worker
 from .paths import linked, sensitive
 
 
-DIRECT = {"write_file", "edit_file", "run_jupyter_notebook_cell"}
+DIRECT = {"write_file", "edit_file", "run_jupyter_notebook_cell", "computer_download"}
 LOCAL_COMMANDS = {"run_command", "run_python_script", "run_notebook", "verify_goal_project",
                   "deploy_goal_project", "retry_goal_deployment", "check_goal_health"}
 SCAN = LOCAL_COMMANDS | {"create_agent", "save_agent", "write_skill_file", "install_skills"}
@@ -40,7 +40,7 @@ def observed_file_writes(store, run_id):
     changed = {os.path.normcase(os.path.normpath(row["path"])): row["status"] for row in receipt.get("files", [])}
     confirmed = {path for path, status in changed.items() if status in {"added", "modified"}}
     for event in store.tool_results(run_id):
-        if event["ok"] and event["name"] in {"write_file", "edit_file"} and event["result"].get("path"):
+        if event["ok"] and event["name"] in {"write_file", "edit_file", "computer_download"} and event["result"].get("path"):
             path = os.path.normcase(os.path.normpath(event["result"]["path"]))
             if changed.get(path) not in {"deleted", "changed"}:
                 confirmed.add(path)

@@ -65,7 +65,7 @@ class TeamTools:
                 "when a user decision is required. Keep scope and acceptance unchanged for implementation-only updates.",
                 {"content": string(12000), "scope": string(4000), "acceptance": string(6000),
                  "needs_user": {"type": "boolean"}}, ["content", "scope", "acceptance"],
-                lambda **args: self.teams.submit_plan(self.team_id, self.session_id, **args), "coordination")
+                lambda **args: self.teams.submit_plan(self.team_id, self.session_id, run_id=self.run_id, **args), "coordination")
         if self.role == "general":
             add("approve_plan", "Confirm a proposal within the user's agreed scope and acceptance conditions.",
                 {"plan_id": key}, ["plan_id"], lambda plan_id: self.teams.approve_plan(

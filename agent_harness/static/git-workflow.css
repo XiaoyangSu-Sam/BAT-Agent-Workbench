@@ -1,0 +1,111 @@
+#sourceControlDialog .git-operations,
+#sourceControlDialog .git-clone,
+#sourceControlDialog .git-review {
+  margin: 12px 0;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--border);
+}
+
+#sourceControlDialog .git-fields,
+#sourceControlDialog .git-commit-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+#sourceControlDialog .git-field {
+  display: grid;
+  flex: 1 1 170px;
+  gap: 4px;
+  min-width: 0;
+}
+
+#sourceControlDialog .git-field input,
+#sourceControlDialog .git-field textarea,
+#sourceControlDialog .git-field select {
+  width: 100%;
+  min-width: 0;
+}
+
+#sourceControlDialog .git-change-row label {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+
+#sourceControlDialog .git-change-row input {
+  flex: none;
+  width: auto;
+  margin-block-start: 3px;
+}
+
+#sourceControlDialog .git-change-row small {
+  padding-inline-start: 22px;
+}
+
+#sourceControlDialog .git-fetch-time,
+#sourceControlDialog .git-workflow-status {
+  margin: 7px 0;
+  overflow-wrap: anywhere;
+}
+
+#sourceControlDialog .git-workflow-status:empty {
+  margin: 0;
+}
+
+#sourceControlDialog .git-workflow-status[data-warning="true"] {
+  font-weight: 650;
+}
+
+#sourceControlDialog .git-review {
+  padding: 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+  background: var(--accent-subtle);
+}
+
+#sourceControlDialog .git-review dl {
+  display: grid;
+  grid-template-columns: minmax(104px, max-content) minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 10px 0;
+}
+
+#sourceControlDialog .git-review dt {
+  color: var(--muted);
+}
+
+#sourceControlDialog .git-review dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#sourceControlDialog .git-review pre {
+  max-height: 24dvh;
+}
+
+#sourceControlDialog .git-commit-fields[hidden],
+#sourceControlDialog .git-review[hidden] {
+  display: none;
+}
+
+.git-conversation-receipt {
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
+
+.git-conversation-receipt + .git-conversation-receipt {
+  border-block-start: 1px solid var(--border);
+}
+
+.git-conversation-receipt p {
+  margin: 4px 0;
+}
+
+@media (max-width: 520px) {
+  #sourceControlDialog .git-review dl {
+    grid-template-columns: minmax(96px, 0.6fr) minmax(0, 1fr);
+  }
+}

@@ -20,12 +20,16 @@ from .store import Store, service_lock
 from .runtime.skills import SkillRegistry
 from .runtime.manager import RunManager
 from .agent_routes import register_agent_routes
+from .browser_apps import register_browser_app_routes
 from .browser_testing import BrowserJob, render_browser_report
 from .request_routes import register_request_routes
 from .mcp_routes import register_mcp_routes
 from .mcp_oauth import register_mcp_oauth
 from .team_routes import register_team_routes
 from .hub_routes import register_hub_routes
+from .git_workflow import register_git_routes
+from .issue_handoff import register_issue_handoff_routes
+from .operational_browser import register_operational_browser_routes
 from .skill_import_routes import register_skill_import_routes
 from .source_control import register_source_control_routes
 from .model_settings import ModelInput, save_model, connection_config
@@ -149,6 +153,13 @@ def create_app(root=None, model_factory=None):
     register_hub_routes(app, manager)
     register_skill_import_routes(app, manager)
     register_source_control_routes(app, settings)
+    register_browser_app_routes(app, manager.local_browser_apps)
+    register_git_routes(app, manager)
+    register_issue_handoff_routes(app, manager)
+    register_operational_browser_routes(
+        app, manager.operational_browsers,
+        lambda session_id: manager._check_session(store.session_scope(session_id)), lambda: settings.workspace,
+    )
 
     def require_idle():
         if manager.busy():
@@ -199,7 +210,9 @@ def create_app(root=None, model_factory=None):
     @app.get("/static/{name}")
     async def asset(name: str):
         if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","workspace.css","hub.js","skill-import.js","agents.js","teams.js","agents.css","slash.js","slash.css","goals.js","goals.css","markdown.bundle.js","projects.js","requests.js","requests.css",
-                        "turn-changes.js","turn-changes.css","mcp.js","mcp.css","mcp-oauth.js","source-control.js","source-control.css"):
+                        "turn-changes.js","turn-changes.css","mcp.js","mcp.css","mcp-oauth.js","source-control.js","source-control.css",
+                        "git-workflow.js","git-workflow.css","issue-handoff.js","issue-handoff.css",
+                        "operational-browser.js","operational-browser.css"):
             return JSONResponse({}, status_code=404)
         return FileResponse(static / name)
 
@@ -400,6 +413,7 @@ def create_app(root=None, model_factory=None):
                 except HarnessError as error:
                     # The new workspace is already committed and all old clients have been detached.
                     result["hub_cleanup_warning"] = error.message
+                await manager.operational_browsers.close()
             return result
 
     @app.post("/api/models")
@@ -483,7 +497,8 @@ def create_app(root=None, model_factory=None):
 
     @app.get("/api/sessions/{session_id}")
     async def session(session_id: str):
-        return {**manager.session(session_id), "runs":store.runs(session_id)}
+        return {**manager.session(session_id), "runs":store.runs(session_id),
+                "git_receipts": manager.git_workflow.receipts(session_id)}
 
     @app.delete("/api/sessions/{session_id}")
     async def delete_session(session_id: str):
@@ -493,6 +508,7 @@ def create_app(root=None, model_factory=None):
         if session_id in manager.hubs.active or session_id in manager.hubs.pending:
             raise HarnessError("workspace_busy", "Disconnect this chat from JupyterHub before deleting its history.")
         store.delete_session(session_id)
+        await manager.operational_browsers.close(session_id)
         return {"id": session_id}
 
     @app.post("/api/sessions/{session_id}/approval-mode")

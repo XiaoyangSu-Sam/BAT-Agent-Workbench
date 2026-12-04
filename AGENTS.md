@@ -19,6 +19,8 @@ Use English for Agent Lab UI, agent instructions and replies, Skills, fixtures, 
 | Agent definitions, model bindings and role capabilities | `agent_harness/agent_profiles.py`, `agent_formats.py`, `agent_tools.py` and [agent profiles](docs/agent-profiles.md). |
 | Conversational context, role instructions or slash commands | `agent_harness/prompts/`, `runtime/context.py` inside `agent_harness/`, `agent_harness/chat_commands.py`, and [the context audit](docs/context-audit.md). |
 | Delegation, approvals, review and release evidence | `agent_harness/teams.py`, `team_tools.py`, `team_revision.py` and [agent teams](docs/agent-teams.md). |
+| Git review and GitHub issue intake | `agent_harness/git_workflow.py`, `source_control.py` and `issue_handoff.py`. Document the workspace, branch, exact reviewed commit and readback for a remote change. |
+| Computer Use | `agent_harness/operational_browser.py` and `browser_apps.py`. The operator authorizes a visible page in a specific conversation. Keep the Testing Agent's synthetic workflow separate. |
 | Persistent delivery goals and context handoff | [Goals](docs/goals.md), [release configuration and receipts](docs/goal-delivery.md), and [context compaction](docs/context-compaction.md). |
 | Document extraction, learned sources and request audits | `agent_harness/runtime/documents.py`, `agent_harness/request_knowledge.py`, `request_tools.py` and `request_routes.py` in that package. [Document and checklist contract](docs/request-checklists.md). |
 | Coding evaluation | `scripts/evaluation/offline_eval.py` and [offline evaluation](docs/offline-evaluation.md). |

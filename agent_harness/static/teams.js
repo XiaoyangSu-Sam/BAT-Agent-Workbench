@@ -81,7 +81,7 @@ const teamWorkbench = (() => {
       row.dataset.state = actor.status; host.append(row);
     }
   }
-  async function open(preferredId) {
+  async function open(preferredId, preferredTask) {
     const mine = ++openRequest, key = workspace;
     const dialog = $("teamsDialog");
     const teams = await api("/teams");
@@ -130,7 +130,9 @@ const teamWorkbench = (() => {
       lastTeam = select.value;
       if (!select.value) return;
       const id = select.value, url = "/teams/" + encodeURIComponent(id);
-      const data = await api(url);
+      const targetTask = id === chosen ? preferredTask : null;
+      const boardUrl = targetTask ? url + "?task_id=" + encodeURIComponent(targetTask) : url;
+      const data = await api(boardUrl);
       if (!dialog.open || select.value !== id || !board.isConnected) return;
       const members = data.members;
       const memberLabel = m => m.profile_id ? profileName(m) + " · " + roleName(m.role_id) : roleName(m.role_id);
@@ -215,9 +217,13 @@ const teamWorkbench = (() => {
           if (plan.status !== "approved" && approve.parentElement !== item) item.append(approve);
         }
         for (const task of data.tasks || []) {
-          const item = record("task-" + task.id, (profileName(task) || "Agent") + " · " + (statuses[task.status] || task.status) + " · " + task.prompt,
+          const issue = task.issue && window.issueHandoff;
+          const title = issue ? issue.issueLabel(task) : task.prompt;
+          const status = issue ? issue.statusLabel(task) : statuses[task.status] || task.status;
+          const item = record("task-" + task.id, (profileName(task) || "Agent") + " · " + status + " · " + title,
             [task.id, task.result, task.revision && "Revision " + task.revision].filter(Boolean).join("\n"));
-          if (!item.querySelector(".task-run-output")) showTaskRun(task, item);
+          if (issue) issue.decorateTask(item, task, data, dialog, update);
+          if (task.run_id && !item.querySelector(".task-run-output")) showTaskRun(task, item);
           if (task.role_id === "coding" && task.status === "completed" && !item.querySelector(".prepare-release")) {
             const release = workbenchButton("Prepare release candidate", async () => {
               await api(url + "/release", {task_id: task.id}); await update();
@@ -241,12 +247,18 @@ const teamWorkbench = (() => {
       async function update() {
         if (updating || !history.isConnected) return;
         updating = true;
-        try { const value = await api(url); if (dialog.open && history.isConnected) paint(value); }
+        try { const value = await api(boardUrl); if (dialog.open && history.isConnected) paint(value); }
         finally { updating = false; }
       }
       board.replaceChildren(progress, el("h3", "Member conversations"), chats, actors, labeledControl("Task or message", text),
         compose, el("h3", "Team activity"), commands, history);
       paint(data);
+      const target = records.get("task-" + targetTask);
+      if (target) {
+        target.open = true;
+        target.firstElementChild.focus({preventScroll: true});
+        target.scrollIntoView({block: "nearest"});
+      }
       timer = setInterval(() => { if (dialog.open && !document.hidden) update().catch(report); }, 3500);
     }
     select.onchange = () => load().catch(report);
@@ -267,5 +279,5 @@ const teamWorkbench = (() => {
       workbenchButton("Open team board", () => open(data.team_id)));
     $("messages").append(item); $("welcome").classList.add("hidden"); scrollChat();
   }
-  return {init, showHandoff, workspaceChanged};
+  return {init, open, showHandoff, workspaceChanged};
 })();

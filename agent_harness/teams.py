@@ -7,6 +7,7 @@ from pathlib import Path
 from .agent_profiles import BOARD, BROWSER_TEAM_TOOLS, LEAD
 from .browser_testing import BrowserJob
 from .errors import HarnessError
+from .issue_handoff import issue_plan_binding, issue_task_records
 from .skill_import_routes import run_worker
 from .store import ACTIVE
 from .team_revision import changed_files, snapshot
@@ -122,6 +123,10 @@ class Teams:
                     JOIN team_tasks a ON a.team_id=t.id JOIN runs r ON r.id=a.run_id
                     WHERE t.workspace=? GROUP BY a.team_id,r.status""", (workspace,)):
                 teams[row["team_id"]]["counts"][row["status"]] = row["n"]
+            for row in db.execute("""SELECT i.team_id,COUNT(*) AS n FROM team_issue_tasks i
+                    JOIN teams t ON t.id=i.team_id LEFT JOIN team_tasks a ON a.id=i.id
+                    WHERE t.workspace=? AND a.id IS NULL GROUP BY i.team_id""", (workspace,)):
+                teams[row["team_id"]]["counts"]["queued"] = row["n"]
             # A standalone coordinator belongs to a board only for the run that actually delegated.
             actors = db.execute("""SELECT t.id AS team_id,r.id AS run_id,s.id AS session_id,s.role_id,s.profile_id,
                         r.status,a.parent_run_id
@@ -179,7 +184,11 @@ class Teams:
     def plan(self, team_id):
         with self.store.connect() as db:
             row = db.execute(PLAN + " WHERE team_id=? ORDER BY rowid DESC LIMIT 1", (team_id,)).fetchone()
-        return dict(row) if row else None
+            if row is None:
+                return None
+            binding = db.execute("SELECT issue_task_id,issue_source_revision FROM team_issue_plans WHERE plan_id=?",
+                                 (row["id"],)).fetchone()
+        return {**dict(row), **(dict(binding) if binding else {})}
 
     def check_implementation(self, team_id):
         if team_id:
@@ -195,23 +204,33 @@ class Teams:
 
     def task(self, team_id, task_id):
         with self.store.connect() as db:
+            issues = issue_task_records(db, " WHERE i.team_id=? AND i.id=?", (team_id, task_id))
+            if issues:
+                return issues[0]
             row = db.execute(TASKS + " WHERE t.team_id=? AND t.id=?", (team_id, task_id)).fetchone()
         if row is None:
             fail("team_task", "Choose a task on this team.")
         return dict(row)
 
-    def board(self, team_id):
+    def board(self, team_id, selected_task=None):
         team = self.access(team_id)
         with self.store.connect() as db:
             members = db.execute("""SELECT s.id,s.role_id,s.profile_id,s.title,
                 (SELECT id FROM runs r WHERE r.session_id=s.id AND r.chat_cleared=0 ORDER BY r.created DESC LIMIT 1) AS latest_run_id
                 FROM sessions s WHERE s.team_id=? ORDER BY s.rowid""", (team_id,)).fetchall()
-            tasks = db.execute(TASKS + " WHERE t.team_id=? ORDER BY r.created DESC LIMIT 100", (team_id,)).fetchall()
+            tasks = {row["id"]: dict(row) for row in db.execute(
+                TASKS + " WHERE t.team_id=? ORDER BY r.created DESC LIMIT 100", (team_id,))}
+            issues = issue_task_records(db, " WHERE i.team_id=? ORDER BY COALESCE(r.created,i.created) DESC LIMIT 100",
+                                       (team_id,))
+            tasks.update((task["id"], task) for task in issues)
+            tasks = sorted(tasks.values(), key=lambda task: task["created"], reverse=True)[:100]
             messages = db.execute("SELECT * FROM team_messages WHERE team_id=? ORDER BY id DESC LIMIT 100",
                                   (team_id,)).fetchall()
             reviews = db.execute(REVIEWS + " WHERE v.team_id=? ORDER BY v.rowid DESC LIMIT 100", (team_id,)).fetchall()
             candidate = db.execute("SELECT * FROM team_candidates WHERE team_id=? ORDER BY rowid DESC LIMIT 1",
                                    (team_id,)).fetchone()
+        if selected_task and all(task["id"] != selected_task for task in tasks):
+            tasks.append(self.task(team_id, selected_task))
         plan = self.plan(team_id)
         receipt = None
         if candidate:
@@ -223,7 +242,7 @@ class Teams:
             receipt = {**dict(candidate), "status": "superseded" if superseded else "local_draft"}
         return {**team, "members": [dict(row) for row in members],
                 "role_profiles": {row["role_id"]: row["profile_id"] for row in members if row["profile_id"]},
-                "tasks": [dict(row) for row in tasks],
+                "tasks": tasks,
                 "messages": [dict(row) for row in reversed(messages)], "reviews": [dict(row) for row in reviews],
                 "plan": plan, "release_candidate": receipt}
 
@@ -283,7 +302,7 @@ class Teams:
         return BrowserJob.model_validate_json(row["job"])
 
     def dispatch(self, team_id, from_session, to_session, prompt, *, parent_run_id=None, follow_up_of=None,
-                 browser_job=None, browser_binding=None):
+                 browser_job=None, browser_binding=None, issue_task=None):
         sender = self.member(team_id, from_session)
         recipient = self.member(team_id, to_session)
         browser_handoff = (sender["role_id"] == "coding" and recipient["role_id"] == "testing"
@@ -294,6 +313,8 @@ class Teams:
         if recipient["role_id"] == "coding" or browser_handoff:
             self.check_implementation(team_id)
         handoff = self.assignment(team_id, from_session, prompt, parent_run_id, follow_up_of)
+        if issue_task:
+            handoff.update(id=issue_task["id"], issue_revision=issue_task["revision"], plan_id=issue_task["plan_id"])
         instruction = f"Team handoff from {sender['role_id']} (task {handoff['id']}).\n\n" + prompt
         self.manager.start(to_session, instruction, handoff=handoff, browser_job=browser_job, browser_binding=browser_binding)
         return self.task(team_id, handoff["id"])
@@ -323,7 +344,7 @@ class Teams:
                 VALUES (?,?,?,?,?,?,?)""", (task["team_id"], task["to_session"], task["from_session"], content,
                                             time.time(), task["id"], run_id))
 
-    def submit_plan(self, team_id, session_id, content, scope, acceptance, needs_user=False):
+    def submit_plan(self, team_id, session_id, content, scope, acceptance, needs_user=False, *, run_id=None):
         role = self.member(team_id, session_id)["role_id"]
         if role not in ("general", "product-manager", "planner"):
             fail("plan_author", "General, the Product Manager or the Planner can propose the team's plan.")
@@ -332,6 +353,7 @@ class Teams:
         if not all((content, scope, acceptance)):
             fail("invalid_plan", "Provide a plan, scope and acceptance conditions.")
         with self.store.connect() as db:
+            binding = issue_plan_binding(db, team_id, run_id) if run_id and role == "planner" else None
             previous = db.execute(PLAN + " WHERE team_id=? AND approved_by IS NOT NULL ORDER BY rowid DESC LIMIT 1",
                                   (team_id,)).fetchone()
             current = db.execute("SELECT status FROM team_plans WHERE team_id=? ORDER BY rowid DESC LIMIT 1",
@@ -342,7 +364,10 @@ class Teams:
                 needs_user = True
             db.execute("""INSERT INTO team_plans(id,team_id,content,scope,acceptance,author,status,created)
                 VALUES (?,?,?,?,?,?,?,?)""", (plan_id, team_id, content, scope, acceptance, session_id,
-                                             "awaiting_user" if needs_user else "proposed", time.time()))
+                                             "awaiting_user" if needs_user or binding else "proposed", time.time()))
+            if binding:
+                db.execute("INSERT INTO team_issue_plans(plan_id,issue_task_id,issue_source_revision) VALUES (?,?,?)",
+                           (plan_id, *binding))
         return self.plan(team_id)
 
     async def approve_plan(self, team_id, plan_id, session_id=None):
@@ -362,7 +387,7 @@ class Teams:
                     ORDER BY rowid DESC LIMIT 1""", (team_id,)).fetchone()
                 delivered = previous and db.execute("SELECT 1 FROM team_candidates WHERE team_id=? AND plan_id=?",
                                                     (team_id, previous["id"])).fetchone()
-            if previous and not delivered:
+            if previous and not delivered and not plan.get("issue_task_id"):
                 baseline = previous["baseline"]
             else:
                 self.workspace.mkdir(parents=True, exist_ok=True)

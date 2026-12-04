@@ -1,6 +1,6 @@
 # Agent Lab
 
-v0.12.0
+v0.13.0
 
 Agent Lab is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
 
@@ -47,6 +47,8 @@ Type `/` in a chat to see commands for its active role. Use `/create skill` or `
 
 Select a workspace and open **Files** to browse its directory tree. Chat file tools and local commands use that workspace. Completed turns show the observed file changes, including paths, line counts and diff previews. [Workspace navigation](docs/workspace-navigation.md) · [Turn changes](docs/turn-changes.md)
 
+Open **Source control** to review Git changes and bring a GitHub issue into a team. Use **Computer Use** to attach a visible Edge window to a conversation and return an observed result from a local app or an approved HTTPS page. [Git and GitHub issues](docs/user-guide.md#git-and-github-issues) · [Computer Use](docs/user-guide.md#computer-use)
+
 Under **Tools** in the sidebar, open **MCP servers** to connect GitHub, Atlassian Jira and Confluence, or a custom remote MCP server. Discover available tools and choose which ones the role may use. External writes require approval for each call. [MCP setup](docs/mcp.md) · [Browser sign-in](docs/mcp-oauth.md)
 
 Use **+ Create** under **Chat projects** in the sidebar to group conversations. Move an existing chat from its menu or open a new chat with that project selected. Each chat keeps its own history.
@@ -59,7 +61,7 @@ Send `/goal` followed by the outcome and how to check it. Agent Lab keeps workin
 
 ## Guides
 
-- [Apply the cumulative v0.12.0 migration ZIP with Copilot](docs/updates/v0.12.0.md)
+- [Apply the cumulative v0.13.0 migration ZIP with Copilot](docs/updates/v0.13.0.md)
 - [Workspace, MCP and agent implementation plan](docs/implementation-plan-v0.11.md)
 - [Understand General, role prompts and the context audit](docs/context-audit.md)
 - [Browse the bundled Skills, upstream sources and licenses](docs/bundled-skills.md)

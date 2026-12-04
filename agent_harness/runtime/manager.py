@@ -11,13 +11,16 @@ from .tools import MUTATIONS, ToolRegistry
 from .. import chat_commands, product_feedback
 from ..agent_formats import REQUEST_GRANTS
 from ..agent_profiles import AgentProfiles, source_conflict
+from ..browser_apps import LocalBrowserApps
 from ..browser_testing import BrowserTest, EdgeTestPage
 from ..errors import HarnessError, clean
 from ..goals import GoalRun, Goals, STOP_ERRORS
+from ..git_workflow import GitWorkflow
 from ..request_knowledge import RequestKnowledge
 from ..hub_routes import HubSessions
 from ..mcp_connections import McpConnections
 from ..model_settings import remember_enforced_output
+from ..operational_browser import OperationalBrowsers
 from ..skill_import_routes import SkillImports, run_worker
 from ..teams import Teams
 from ..team_tools import TeamTools
@@ -49,6 +52,9 @@ class RunManager:
         self.store.bind_legacy_workspaces(settings.workspace)
         self.model_factory = model_factory
         self.browser_page_factory = EdgeTestPage
+        self.operational_browsers = OperationalBrowsers()
+        self.local_browser_apps = LocalBrowserApps(settings)
+        self.git_workflow = GitWorkflow(settings, store)
         self.hubs = HubSessions(settings, store)
         self.mcp = McpConnections(settings.state_dir)
         self.imports = SkillImports(settings, skills)
@@ -323,6 +329,8 @@ class RunManager:
                           "delivery_revision": details.get("revision"),
                           "delivery_stage": details.get("approval_operation") or name}
                 preview = clean({"approval_id": approval_id, "cwd": details["cwd"], "argv": details["argv"]}, secrets)
+            if entry.get("approval_preview"):
+                target["operation_preview"] = entry["approval_preview"](args)
             check_current()
             can_allow_all = kind == "execute" and not always_ask
             if kind == "mcp_write":
@@ -380,10 +388,13 @@ class RunManager:
                 active = profile
                 if authoring and preview_only:
                     active = {**profile, "tools": [name for name in profile["tools"] if name not in {"create_agent", "save_agent"}]}
+                ordinary = not (command or goal or browser_test or audit_handoff or authoring or session.get("request_trial"))
+                operational = self.operational_browsers.current(session_id, self.settings.workspace) if ordinary else None
                 result = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
                                       profiles=self.profiles, profile=active, team_tools=team_tools,
                                       operation_lock=self.workspace_lock, request_knowledge=library, mcp=self.mcp,
-                                      user_wording=wording, teaching=teaching, browser_test=browser_test, audit_handoff=audit_handoff)
+                                      user_wording=wording, teaching=teaching, browser_test=browser_test, audit_handoff=audit_handoff,
+                                      git_workflow=self.git_workflow, operational_browser=operational)
                 if feedback and chat_commands.begins(wording.lstrip().casefold(), product_feedback.COMMAND):
                     original = product_feedback.original_wording(wording, messages[:-1])
                     product_feedback.register_feedback_tool(result, self.store, key, profile["id"], original, secrets)
@@ -521,6 +532,9 @@ class RunManager:
                 await task
             except asyncio.CancelledError:
                 pass
+        if not self.closing:
+            session_id = self.store.run(key, 2**63 - 1)["session_id"]
+            await self.operational_browsers.close(session_id)
         if task.cancelled() and self.store.run(key)["status"] != "cancelled":
             self.budgets.pop(key, None)
             if budget:
@@ -538,6 +552,12 @@ class RunManager:
         for key in list(self.tasks):
             await self.cancel(key)
         try:
-            await self.hubs.close_all()
+            await self.operational_browsers.close()
         finally:
-            self.imports.close()
+            try:
+                await self.local_browser_apps.close()
+            finally:
+                try:
+                    await self.hubs.close_all()
+                finally:
+                    self.imports.close()

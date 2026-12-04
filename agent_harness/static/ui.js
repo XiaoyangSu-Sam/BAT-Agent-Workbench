@@ -54,6 +54,9 @@ function setRunStatus(state) {
  badge.setAttribute("aria-label", badge.title);
 }
 const toolLabels={list_available_skills:"List importable Skills",install_skills:"Install Skills",write_skill_file:"Write Skill file",list_files:"Explore files",read_file:"Read file",search_files:"Search code",web_search:"Search the web",write_file:"Write file",edit_file:"Edit code",run_command:"Run command",run_python_script:"Run Python",run_notebook:"Run notebook",list_skills:"List Skills",read_skill:"Read Skill",read_skill_resource:"Read Skill resource",draft_product_feedback:"Product feedback draft",save_request_checklist:"Save request checklist"};
+Object.assign(toolLabels, {git_status:"Inspect Git", git_preview:"Prepare Git review", git_apply:"Apply reviewed Git operation",
+ read_github_issue:"Read GitHub issue", computer_observe:"Observe browser", computer_act:"Use browser control",
+ computer_wait:"Wait for browser result", computer_download:"Save browser download"});
 const searchProviderNames = {searxng: "SearXNG", brave: "Brave Search"};
 async function api(path,body,method=body===undefined?"GET":"POST",signal){
  const upload=body instanceof File;
@@ -311,6 +314,7 @@ function clearMessages(){$("messages").replaceChildren();$("welcome").classList.
 async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged=false){if(submitting&&!workspaceChanged)return;$("workArea").classList.remove("history-open");const mine=++generation;
  openComposerDraft(id, draftRoleId || $("rolePicker").value || "general");
  sessionId=id;openedSession=null;rememberSession(id);clearMessages();resetRun();setBusy(false);error("");
+ window.issueHandoff?.clearOrigin();
  hub.sessionChanged();goalUI.reset();if(id)goalUI.load(id);
  draftApprovalMode=null;
  selectedSkills.clear();$("attachFile").checked=false;updateContext();
@@ -321,6 +325,8 @@ async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged
  if(mine!==generation)return;
  openedSession=session;agentWorkbench.showRole(session);
  renderTranscriptWithChanges(messages, runs);
+ window.issueHandoff?.showOrigin(id);
+ window.gitWorkflow?.showReceipts(session.git_receipts);
  await listSessions();
  if(mine===generation&&runs.length){runId=runs[0].id;await poll(++generation,true);}}
 function searchSources(results) {
@@ -407,6 +413,8 @@ function renderEvent(event,initial,modelId){
  if(event.type==="run_message_queued")title=d.delivery==="steer"?"Correction queued":"Message queued for after success";
  if(event.type==="run_message_applied")title="Correction applied";
  if(event.type==="search_recovery")title="Web search follow-up";
+ if(event.type==="read_recovery")title="Follow-up for " + d.request_kind;
+ if(event.type==="read_evidence")title=(d.confirmed ? "Verified " : "Unverified ") + d.request_kind;
  if(event.type==="request_audit_handoff")title="Independent audit · Draft revision "+d.revision;
  if(["browser_report","browser_report_returned"].includes(event.type))title="Browser test · "+d.verdict.replaceAll("_", " ");
  detail.append(el("summary",title+" · "+new Date(event.time*1000).toLocaleTimeString()));
@@ -465,7 +473,7 @@ function renderEvent(event,initial,modelId){
  $("output").textContent+="> "+d.name+"\n"+report+"\n\n";$("output").scrollTop=$("output").scrollHeight;}
  if(d.ok&&["create_agent","save_agent","save_agent_profile"].includes(d.name))agentWorkbench.refresh().catch(e=>error(e.message));
  if(result.scope==="skill"||(d.ok&&d.name==="install_skills")){loadSkills().catch(e=>error(e.message));}
- if(result.diff!==undefined){const displayPath=result.scope==="skill"?"skills/"+result.skill_id+"/"+result.path:result.path;changedPaths.add(displayPath);$("changeCount").textContent=changedPaths.size;const change=el("details",undefined,"change");change.open=true;const summary=el("summary",displayPath);summary.onclick=()=>{if(result.scope==="skill")showSkill(result.skill_id);else openFile(result.path).catch(e=>error(e.message));};change.append(summary,el("pre",result.diff||"No text changes"));$("changes").append(change);if(result.scope!=="skill")syncChangedFile(result.path).catch(e=>error(e.message));}
+ if(typeof result.path==="string"&&result.diff!==undefined){const displayPath=result.scope==="skill"?"skills/"+result.skill_id+"/"+result.path:result.path;changedPaths.add(displayPath);$("changeCount").textContent=changedPaths.size;const change=el("details",undefined,"change");change.open=true;const summary=el("summary",displayPath);summary.onclick=()=>{if(result.scope==="skill")showSkill(result.skill_id);else openFile(result.path).catch(e=>error(e.message));};change.append(summary,el("pre",result.diff||"No text changes"));$("changes").append(change);if(result.scope!=="skill")syncChangedFile(result.path).catch(e=>error(e.message));}
  }
  if(event.type==="approval_required"){
   $("allowAll").classList.toggle("hidden",!(d.can_allow_all ?? (d.kind==="execute")));
@@ -473,6 +481,9 @@ function renderEvent(event,initial,modelId){
   $("approvalText").textContent=d.delivery_target
    ? [d.delivery_stage+" · "+d.delivery_target,"Revision "+d.delivery_revision].join("\n")
    : hub.approvalTarget(d)+d.name+"\n"+JSON.stringify(d.arguments,null,2);
+  if (d.operation_preview) {
+   $("approvalText").textContent = (toolLabels[d.name] || d.name) + "\n" + JSON.stringify(d.operation_preview, null, 2);
+  }
   if (d.name === "web_search") {
    const primary = searchProviderNames[config.web_search_provider], fallback = searchProviderNames[config.web_search_fallback_provider];
    const providers = d.arguments.alternate ? fallback : [primary, fallback && fallback + " if needed"].filter(Boolean).join(", ");

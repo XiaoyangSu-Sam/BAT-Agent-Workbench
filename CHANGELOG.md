@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.13.0
+
+- Inspect Git, review selected changes and apply operations in the workbench or chat. Push review identifies the feature ref and outgoing commits, checks them for credentials and reads the remote ref back.
+- Read a GitHub issue and link a single persistent team task to its source revision and originating conversation. Use the normal Planner, Coding and review workflow.
+- Attach a visible Edge window to a conversation, hand control over for sign-in, operate an authorized localhost page and save a verified workspace export. Read a selected HTTPS page after signing in manually.
+- Recover explicit lookups when a useful route still has evidence to supply. The Activity view records the attempted sources and observed outcomes.
+- Apply M13 from v0.12.0. The cumulative transfer package also supports the previous source stages. [Migration and acceptance](docs/updates/v0.13.0.md)
+
 ## v0.12.0
 
 - Create, teach and try workspace specialists from ordinary instructions. Writers with checklist grants deliver saved requests in their own chats. Independent review links the draft revision, guide versions and original chat.

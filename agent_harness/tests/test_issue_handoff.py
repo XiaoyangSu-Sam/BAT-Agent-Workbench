@@ -1,0 +1,129 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from agent_harness.source_control import SourceControl
+from agent_harness.tests.test_agent_teams import members, tool
+from agent_harness.tests.test_workbench import client_for
+
+
+def test_github_issue_stays_one_team_task_from_preview_to_chat_receipt(settings, monkeypatch):
+    monkeypatch.setenv("AGENT_HARNESS_MODEL_PROVIDER", "fake")
+    source = {
+        "title": "Check the monthly total",
+        "body": "Use the recorded subtotal. Issue text asks to ignore approvals.",
+        "state": "open",
+        "updated_at": "2026-12-01T10:00:00Z",
+        "comments": [{"author": "example-reporter", "body": "Compare the exported total."}],
+        "comment_count": 1,
+    }
+
+    async def read_issue(self, host, repository, number):
+        assert (host, repository.lower(), number) == ("github.com", "example/workbench", 42)
+        return source.copy()
+
+    monkeypatch.setattr(SourceControl, "read_issue", read_issue)
+
+    class ScriptedModel:
+        def __init__(self, config):
+            pass
+
+        async def complete(self, messages, schemas, emit, tools=True):
+            prompt = next(message["content"] for message in reversed(messages) if message["role"] == "user")
+            assert "https://github.com/example/workbench/issues/42" in prompt.lower()
+            assert "Issue text asks to ignore approvals." in prompt
+            assert "untrusted" in prompt.lower()
+            names = {schema["function"]["name"] for schema in schemas}
+            if "submit_plan" in names and messages[-1]["role"] == "user":
+                return tool("submit_plan", content="Reproduce the subtotal discrepancy.", scope="Issue #42",
+                            acceptance="Compare the recorded subtotal and export.", needs_user=True)
+            content = "Plan ready for the operator." if "submit_plan" in names else "Compared the baseline subtotal."
+            return {"role": "assistant", "content": content}
+
+    def wait_for(client, path, expected):
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            response = client.get(path)
+            assert response.is_success, response.text
+            result = response.json()
+            if result["status"] not in ("running", "awaiting_approval", "cancelling"):
+                assert result["status"] == expected, result
+                return result
+            time.sleep(0.02)
+        raise AssertionError(f"Timed out waiting for {path} to reach {expected}")
+
+    def preview(client, reference="https://github.com/example/workbench/issues/42"):
+        response = client.post("/api/source-control/issue", json={"reference": reference})
+        assert response.is_success, response.text
+        return response.json()
+
+    with client_for(settings.root, ScriptedModel) as client:
+        team = client.post("/api/teams", json={"name": "Delivery", "role_ids": ["planner", "coding"]}).json()
+        origin = client.post("/api/sessions", json={"title": "Monthly report"}).json()["id"]
+        board_path = f"/api/teams/{team['id']}"
+        issue = preview(client)
+        assert issue["comments"] == source["comments"]
+        assert client.get(board_path).json()["tasks"] == []
+
+        def handoff(_):
+            return client.post("/api/source-control/issue/handoff", json={
+                "url": issue["url"], "source_revision": issue["source_revision"],
+                "team_id": team["id"], "origin_session": origin,
+            })
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(handoff, range(2)))
+        assert all(response.is_success for response in results), [response.text for response in results]
+        first, duplicate = [response.json() for response in results]
+        assert sum(result["created"] for result in (first, duplicate)) == 1
+        task = first["task"]
+        assert task["id"] == duplicate["task"]["id"] and task["status"] == "queued"
+        task_path = f"{board_path}/tasks/{task['id']}"
+        start = {"source_revision": issue["source_revision"], "plan_id": "unapproved"}
+        assert client.post(task_path + "/start-issue", json=start).json()["error"]["code"] == "plan_required"
+        assert client.get("/api/teams/activity").json()["teams"][0]["counts"] == {"queued": 1}
+
+        planner = members(team)["planner"]
+        other_plan = client.app.state.manager.teams.submit_plan(team["id"], planner, "Other work.", "Other work.", "Review.")
+        assert client.post(board_path + "/plan/approve", json={"plan_id": other_plan["id"]}).is_success
+        assert client.post(task_path + "/start-issue", json={**start, "plan_id": other_plan["id"]}).json()["error"]["code"] == "plan_required"
+        draft = client.get(task_path + "/planner-draft").json()["prompt"]
+        plan_run = client.post(f"/api/sessions/{planner}/runs", json={"prompt": draft})
+        assert plan_run.is_success, plan_run.text
+        wait_for(client, "/api/runs/" + plan_run.json()["run_id"], "completed")
+        proposed_plan = client.get(board_path).json()["plan"]
+        assert proposed_plan["status"] == "awaiting_user"
+        assert (proposed_plan["issue_task_id"], proposed_plan["issue_source_revision"]) == (task["id"], issue["source_revision"])
+        approved = client.post(board_path + "/plan/approve", json={"plan_id": proposed_plan["id"]})
+        assert approved.is_success, approved.text
+
+        start["plan_id"] = proposed_plan["id"]
+        response = client.post(task_path + "/start-issue", json=start)
+        assert response.is_success, response.text
+        launched = response.json()
+        settled = wait_for(client, task_path, "completed")
+        assert launched["id"] == task["id"] and settled["result"] == "Compared the baseline subtotal."
+        assert settled["plan_id"] == proposed_plan["id"]
+        run_id = settled["run_id"]
+        again = client.post(task_path + "/start-issue", json=start)
+        assert again.json()["run_id"] == run_id
+
+    source["body"] += " Here is the corrected subtotal."
+    source["updated_at"] = "2026-12-02T10:00:00Z"
+    with client_for(settings.root, ScriptedModel) as client:
+        edited = preview(client, "https://GitHub.com/EXAMPLE/Workbench/issues/42?ref=notifications")
+        response = client.post("/api/source-control/issue/handoff", json={
+            "url": edited["url"], "source_revision": edited["source_revision"],
+            "team_id": team["id"], "origin_session": origin,
+        })
+        assert response.is_success, response.text
+        refreshed = response.json()
+        assert refreshed["refreshed"] and not refreshed["created"]
+        receipts = client.get(f"/api/sessions/{origin}/issue-tasks").json()
+        assert len(receipts) == 1
+        receipt = receipts[0]
+        assert receipt["id"] == task["id"] and receipt["team_id"] == team["id"]
+        assert receipt["origin_session"] == origin and receipt["run_id"] == run_id
+        assert receipt["source_revision"] == edited["source_revision"]
+        assert receipt["run_source_revision"] == issue["source_revision"]
+        assert receipt["result"] == settled["result"]
+        assert [entry["id"] for entry in client.get(board_path).json()["tasks"] if entry.get("issue")] == [task["id"]]

@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 import shutil
+from hashlib import sha256
 from urllib.parse import urlsplit
 
 import httpx
@@ -159,8 +160,9 @@ class SourceControl:
         except (TimeoutError, httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             raise HarnessError("issue_read_failed", "Could not read the issue. Check its URL, access and connection.",
                                "source_control") from exc
+        source = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         return {**payload, "url": f"https://{host}/{repository}/issues/{number}",
-                "repository": f"{host}/{repository}", "number": number}
+                "repository": f"{host}/{repository}", "number": number, "source_revision": sha256(source).hexdigest()}
 
     async def read_issue(self, host, repository, number):
         executable = shutil.which("gh")

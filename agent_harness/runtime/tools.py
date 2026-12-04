@@ -1,4 +1,5 @@
 import inspect
+from pathlib import PureWindowsPath
 from jsonschema import Draft202012Validator
 from .files import FileTools
 from .documents import read_document
@@ -14,16 +15,31 @@ from ..mcp_connections import register_mcp_tools
 from ..request_tools import register_request_tools
 from ..request_writer import WriterTurn
 from ..skill_import_routes import run_worker
+from ..source_control import SourceControl
 
 S = {"type": "string"}
-MUTATIONS = {"write", "execute", "deployment", "preauthorized_deployment", "mcp_write"}
+MUTATIONS = {"write", "execute", "deployment", "preauthorized_deployment", "mcp_write", "git_write", "browser_action"}
 def string(maximum=10000, minimum=0):
     return dict(type="string", minLength=minimum, maxLength=maximum)
+
+
+def direct_git_command(argv):
+    if PureWindowsPath(argv[0]).name.casefold() not in {"git", "git.exe"}:
+        return None
+    values = iter(argv[1:])
+    for arg in values:
+        if arg in {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}:
+            next(values, None)
+        elif not arg.startswith("-"):
+            return arg
+    return None
+
 
 class ToolRegistry:
     def __init__(self, settings, skills, *, hubs=None, session_id=None, imports=None,
                  profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None, mcp=None,
-                 user_wording=None, teaching=None, browser_test=None, audit_handoff=None):
+                 user_wording=None, teaching=None, browser_test=None, audit_handoff=None,
+                 git_workflow=None, operational_browser=None):
         self.entries = {}
         can_save = bool(profile and "save_request_checklist" in profile["tools"])
         writer_flow = can_save and (not profile["builtin"] or profile["id"] == "request-writer")
@@ -31,6 +47,7 @@ class ToolRegistry:
                        and request_knowledge is not None else None)
         self.changes = None
         self.browser_test = browser_test
+        self.operational_browser = operational_browser
         self.audit_handoff = audit_handoff
         self.profile, self.team_tools, self.operation_lock = profile, team_tools, operation_lock
         profiles = profiles or AgentProfiles(settings, skills)
@@ -127,6 +144,31 @@ class ToolRegistry:
                     [*source, "cell_index"], remote.run_jupyter_notebook_cell, "execute")
             return
         self.processes = ProcessTools(settings.workspace, settings.execution, skills)
+        local_code = profile is None or "run_command" in profile["tools"]
+        if git_workflow is not None and local_code:
+            from ..git_workflow import register_git_tools
+
+            register_git_tools(self.add_runtime_tool, git_workflow, session_id)
+            attempted_issues = set()
+
+            async def read_issue(reference):
+                key = reference.strip().casefold()
+                if key in attempted_issues:
+                    raise HarnessError("issue_already_attempted", "This issue was already requested in this turn.", "tool")
+                attempted_issues.add(key)
+                issue = await SourceControl(settings).issue(reference)
+                body, comments = issue["body"], issue["comments"]
+                return {**issue, "body": body[:16000],
+                        "comments": [{**item, "body": item["body"][:1000]} for item in comments],
+                        "preview_truncated": len(body) > 16000 or any(len(item["body"]) > 1000 for item in comments)}
+
+            self.add_runtime_tool("read_github_issue",
+                                  "Read a requested GitHub issue by its HTTPS issue URL or a number in this workspace's origin.",
+                                  {"reference": string(2048, 1)}, ["reference"], read_issue, "execute")
+        if operational_browser is not None and local_code:
+            from ..operational_browser import register_operational_browser_tools
+
+            register_operational_browser_tools(self.add_runtime_tool, operational_browser)
         add("run_python_script", "Execute Python in the workspace, optionally from an installed skill's scripts/.",
             {"path":path,"args":args,"skill_id":string(200)}, ["path"],
             self.processes.run_python_script, "execute")
@@ -151,6 +193,8 @@ class ToolRegistry:
         if errors:
             raise HarnessError("invalid_tool_arguments", "Arguments do not match the tool schema.", "tool",
                                fields=[".".join(map(str,e.path)) or "(root)" for e in errors[:5]])
+        if name == "run_command" and "git_apply" in self.entries and direct_git_command(args["argv"]) in {"commit", "push"}:
+            raise HarnessError("git_review_required", "Use git_preview and git_apply to review and confirm Git commits and pushes.", "tool")
         if self.entries[name].get("preflight"):
             self.entries[name]["preflight"](args)
         if self.team_tools is not None and self.entries[name]["kind"] in MUTATIONS:

@@ -52,8 +52,8 @@ def register_team_routes(app, manager):
         return teams.activity(workspace)
 
     @app.get("/api/teams/{team_id}")
-    async def team(team_id: str):
-        return teams.board(team_id)
+    async def team(team_id: str, task_id: str | None = None):
+        return teams.board(team_id, task_id)
 
     @app.post("/api/teams/{team_id}/tasks")
     async def delegate(team_id: str, value: AssignmentInput):

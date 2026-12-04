@@ -78,6 +78,12 @@ class Store:
                     run_id TEXT UNIQUE NOT NULL, parent_run_id TEXT, follow_up_of TEXT, prompt TEXT NOT NULL,
                     plan_id TEXT, revision TEXT, changes TEXT, result TEXT);
                 CREATE INDEX IF NOT EXISTS tasks_by_team ON team_tasks(team_id);
+                CREATE TABLE IF NOT EXISTS team_issue_tasks (
+                    id TEXT PRIMARY KEY, source_key TEXT UNIQUE NOT NULL, team_id TEXT NOT NULL,
+                    origin_session TEXT NOT NULL, source TEXT NOT NULL, source_revision TEXT NOT NULL,
+                    created REAL NOT NULL, run_source_revision TEXT);
+                CREATE INDEX IF NOT EXISTS issue_tasks_by_team ON team_issue_tasks(team_id);
+                CREATE INDEX IF NOT EXISTS issue_tasks_by_origin ON team_issue_tasks(origin_session);
                 CREATE TABLE IF NOT EXISTS team_messages (
                     id INTEGER PRIMARY KEY, team_id TEXT NOT NULL, from_session TEXT NOT NULL,
                     to_session TEXT, content TEXT NOT NULL, created REAL NOT NULL, task_id TEXT, run_id TEXT);
@@ -86,6 +92,8 @@ class Store:
                     acceptance TEXT NOT NULL, author TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL,
                     approved_by TEXT, baseline TEXT);
                 CREATE INDEX IF NOT EXISTS plans_by_team ON team_plans(team_id);
+                CREATE TABLE IF NOT EXISTS team_issue_plans (
+                    plan_id TEXT PRIMARY KEY, issue_task_id TEXT NOT NULL, issue_source_revision TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS team_reviews (
                     id TEXT PRIMARY KEY, team_id TEXT NOT NULL, task_id TEXT NOT NULL, plan_id TEXT NOT NULL,
                     run_id TEXT UNIQUE NOT NULL, role_id TEXT NOT NULL, revision TEXT NOT NULL, verdict TEXT NOT NULL,
@@ -377,6 +385,17 @@ class Store:
                 if not changed.rowcount:
                     raise HarnessError("run_input_closed", "There is no waiting follow-up for this task.", "runtime")
             if handoff and not recover_run:
+                if issue_revision := handoff.get("issue_revision"):
+                    claimed = db.execute("""UPDATE team_issue_tasks SET run_source_revision=?
+                        WHERE id=? AND team_id=? AND source_revision=? AND run_source_revision IS NULL
+                        AND ?=(SELECT CASE WHEN p.status='approved' AND p.approved_by='user'
+                            AND b.issue_task_id=team_issue_tasks.id AND b.issue_source_revision=team_issue_tasks.source_revision
+                            THEN p.id END FROM team_plans p LEFT JOIN team_issue_plans b ON b.plan_id=p.id
+                            WHERE p.team_id=? ORDER BY p.rowid DESC LIMIT 1)""",
+                                         (issue_revision, handoff["id"], handoff["team_id"], issue_revision,
+                                          handoff["plan_id"], handoff["team_id"]))
+                    if not claimed.rowcount:
+                        raise HarnessError("issue_task_changed", "Refresh the team board and review the current issue and plan.", "team")
                 db.execute("""INSERT INTO team_tasks
                     (id,team_id,from_session,to_session,run_id,parent_run_id,follow_up_of,prompt,plan_id)
                     VALUES (:id,:team_id,:from_session,:to_session,:run_id,:parent_run_id,:follow_up_of,:prompt,:plan_id)""",
