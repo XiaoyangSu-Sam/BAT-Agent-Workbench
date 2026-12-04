@@ -117,6 +117,8 @@ def agent_control(manager, session_id, prompt):
     parts = prompt.strip().split(None, 2)
     action = parts[1].lower() if len(parts) >= 2 else "status"
     argument = parts[2] if len(parts) == 3 else ""
+    if scope.get("request_trial") and action not in {"status", "list"}:
+        raise HarnessError("command_unavailable", "Open a new chat to use a different agent or edit its profile.", "command")
     role_id = scope["profile_id"] or scope["role_id"]
     listing = manager.profiles.catalog()
     by_id = {a["id"]: a for a in listing["agents"]}

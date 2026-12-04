@@ -78,6 +78,18 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
     assert.match(download.suggestedFilename(), /^request-.+\.html$/);
     const downloaded = path.join(path.dirname(await download.path()), download.suggestedFilename());
     await download.saveAs(downloaded);
+    await dialog.getByRole("button", {name: "Close", exact: true}).click();
+    await page.locator("#agentsButton").click();
+    const agents = page.locator("#agentsDialog");
+    await agents.getByLabel("Workspace agent").selectOption("inventory-helper");
+    await agents.getByText("Try a request checklist", {exact: true}).click();
+    await agents.getByLabel("Trial policy").selectOption("access-policy.csv");
+    await agents.getByLabel("Fictional request").fill("/draft-request Save a fictional read-only dashboard request.");
+    await agents.getByRole("button", {name: "Run trial"}).click();
+    const trialLink = page.locator('a[href^="/api/request-trials/"]');
+    await trialLink.waitFor({timeout: 45000});
+    const [trialDownload] = await Promise.all([page.waitForEvent("download"), trialLink.click()]);
+    assert.match(await fs.readFile(await trialDownload.path(), "utf8"), /access-policy\.csv.*row 2/s);
     await page.context().setOffline(true);
     await page.goto(pathToFileURL(downloaded).href);
     await page.getByRole("heading", {name: "Example request for dashboard access"}).waitFor();
@@ -86,7 +98,7 @@ module.exports = async function checkRequest(browser, origin, exampleOutput) {
     assert.match(await page.locator("main").innerText(), /Approval.*Attach written approval/s);
     assert.deepEqual(errors, []);
     if (exampleOutput) await fs.copyFile(downloaded, exampleOutput, fs.constants.COPYFILE_EXCL);
-    console.log("PASS: downloaded the saved draft from its chat receipt before and after reload, independently audited it and opened the cited HTML offline.");
+    console.log("PASS: reopened the original draft, audited it independently, downloaded an isolated custom-agent trial, and opened the cited HTML offline.");
   } finally {
     await page.close();
   }

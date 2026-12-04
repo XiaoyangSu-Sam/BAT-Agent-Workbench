@@ -83,6 +83,8 @@ Add `x-bat-request-grants` to a Claude-format or YAML workspace profile to give 
 
 Ask General or Agent Builder in plain language to create a specialist. To teach an existing workspace agent a reusable rule, open **Agents**, choose the agent and use **Teach future behavior**. Agent Builder receives the correction and updates the selected definition against its current source hash. Keep corrections to one checklist in that checklist's conversation.
 
+Use **Try a request checklist** on a saved drafting agent to choose a learned policy and enter a fictional request. Each trial opens a separate chat pinned to that profile revision. A saved trial draft and its download stay in that chat's trial library. Open a regular chat with the agent for live requests.
+
 Use `skills: [my-skill]` to preload a Skill’s complete `SKILL.md` in the role prompt. Agent Lab resolves each name against the installed registry and the active workspace’s `.claude/skills`, `.agents/skills` and `.github/skills` directories. A folder id or its unique declared name can select it. Agent Lab’s Skill catalog scans up to 200 registered Skills per source. Missing and ambiguous matches block registration or use. The limit is 16 names and 30,000 characters of total Skill instructions. The overall run context limit also applies.
 
 Custom roles get access to the named Skills. A role with an empty selection has an empty Skill catalog. Providing a Skill preloads its instructions even when the role lacks the `Skill` tool. Reading a resource additionally requires the relevant read tool. Invoking its script or notebook requires the corresponding execution tool. Built-in roles use the installed catalog. Tool schemas and dispatch both use the role’s effective permissions.

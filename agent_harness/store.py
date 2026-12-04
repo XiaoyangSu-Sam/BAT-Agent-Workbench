@@ -111,6 +111,8 @@ class Store:
                 db.execute("ALTER TABLE sessions ADD COLUMN project_id TEXT REFERENCES chat_projects(id)")
             if "workspace" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN workspace TEXT")
+            if "request_trial" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN request_trial TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS sessions_by_workspace ON sessions(workspace)")
             if "chat_cleared" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN chat_cleared INTEGER NOT NULL DEFAULT 0")
@@ -166,13 +168,14 @@ class Store:
             raise HarnessError("unknown_project", "Choose a project in the current workspace.")
 
     def create_session(self, title="New task", approval_mode=None, role_id="general", role_workspace=None, *,
-                       project_id=None, workspace=None):
+                       project_id=None, workspace=None, request_trial=None):
         key = uuid.uuid4().hex
         with self.connect() as db:
             self._require_project(db, project_id, workspace)
-            db.execute("""INSERT INTO sessions (id,title,created,messages,approval_mode,role_id,role_workspace,project_id,workspace)
-                VALUES (?,?,?,?,?,?,?,?,?)""", (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace,
-                                               project_id, workspace or role_workspace or self.default_workspace))
+            db.execute("""INSERT INTO sessions (id,title,created,messages,approval_mode,role_id,role_workspace,
+                project_id,workspace,request_trial) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (key, title[:100], time.time(), "[]", approval_mode, role_id, role_workspace, project_id,
+                 workspace or role_workspace or self.default_workspace, json.dumps(request_trial) if request_trial else None))
         return self.session(key)
 
     def sessions(self, workspace=None, project_id=None, query=""):
@@ -297,16 +300,19 @@ class Store:
             raise KeyError(key)
         result = dict(row)
         result["messages"] = json.loads(result["messages"])
+        result["request_trial"] = json.loads(result["request_trial"]) if result["request_trial"] else None
         return result
 
     def session_scope(self, key):
         with self.connect() as db:
-            row = db.execute("""SELECT s.id,s.role_id,s.role_workspace,s.team_id,s.profile_id,s.project_id,s.workspace,
+            row = db.execute("""SELECT s.id,s.role_id,s.role_workspace,s.team_id,s.profile_id,s.project_id,s.workspace,s.request_trial,
                 p.workspace AS project_workspace FROM sessions s LEFT JOIN chat_projects p ON p.id=s.project_id
                 WHERE s.id=?""", (key,)).fetchone()
         if row is None:
             raise KeyError(key)
-        return dict(row)
+        result = dict(row)
+        result["request_trial"] = json.loads(result["request_trial"]) if result["request_trial"] else None
+        return result
 
     def save_messages(self, key, messages):
         with self.connect() as db:

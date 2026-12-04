@@ -4,6 +4,7 @@ const requestWorkbench = (() => {
   const supported = /\.(docx|pdf|csv|xlsx|md|txt)$/i;
   let previewPath = "", nextStart = null, previewGeneration = 0, openGeneration = 0;
   let panelWorkspace = "";
+  const checklistDownload = /^\/api\/(?:request-checklists|request-trials\/[a-f0-9]{32}\/checklists)\/([a-f0-9]{32})\/download$/;
   function scopedPath(route, params = {}) {
     return route + "?" + new URLSearchParams({...params, workspace: panelWorkspace});
   }
@@ -75,7 +76,7 @@ const requestWorkbench = (() => {
     await refresh(); status(["Learned " + path, ...(doc.warnings || [])].join(" "));
   }
   async function download(route, workspace) {
-    const match = /^\/api\/request-checklists\/([a-f0-9]{32})\/download$/.exec(route);
+    const match = checklistDownload.exec(route);
     if (!match) throw new Error("Invalid checklist download.");
     const response = await fetch(route + "?" + new URLSearchParams({workspace}),
       {headers: {"X-Harness-Token": token}});
@@ -138,7 +139,7 @@ const requestWorkbench = (() => {
   function bindDownloads(body, routes, workspace) {
     const labels = Array.from(body.querySelectorAll("a")).filter(a => a.textContent === "Download checklist");
     routes.forEach((route, index) => {
-      if (!labels[index] || !/^\/api\/request-checklists\/[a-f0-9]{32}\/download$/.test(route)) return;
+      if (!labels[index] || !checklistDownload.test(route)) return;
       const link = labels[index];
       link.href = route;
       link.onclick = event => {

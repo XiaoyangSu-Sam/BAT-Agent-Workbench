@@ -8,6 +8,7 @@ from .turn import deliver_writer_outcome, run_turn
 from .change_receipts import TurnChanges
 from .tools import MUTATIONS, ToolRegistry
 from .. import chat_commands
+from ..agent_formats import REQUEST_GRANTS
 from ..agent_profiles import AgentProfiles
 from ..errors import HarnessError, clean
 from ..goals import GoalRun, Goals, STOP_ERRORS
@@ -66,18 +67,30 @@ class RunManager:
         scoped = not profile["builtin"] or profile["id"] in {"request-writer", "request-auditor"}
         return str(self.settings.workspace) if scoped else None
 
-    def create_session(self, title="New task", approval_mode=None, role_id="general", project_id=None):
+    def create_session(self, title="New task", approval_mode=None, role_id="general", project_id=None, *, request_trial=None):
         profile = self.profiles.get(role_id)
         return self.store.create_session(title, approval_mode, profile["id"], self.role_workspace(profile),
-                                         project_id=project_id, workspace=str(self.settings.workspace))
+                                         project_id=project_id, workspace=str(self.settings.workspace), request_trial=request_trial)
 
     def sessions(self, project_id=None, query=""):
         return self.store.sessions(str(self.settings.workspace), project_id, query)
 
     def chat_profile(self, session_id=None, role_id="general"):
         if session_id:
-            return self.teams.run_profile(self._check_session(self.store.session_scope(session_id)))
+            return self.session_profile(self._check_session(self.store.session_scope(session_id)))
         return self.profiles.get(role_id)
+
+    def session_profile(self, session):
+        profile = self.teams.run_profile(session)
+        trial = session.get("request_trial")
+        if not trial:
+            return profile
+        if profile["id"] != trial["role_id"] or profile["sha256"] != trial["profile_sha256"]:
+            raise HarnessError("file_conflict", "The trial is tied to the previous definition. Open a new trial for the current agent.", "agents")
+        allowed = REQUEST_GRANTS["checklist-draft"].intersection(profile["tools"])
+        instructions = (profile["instructions"] + "\n\nThis is an isolated trial. Use the selected learned "
+                        "policy and the fictional request. Saved checklists are trial artifacts.")
+        return {**profile, "tools": sorted(allowed), "instructions": instructions}
 
     def _check_session(self, session):
         if session["project_id"] and session["project_workspace"] != str(self.settings.workspace):
@@ -116,7 +129,7 @@ class RunManager:
         recovery = goal and goal["action"] == "recover"
         if session["team_id"] and direct and not recovery:
             handoff = self.teams.assignment(session["team_id"], session_id, prompt)
-        profile = self.teams.run_profile(session)
+        profile = self.session_profile(session)
         command, requested_skill = None, None
         if teaching is not None:
             command = {"command": "teach agent", "kind": "teaching"}
@@ -252,6 +265,10 @@ class RunManager:
                        "profile_id": session["profile_id"], "profile_sha256": profile.get("sha256") or None,
                        "team_id":session["team_id"],"shared_step_limit":budget.limit,
                        "tool_mode":config.tool_mode,"workspace":str(self.settings.workspace)})
+            library = self.request_knowledge
+            if session.get("request_trial"):
+                library = library.for_trial(session_id)
+                await emit("request_trial_started", session["request_trial"])
             if command:
                 await emit("command_selected", {"command": command["command"], "kind": command["kind"],
                            "skill_id": command.get("skill_id"), "skill_sha256": (requested_skill or {}).get("sha256")})
@@ -259,11 +276,11 @@ class RunManager:
             team_tools = TeamTools(self, session, key) if session["team_id"] or coordinates else None
             tools = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
                                  profiles=self.profiles, profile=profile, team_tools=team_tools, operation_lock=self.workspace_lock,
-                                 request_knowledge=self.request_knowledge, mcp=self.mcp,
+                                 request_knowledge=library, mcp=self.mcp,
                                  user_wording=next((m["content"] for m in reversed(messages) if m["role"] == "user"), ""),
                                  teaching=teaching)
             if tools.writer and config.tool_mode != "disabled":
-                await run_worker(tools.writer.prepare, self.request_knowledge, tools.files, tools.entries, messages)
+                await run_worker(tools.writer.prepare, library, tools.files, tools.entries, messages)
             def save_receipt(report):
                 self.store.save_receipt(key, clean(report, secrets))
             tools.changes = TurnChanges(tools.files, save_receipt, self.store.receipt(key))

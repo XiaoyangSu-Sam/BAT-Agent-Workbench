@@ -31,6 +31,9 @@ def main(root):
         (agents / "brief-reader.md").write_text(
             f"---\nname: brief-reader\ndescription: Read a brief.\ntools: [Read, Skill]\nskills: [{skill}]\n"
             "---\nSummarize the source notes.\n", encoding="utf-8")
+        (agents / "inventory-helper.md").write_text(
+            "---\nname: inventory-helper\ndescription: Draft inventory access requests.\ntools: []\n"
+            "x-bat-request-grants: [checklist-draft]\n---\nUse the learned policy.\n", encoding="utf-8")
         (root / workspace / "notes.txt").write_text("Project notes.\n", encoding="utf-8")
         (root / workspace / "access-policy.csv").write_text(POLICY, encoding="utf-8")
     with socket.socket() as sock:

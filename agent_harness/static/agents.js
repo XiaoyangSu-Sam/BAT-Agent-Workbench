@@ -317,6 +317,34 @@ const agentWorkbench = (() => {
       await loadSession(data.session_id);
     });
     teaching.append(el("summary", "Teach future behavior"), labeledControl("Reusable correction", correction), teach);
+    const trial = el("details");
+    const trialPolicy = selectOptions([["", "Choose a learned policy"]]);
+    const sample = el("textarea");
+    sample.rows = 3;
+    sample.maxLength = 8000;
+    sample.value = "Save a fictional request for view-only access to an inventory dashboard. The manager is pending.";
+    trial.ontoggle = async () => {
+      if (!trial.open || !active()) return;
+      const data = await result(api("/knowledge/documents?" + query), () => active() && trial.open);
+      if (!data) return;
+      const current = data.documents.filter(doc => doc.status === "current");
+      const choices = [["", "Choose a learned policy"], ...current.map(doc => [doc.path, doc.path])];
+      trialPolicy.replaceChildren(...selectOptions(choices).options);
+      if (current.length === 1) trialPolicy.value = current[0].path;
+      if (current.length === 0) status.textContent = "Learn a policy document before running a trial.";
+    };
+    const startTrial = workbenchButton("Run trial", async () => {
+      if (submitting || busy) throw new Error("Finish or stop the current task before starting a trial.");
+      if (!mayDiscard()) return;
+      if (!trialPolicy.value || !sample.value.trim()) throw new Error("Choose a learned policy and enter a fictional request.");
+      const data = await result(api(agentPath() + "/trial", {workspace, expected_sha256: entry().sha256,
+        policy_path: trialPolicy.value, prompt: sample.value.trim(), model_id: $("model").value || null}));
+      if (!data) return;
+      dialog.close();
+      await loadSession(data.session_id);
+    });
+    trial.append(el("summary", "Try a request checklist"), labeledControl("Trial policy", trialPolicy),
+      labeledControl("Fictional request", sample), startTrial);
 
     function syncControls() {
       preview.disabled = !ready(); save.disabled = !canSave();
@@ -407,6 +435,7 @@ const agentWorkbench = (() => {
       copy.hidden = !agent?.builtin;
       checklists.hidden = !agent?.tools?.some(tool => ["save_request_checklist", "audit_request_checklist"].includes(tool));
       teaching.hidden = agent?.builtin !== false;
+      trial.hidden = agent?.builtin !== false || !agent.tools.includes("save_request_checklist");
       status.textContent = "";
       if (!agent) return false;
       // A workspace role already carries its source path in the catalog. Built-ins also have a packaged fallback.
@@ -453,7 +482,7 @@ const agentWorkbench = (() => {
     const exports = el("div", undefined, "agent-actions"); exports.append(labeledControl("Export as", exportFormat), previewExport, exportFile);
     const exportSection = el("section", undefined, "agent-export");
     exportSection.append(el("h3", "Export profile"), exports, exportedField);
-    dialog.replaceChildren(header, labeledControl("Workspace agent", role), facts, actions, teaching, definition, status, exportSection,
+    dialog.replaceChildren(header, labeledControl("Workspace agent", role), facts, actions, teaching, trial, definition, status, exportSection,
       notes("Catalog warnings", catalogWarnings));
     setEditor(false);
     await selectRole(editSelected);

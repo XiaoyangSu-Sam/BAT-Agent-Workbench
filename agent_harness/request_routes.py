@@ -140,9 +140,19 @@ def register_request_routes(app, manager):
     async def get_checklist(checklist_id: str, workspace: WorkspaceQuery = None):
         return await in_workspace(workspace, service.get_request_checklist, checklist_id)
 
-    @app.get("/api/request-checklists/{checklist_id}/download")
-    async def download(checklist_id: str, workspace: WorkspaceQuery = None):
-        record = await in_workspace(workspace, service.get_request_checklist, checklist_id)
+    def html_download(record):
         return HTMLResponse(render_checklist(record), headers={
             "Content-Disposition": f'attachment; filename="request-{record["id"]}.html"'
         })
+
+    @app.get("/api/request-checklists/{checklist_id}/download")
+    async def download(checklist_id: str, workspace: WorkspaceQuery = None):
+        record = await in_workspace(workspace, service.get_request_checklist, checklist_id)
+        return html_download(record)
+
+    @app.get("/api/request-trials/{session_id}/checklists/{checklist_id}/download")
+    async def download_trial(session_id: str, checklist_id: str, workspace: WorkspaceQuery = None):
+        if not manager.session(session_id).get("request_trial"):
+            raise HarnessError("checklist_not_found", "This chat has no trial checklist.", "requests")
+        record = await in_workspace(workspace, service.for_trial(session_id).get_request_checklist, checklist_id)
+        return html_download(record)

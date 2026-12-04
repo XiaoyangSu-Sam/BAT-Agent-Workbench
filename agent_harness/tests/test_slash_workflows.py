@@ -79,6 +79,19 @@ def test_custom_writer_opens_a_saved_checklist_and_keeps_questions_read_only(set
         complete(client, session, "Who can approve this request?")
         assert len(client.get("/api/request-checklists").json()["checklists"]) == 1
 
+        trial = client.post("/api/agents/inventory-helper/trial", json={"workspace": str(settings.workspace),
+            "expected_sha256": profile.json()["agent"]["sha256"], "policy_path": "access-policy.txt",
+            "prompt": "Save a fictional new checklist for inventory access."})
+        assert trial.is_success, trial.text
+        run = wait_for_run(client, trial.json()["run_id"])
+        receipt = next(event["data"] for event in run["events"] if event["data"].get("request_downloads"))
+        trial_download = receipt["request_downloads"][0]
+        assert trial_download.startswith("/api/request-trials/" + trial.json()["session_id"] + "/")
+        assert "A manager must approve access." in client.get(trial_download).text
+        assert len(client.get("/api/request-checklists").json()["checklists"]) == 1
+        live_route = "/api/request-checklists/" + trial_download.split("/checklists/")[1]
+        assert client.get(live_route).json()["error"]["code"] == "checklist_not_found"
+
 
 def test_teaching_applies_a_reusable_correction_only_to_the_selected_role(settings):
     source = ("---\nname: inventory-helper\ndescription: Help with access.\ntools: []\n"
