@@ -159,7 +159,7 @@ class RunManager:
         return row is not None
 
     def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=(), followup_parent=None,
-              browser_job=None, browser_binding=None):
+              browser_job=None, browser_binding=None, audit_handoff=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
@@ -176,7 +176,15 @@ class RunManager:
         command, requested_skill = None, None
         pin = session.get("agent_teaching")
         teaching = None
-        if direct and not goal and browser_job is None and chat_commands.begins(prompt.lstrip().casefold(), product_feedback.COMMAND):
+        if audit_handoff:
+            if profile["id"] != "request-auditor":
+                raise HarnessError("independent_audit_required", "Open the audit with Request Auditor.", "requests")
+            allowed = {"get_request_checklist", "search_knowledge", "list_knowledge", "audit_request_checklist"}
+            instructions = (profile["instructions"] + f"\n\nReview checklist {audit_handoff['checklist_id']} at draft revision "
+                            f"{audit_handoff['revision']}. The runtime checks the supplied revision and source versions. "
+                            "Stop and report if the selected revision or its sources changed.")
+            profile = {**profile, "tools": sorted(allowed.intersection(profile["tools"])), "instructions": instructions}
+        elif direct and not goal and browser_job is None and chat_commands.begins(prompt.lstrip().casefold(), product_feedback.COMMAND):
             product_feedback.original_wording(prompt, session["messages"])
             command = {"command": product_feedback.COMMAND, "kind": "feedback"}
             profile = {**profile, "tools": [], "skills": [], "skill_names": [], "instructions": product_feedback.INSTRUCTIONS}
@@ -232,6 +240,8 @@ class RunManager:
         if browser_job is not None and (config.tool_mode == "disabled" or
                                         (config.tool_mode == "native" and not config.supports_native_tools())):
             raise HarnessError("tools_disabled", "Choose a tool-enabled connection to run a browser test.", "browser")
+        if audit_handoff and (config.tool_mode == "disabled" or (config.tool_mode == "native" and not config.supports_native_tools())):
+            raise HarnessError("tools_disabled", "Choose a tool-enabled connection to run an independent audit.", "requests")
         if goal and (config.tool_mode == "disabled" or "run_command" not in profile["tools"]
                      or session["execution_target"] != "local"):
             raise HarnessError("goal_unavailable", "Use a tool-enabled model, a local execution target, and an "
@@ -270,13 +280,16 @@ class RunManager:
         if budget.goal_run:
             budget.goal_policies[key] = execution.approval_mode
         self.budgets[key] = budget
+        if audit_handoff:
+            self.store.event(key, "request_audit_handoff", clean(audit_handoff, secrets))
         self.tasks[key] = asyncio.create_task(self._run(
             key, session, messages, config, secrets, execution, execution.approval_mode == "all", profile, budget,
-            command, requested_skill, goal, model_id, teaching, tuple(selected_skills.values()), browser_job, browser_binding))
+            command, requested_skill, goal, model_id, teaching, tuple(selected_skills.values()), browser_job, browser_binding,
+            audit_handoff))
         return key
 
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
-                   command, requested_skill, goal, model_id, teaching, selected_skills, browser_job, browser_binding):
+                   command, requested_skill, goal, model_id, teaching, selected_skills, browser_job, browser_binding, audit_handoff):
         session_id = session["id"]
         pursuit = None
         tools = None
@@ -369,7 +382,7 @@ class RunManager:
                 result = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
                                       profiles=self.profiles, profile=profile, team_tools=team_tools,
                                       operation_lock=self.workspace_lock, request_knowledge=library, mcp=self.mcp,
-                                      user_wording=wording, teaching=teaching, browser_test=browser_test)
+                                      user_wording=wording, teaching=teaching, browser_test=browser_test, audit_handoff=audit_handoff)
                 if feedback and chat_commands.begins(wording.lstrip().casefold(), product_feedback.COMMAND):
                     original = product_feedback.original_wording(wording, messages[:-1])
                     product_feedback.register_feedback_tool(result, self.store, key, profile["id"], original, secrets)

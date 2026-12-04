@@ -53,7 +53,7 @@ function setRunStatus(state) {
  badge.title = $("agentName").textContent + " · " + label;
  badge.setAttribute("aria-label", badge.title);
 }
-const toolLabels={list_available_skills:"List importable Skills",install_skills:"Install Skills",write_skill_file:"Write Skill file",list_files:"Explore files",read_file:"Read file",search_files:"Search code",web_search:"Search the web",write_file:"Write file",edit_file:"Edit code",run_command:"Run command",run_python_script:"Run Python",run_notebook:"Run notebook",list_skills:"List Skills",read_skill:"Read Skill",read_skill_resource:"Read Skill resource"};
+const toolLabels={list_available_skills:"List importable Skills",install_skills:"Install Skills",write_skill_file:"Write Skill file",list_files:"Explore files",read_file:"Read file",search_files:"Search code",web_search:"Search the web",write_file:"Write file",edit_file:"Edit code",run_command:"Run command",run_python_script:"Run Python",run_notebook:"Run notebook",list_skills:"List Skills",read_skill:"Read Skill",read_skill_resource:"Read Skill resource",draft_product_feedback:"Product feedback draft",save_request_checklist:"Save request checklist"};
 async function api(path,body,method=body===undefined?"GET":"POST",signal){
  const upload=body instanceof File;
  const revision=path==="/config"||path==="/workspace/state"?null:config?.workspace_revision;
@@ -342,7 +342,7 @@ function addToolCard(id, name, args) {
  if (!id || toolCards.has(id)) return;
  const card = el("details", undefined, "tool-card");
  card.dataset.tool = name;
- const label = name === "draft_product_feedback" ? "Product feedback draft" : (toolLabels[name] || name);
+ const label = toolLabels[name] || name;
  card.append(el("summary", label + (args?.path ? " · " + args.path : "")),
   el("pre", typeof args === "string" ? args : JSON.stringify(args, null, 2)));
  toolCards.set(id, card);
@@ -378,6 +378,8 @@ function showToolResult(id, output) {
  } else {
   card.append(el("pre", JSON.stringify(output.ok ? output.result : output.error, null, 2)));
  }
+ if (output.ok && card.dataset.tool === "save_request_checklist")
+  requestWorkbench.addAuditActions(card, output.result, sessionId, config.workspace);
 }
 function renderEvent(event,initial,modelId){
  events.push(event);$("activityCount").textContent=events.length+" events";after=Math.max(after,event.seq);const d=event.data;
@@ -390,6 +392,7 @@ function renderEvent(event,initial,modelId){
  if(event.type==="skill_catalog")title="Skill catalog metadata · "+d.count+" entries";
  if(event.type==="run_message_queued")title=d.delivery==="steer"?"Correction queued":"Message queued for after success";
  if(event.type==="run_message_applied")title="Correction applied";
+ if(event.type==="request_audit_handoff")title="Independent audit · Draft revision "+d.revision;
  if(["browser_report","browser_report_returned"].includes(event.type))title="Browser test · "+d.verdict.replaceAll("_", " ");
  detail.append(el("summary",title+" · "+new Date(event.time*1000).toLocaleTimeString()));
  if(event.type==="skill_model_input"){
@@ -404,6 +407,11 @@ function renderEvent(event,initial,modelId){
   const report=el("button","Download test report","secondary");report.type="button";
   report.onclick=()=>requestWorkbench.download(d.download_url, config.workspace).catch(err=>error(err.message));
   detail.append(report);
+ }
+ if(event.type==="request_audit_handoff"){
+  const original=el("button","Return to authoring chat","secondary");original.type="button";
+  original.onclick=()=>loadSession(d.origin_session_id).catch(err=>error(err.message));
+  detail.append(original);
  }
  detail.append(el("pre",JSON.stringify(d,null,2)));$("events").append(detail);
  if(event.type==="context_compacted"){lastCompaction=d;renderContext();}

@@ -429,16 +429,22 @@ class RequestKnowledge:
             return self._view(db, sources, self._row(db, sources, key))
 
     def audit_request_checklist(self, checklist_id, expected_revision, findings, omissions=None, expected_audit_version=0,
-                               *, reviewer_session, file_tools=None):
+                               *, reviewer_session, file_tools=None, guide_versions=None):
         sources = self._sources(file_tools)
         review = _validate(AuditInput, checklist_id=checklist_id, expected_revision=expected_revision, findings=findings,
                            omissions=[] if omissions is None else omissions, expected_audit_version=expected_audit_version)
         with closing(self.store.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
             row = self._row(db, sources, review.checklist_id)
-            if row["revision"] != review.expected_revision:
+            previous = json.loads(row["audit"]) if row["audit"] else None
+            version = previous["version"] if previous else 0
+            if row["revision"] != review.expected_revision or version != review.expected_audit_version:
                 raise _conflict()
             if not reviewer_session or reviewer_session == row["author_session"]:
                 raise HarnessError("independent_audit_required", "Use an auditor session distinct from the draft author.", "requests")
+            if any(sources.citation_status(db, {"path": path, "sha256": sha256}) != "current"
+                   for path, sha256 in (guide_versions or {}).items()):
+                raise HarnessError("audit_source_changed", "A guide changed after this audit started. Refresh the draft before sending it again.", "requests")
             items = {item["id"]: item for item in json.loads(row["items"])}
             if len(review.findings) != len(items) or {f.item_id for f in review.findings} != items.keys():
                 raise _invalid("Audit every saved item exactly once. Put newly discovered requirements in omissions.")
@@ -455,12 +461,6 @@ class RequestKnowledge:
                 verified_findings.append({**finding.model_dump(exclude={"evidence"}), "evidence": evidence})
             verified_omissions = [{**omission.model_dump(exclude={"evidence"}), "status": "missing",
                                    "evidence": sources.resolve(db, omission.evidence)} for omission in review.omissions]
-            db.execute("BEGIN IMMEDIATE")
-            current = self._row(db, sources, review.checklist_id)
-            previous = json.loads(current["audit"]) if current["audit"] else None
-            version = previous["version"] if previous else 0
-            if current["revision"] != review.expected_revision or version != review.expected_audit_version:
-                raise _conflict()
             now = time.time()
             audit = {"revision": review.expected_revision, "version": version + 1, "reviewer_session": reviewer_session,
                      "reviewed": now, "status": _audit_status(verified_findings, verified_omissions),

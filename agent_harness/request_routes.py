@@ -1,4 +1,6 @@
 """Local document catalog and downloadable, self-contained ticket checklists."""
+import json
+from contextlib import closing
 from datetime import datetime, timezone
 from functools import partial
 from html import escape
@@ -10,6 +12,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from .errors import HarnessError
+from .request_audits import observed_audit, report_url
 from .skill_import_routes import run_worker
 
 
@@ -37,7 +40,7 @@ def _evidence(refs):
     return '<ul class="sources">' + "".join(lines) + "</ul>"
 
 
-def render_checklist(record):
+def render_checklist(record, handoff=None):
     audit = record.get("audit")
     outcome = audit["status"] if audit else "unaudited"
     checks = {row["item_id"]: row for row in audit["findings"]} if audit else {}
@@ -62,6 +65,13 @@ li{margin-bottom:.7rem}code,main{overflow-wrap:anywhere}.sources small{font-size
              '<p class="status">Audit status at export · ', _LABELS[outcome], "</p>"]
     if audit:
         parts.append(f'<p class="meta">Audit version {audit["version"]} · Reviewed {_date(audit["reviewed"])}</p>')
+    if handoff:
+        parts.extend(['<h2>Historical independent audit</h2><p class="prose">', escape(handoff["question"]), "</p>"])
+        if handoff["guides"]:
+            parts.append('<ul class="sources">')
+            for path, sha256 in handoff["guides"].items():
+                parts.extend(["<li>", escape(path), " · <code>", escape(sha256), "</code></li>"])
+            parts.append("</ul>")
     parts.extend(["</header><section><h2>Ticket request</h2><p class='prose'>", escape(record["request"]),
                   "</p></section><section><h2>Checklist and audit</h2>"])
     for index, item in enumerate(record["items"], 1):
@@ -98,6 +108,13 @@ li{margin-bottom:.7rem}code,main{overflow-wrap:anywhere}.sources small{font-size
 
 class DocumentSelection(BaseModel):
     path: str = Field(min_length=1, max_length=4096)
+
+
+class AuditHandoffInput(BaseModel):
+    origin_session_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    revision: int = Field(ge=1)
+    question: str = Field(default="Which requirements are satisfied, missing or need review?", min_length=1, max_length=2000)
+    model_id: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 WorkspaceQuery = Annotated[str | None, Query(min_length=1, max_length=4096)]
@@ -149,6 +166,56 @@ def register_request_routes(app, manager):
     async def download(checklist_id: str, workspace: WorkspaceQuery = None):
         record = await in_workspace(workspace, service.get_request_checklist, checklist_id)
         return html_download(record)
+
+    @app.post("/api/request-checklists/{checklist_id}/audit-handoffs")
+    async def start_audit(checklist_id: str, value: AuditHandoffInput, workspace: WorkspaceQuery = None):
+        origin = manager.session(value.origin_session_id)
+        record = await in_workspace(workspace, service.get_request_checklist, checklist_id)
+        if record["revision"] != value.revision or record["author_session"] != value.origin_session_id:
+            raise HarnessError("file_conflict", "Open the latest draft in its authoring chat before starting an audit.", "requests")
+        guides = {}
+        for item in record["items"]:
+            for ref in item["evidence"]:
+                if ref.get("source_status"):
+                    raise HarnessError("audit_source_changed", "Refresh the draft's source citations before starting an independent audit.", "requests")
+                guides[ref["path"]] = ref["sha256"]
+        handoff = {"checklist_id": checklist_id, "revision": value.revision, "origin_session_id": value.origin_session_id,
+                   "guides": guides, "question": value.question, "audit_version": (record["audit"] or {}).get("version", 0)}
+        session = manager.create_session("Independent audit · " + record["title"], approval_mode=origin["approval_mode"],
+                                         role_id="request-auditor", project_id=origin["project_id"])
+        try:
+            run_id = manager.start(session["id"], f"/audit-request {checklist_id}\n\n{value.question}", value.model_id,
+                                   audit_handoff=handoff)
+        except HarnessError:
+            manager.store.delete_session(session["id"])
+            raise
+        return {"session_id": session["id"], "run_id": run_id}
+
+    @app.get("/api/request-checklists/{checklist_id}/audit-handoffs")
+    async def audit_handoffs(checklist_id: str, origin_session_id: str, revision: int = Query(ge=1)):
+        manager.session(origin_session_id)
+        with closing(manager.store.connect()) as db:
+            rows = db.execute("""SELECT e.run_id,r.session_id,r.status FROM events e JOIN runs r ON r.id=e.run_id
+                WHERE e.type='request_audit_handoff' AND json_extract(e.data,'$.checklist_id')=?
+                AND json_extract(e.data,'$.origin_session_id')=? AND json_extract(e.data,'$.revision')=?
+                ORDER BY e.seq DESC""", (checklist_id, origin_session_id, revision)).fetchall()
+            result = []
+            for row in rows:
+                status, record = observed_audit(db, row["run_id"], row["status"])
+                result.append({**dict(row), "status": status, "download_url": report_url(row["run_id"]) if record else None})
+        return {"audits": result}
+
+    @app.get("/api/runs/{run_id}/request-audit-report")
+    async def audit_report(run_id: str):
+        run = manager.run(run_id, 2**63 - 1)
+        with closing(manager.store.connect()) as db:
+            handoff = db.execute("SELECT data FROM events WHERE run_id=? AND type='request_audit_handoff'", (run_id,)).fetchone()
+            _, record = observed_audit(db, run_id, run["status"]) if handoff else (None, None)
+        if not record:
+            raise HarnessError("audit_report_unavailable", "This run has no recorded revision-specific audit.", "requests")
+        return HTMLResponse(render_checklist(record, json.loads(handoff["data"])), headers={
+            "Content-Disposition": f'attachment; filename="request-audit-{run_id}.html"',
+        })
 
     @app.get("/api/request-trials/{session_id}/checklists/{checklist_id}/download")
     async def download_trial(session_id: str, checklist_id: str, workspace: WorkspaceQuery = None):

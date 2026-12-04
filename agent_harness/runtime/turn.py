@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import time
+from contextlib import closing
 from .compaction import WorkingContext, available_output_tokens, estimated_prompt_tokens, limit_error
 from .change_receipts import observed_file_writes, unconfirmed_file_claim, workspace_export_targets
 from .context import json_action, repair_incomplete, skill_catalog, skill_input_evidence, skill_prompt_inputs, system_prompt
@@ -9,6 +10,7 @@ from .model import ModelClient
 from ..agent_tools import AgentCreationTurn
 from ..errors import HarnessError
 from ..product_feedback import TOOL as FEEDBACK_TOOL, load_draft
+from ..request_audits import observed_audit, report_url
 from ..skill_import_routes import run_worker
 
 
@@ -242,6 +244,19 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if browser and not calls:
             text, route = browser.receipt(run_id)
             reply.update(content=text, _request_downloads=[route])
+        if getattr(tools, "audit_handoff", None) and not calls:
+            with closing(store.connect()) as db:
+                status, record = observed_audit(db, run_id)
+            if record:
+                route = report_url(run_id)
+                text = (f"Independent audit recorded for draft revision {record['revision']} · {status.replace('_', ' ')}."
+                        f"\n\n[Download audit report]({route})")
+                reply["_request_downloads"] = [route]
+            elif status == "superseded":
+                text = "The draft, guide or prior audit changed. This audit result was not recorded."
+            else:
+                text = "No independent audit was recorded. Review this turn's tool results for details."
+            reply["content"] = text
         if FEEDBACK_TOOL in tool_names and not calls:
             text = ("Product feedback draft saved in this chat." if load_draft(store, run_id) else
                     "\n\n".join(part for part in (text, "No feedback draft was saved in this turn.") if part))

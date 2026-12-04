@@ -7,6 +7,7 @@ const requestWorkbench = (() => {
   const checklistDownload = /^\/api\/(?:request-checklists|request-trials\/[a-f0-9]{32}\/checklists)\/([a-f0-9]{32})\/download$/;
   const browserReport = /^\/api\/runs\/([a-f0-9]{32})\/browser-report$/;
   const feedbackDraft = /^\/api\/runs\/([a-f0-9]{32})\/feedback-draft$/;
+  const requestAudit = /^\/api\/runs\/([a-f0-9]{32})\/request-audit-report$/;
   function scopedPath(route, params = {}) {
     return route + "?" + new URLSearchParams({...params, workspace: panelWorkspace});
   }
@@ -79,7 +80,8 @@ const requestWorkbench = (() => {
   }
   async function download(route, workspace) {
     const checklist = checklistDownload.exec(route), report = browserReport.exec(route), feedback = feedbackDraft.exec(route);
-    if (!checklist && !report && !feedback) throw new Error("Invalid artifact download.");
+    const audit = requestAudit.exec(route);
+    if (!checklist && !report && !feedback && !audit) throw new Error("Invalid artifact download.");
     const response = await fetch(route + "?" + new URLSearchParams({workspace}),
       {headers: {"X-Harness-Token": token}});
     if (!response.ok) throw new Error((await response.json()).error?.message || "Download failed.");
@@ -89,6 +91,7 @@ const requestWorkbench = (() => {
     if (checklist) link.download = "request-" + checklist[1] + ".html";
     if (report) link.download = "browser-test-" + report[1] + ".html";
     if (feedback) link.download = "product-feedback-" + feedback[1] + ".md";
+    if (audit) link.download = "request-audit-" + audit[1] + ".html";
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
@@ -142,9 +145,10 @@ const requestWorkbench = (() => {
     };
   });
   function bindDownloads(body, routes, workspace) {
-    const labels = Array.from(body.querySelectorAll("a")).filter(a => ["Download checklist", "Download test report"].includes(a.textContent));
+    const labels = Array.from(body.querySelectorAll("a")).filter(a =>
+      ["Download checklist", "Download test report", "Download audit report"].includes(a.textContent));
     routes.forEach((route, index) => {
-      if (!labels[index] || !(checklistDownload.test(route) || browserReport.test(route))) return;
+      if (!labels[index] || !(checklistDownload.test(route) || browserReport.test(route) || requestAudit.test(route))) return;
       const link = labels[index];
       link.href = route;
       link.onclick = event => {
@@ -153,5 +157,46 @@ const requestWorkbench = (() => {
       };
     });
   }
-  return {open, download, bindDownloads, openSource: path => open(path).catch(err => status(err.message))};
+  function addAuditActions(card, record, originSession, workspace) {
+    if (!originSession || !record.download_url?.startsWith("/api/request-checklists/")) return;
+    const route = "/request-checklists/" + encodeURIComponent(record.id) + "/audit-handoffs";
+    const start = el("button", "Audit revision " + record.revision, "secondary");
+    start.type = "button";
+    onClick(start, async () => {
+      try {
+        if (busy || submitting) throw new Error("Wait for the current task to finish before starting an audit.");
+        const job = await api(route + "?" + new URLSearchParams({workspace}), {
+          revision: record.revision, origin_session_id: originSession, model_id: $("model").value || null
+        });
+        if (sessionId === originSession) await loadSession(job.session_id);
+      } catch (err) { error(err.message); }
+    });
+    const history = el("details"), results = el("ul");
+    history.append(el("summary", "Independent audit results"), results);
+    history.ontoggle = async () => {
+      if (!history.open) return;
+      try {
+        const params = new URLSearchParams({origin_session_id: originSession, revision: record.revision});
+        const {audits} = await api(route + "?" + params);
+        results.replaceChildren();
+        if (!audits.length) results.append(row("No independent audits for this revision."));
+        for (const audit of audits) {
+          const item = row(audit.status.replaceAll("_", " "));
+          const open = el("button", "Open auditor chat", "secondary");
+          open.type = "button";
+          open.onclick = () => loadSession(audit.session_id).catch(err => error(err.message));
+          item.append(open);
+          if (audit.download_url) {
+            const save = el("button", "Download audit report", "secondary");
+            save.type = "button";
+            save.onclick = () => download(audit.download_url, workspace).catch(err => error(err.message));
+            item.append(save);
+          }
+          results.append(item);
+        }
+      } catch (err) { error(err.message); }
+    };
+    card.append(start, history);
+  }
+  return {open, download, bindDownloads, addAuditActions, openSource: path => open(path).catch(err => status(err.message))};
 })();

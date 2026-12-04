@@ -24,7 +24,8 @@ def _parameters(model):
     return expand(schema["properties"]), schema["required"]
 
 
-def register_request_tools(register, service, *, role_id, session_id, can_save, file_tools=None, writer=None):
+def register_request_tools(register, service, *, role_id, session_id, can_save, file_tools=None, writer=None,
+                           audit_handoff=None):
     def add(name, description, properties, required, function, kind="read", **identity):
         async def invoke(**args):
             return await run_worker(partial(function, **args, **identity, file_tools=file_tools))
@@ -38,8 +39,12 @@ def register_request_tools(register, service, *, role_id, session_id, can_save, 
         result = service.search_knowledge(**kwargs)
         return writer.references(result) if writer else result
 
-    def read(**kwargs):
-        record = service.get_request_checklist(**kwargs)
+    def read(checklist_id, *, file_tools):
+        if audit_handoff and checklist_id != audit_handoff["checklist_id"]:
+            raise HarnessError("audit_target", "Review the checklist selected for this audit.", "requests")
+        record = service.get_request_checklist(checklist_id, file_tools=file_tools)
+        if audit_handoff and record["revision"] != audit_handoff["revision"]:
+            raise HarnessError("file_conflict", "The selected draft revision changed. Open an independent audit for the current revision.", "requests")
         if writer:
             writer.snapshots[record["id"]] = record
         return record
@@ -90,7 +95,14 @@ def register_request_tools(register, service, *, role_id, session_id, can_save, 
         add("save_request_checklist", description, properties, required, save,
             "coordination", author_session=session_id)
     if session_id and role_id == "request-auditor":
+        def audit(**args):
+            if audit_handoff:
+                if (args["checklist_id"], args["expected_revision"]) != (audit_handoff["checklist_id"], audit_handoff["revision"]):
+                    raise HarnessError("audit_target", "Use the checklist ID and revision selected for this audit.", "requests")
+                args.update(expected_audit_version=audit_handoff["audit_version"], guide_versions=audit_handoff["guides"])
+            return service.audit_request_checklist(**args)
+
         add("audit_request_checklist", "Audit the saved revision independently. Record exactly one finding per item. "
             "A pass requires a response and verified current evidence. Record absent requirements in omissions with "
             "new IDs and source evidence. Replacing a review requires its current expected_audit_version.",
-            *_parameters(AuditInput), service.audit_request_checklist, "coordination", reviewer_session=session_id)
+            *_parameters(AuditInput), audit, "coordination", reviewer_session=session_id)
