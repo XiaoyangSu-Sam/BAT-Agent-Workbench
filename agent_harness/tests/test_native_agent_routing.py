@@ -79,11 +79,11 @@ def wire_requests(monkeypatch):
             worker.join()
 
 
-def send(client, session_id, prompt):
+def send(client, session_id, prompt, *, expected_status="completed"):
     started = client.post(f"/api/sessions/{session_id}/runs", json={"prompt": prompt})
     assert started.status_code == 200, started.text
-    report = wait_status(client, "/api/runs/" + started.json()["run_id"], "completed", "failed")
-    assert report["status"] == "completed", report["error"]
+    report = wait_status(client, "/api/runs/" + started.json()["run_id"], "completed", "failed", "blocked", "needs_input")
+    assert report["status"] == expected_status, report["error"]
     return report
 
 
@@ -147,7 +147,11 @@ def test_reopened_copilot_chat_uses_current_file_and_denies_a_write_tool(setting
     source.write_bytes(native_sources[COPILOT].replace("by category", "by transaction date").encode("utf-8"))
     with client_for(settings.root) as reopened:
         assert reopened.get(f"/api/sessions/{session}").json()["role_id"] == "ledger-reader"
-        report = send(reopened, session, WRITE_TEST)
+        report = send(reopened, session, WRITE_TEST, expected_status="blocked")
+        assert report["error"]["code"] == "task_blocked"
+        answer = reopened.get(f"/api/sessions/{session}").json()["messages"][-1]
+        assert answer["role"] == "assistant" and answer["content"] == report["error"]["message"]
+        assert "write_file" in answer["content"]
         wire = wire_requests[-1]
         system = wire["messages"][0]["content"]
         assert "Group the ledger by transaction date." in system and "Group the ledger by category." not in system

@@ -77,7 +77,8 @@ def test_migration_stages_include_the_public_v0111_baseline():
     assert stages["M10"] == ("v0.11.2", "v0.11.3")
     assert stages["M11"] == ("v0.11.3", migration.V0114_COMMIT)
     assert stages["M12"] == (migration.V0114_COMMIT, "v0.12.0")
-    assert stages["M13"] == ("v0.12.0", None)
+    assert stages["M13"] == ("v0.12.0", "v0.13.0")
+    assert stages["M14"] == ("v0.13.0", None)
     for previous, following in zip(migration.BASES, migration.BASES[1:]):
         assert previous[2] == following[1]
     assert migration.BASES[-1][2] is None

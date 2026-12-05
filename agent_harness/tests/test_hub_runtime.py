@@ -97,7 +97,7 @@ def decide(client, run, accepted, allow_all=False):
     assert event["execution_target"] == "JupyterHub" and event["kernel"] == "python3" and event["folder"] == "analysis"
     assert client.post(run + "/approval", json={"approval_id": event["approval_id"], "approved": accepted,
                        "allow_all_execution": allow_all}).status_code == 200
-    return wait_status(client, run, "completed", "failed")
+    return wait_status(client, run, "completed", "failed", "blocked")
 
 
 def test_session_target_approval_and_run_round_trip(settings, monkeypatch, hubs):
@@ -156,7 +156,8 @@ def test_restart_workspace_change_and_failed_reconnect_never_restore_local_execu
     def assert_offline(client, session):
         assert client.get(session + "/hub").json() == {
             "target": "jupyterhub", "connected": False, "kernel": "", "folder": ""}
-        report = wait_status(client, start(client, session), "completed", "failed")
+        report = wait_status(client, start(client, session), "blocked")
+        assert report["error"]["code"] == "task_blocked"
         assert not observed[-1][0].intersection({"run_command", "run_python_script", "run_notebook", "run_jupyter_cell"})
         assert "reconnect this chat to JupyterHub" in observed[-1][1][0]["content"]
         assert any(e["data"].get("error", {}).get("code") == "unknown_tool" for e in report["events"])
@@ -272,12 +273,14 @@ def test_script_child_uses_kernel_python_reports_exit_and_requires_matching_sour
         session = new(client)
         connect(client, session)
         report = decide(client, start(client, session), True)
+        assert report["status"] == "blocked" and report["error"]["code"] == "task_blocked"
         result = next(e["data"]["result"] for e in report["events"] if e["type"] == "tool_result")
         assert not result["ok"] and result["exit_code"] == 7
         assert "['analysis.py', 'one two'] __main__" in result["stdout"] and "analysis.py" in result["stdout"]
         assert result["stderr"].strip() == "notice"
         path.write_text("print('external edit')", encoding="utf-8")
         report = decide(client, start(client, session), True)
+        assert report["status"] == "blocked"
         assert any(e["data"].get("error", {}).get("code") == "file_conflict" for e in report["events"])
         assert len(requests) == 1
 
