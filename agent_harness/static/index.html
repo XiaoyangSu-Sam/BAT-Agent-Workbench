@@ -180,7 +180,7 @@
  <div class="dialog-head"><h3 id="sourceControlHeading">Source control</h3><button id="closeSourceControl" class="icon-btn" type="button" aria-label="Close source control">×</button></div>
  <div class="source-toolbar" role="group" aria-label="Source control view">
   <button id="sourceGitView" class="secondary" type="button" aria-controls="sourceGit" aria-pressed="true">Repository</button>
-  <button id="sourceIssueView" class="secondary" type="button" aria-controls="sourceIssue" aria-pressed="false">GitHub issue</button>
+  <button id="sourceIssueView" class="secondary" type="button" aria-controls="sourceIssue" aria-pressed="false">GitHub Issues</button>
  </div>
  <section id="sourceGit" aria-label="Repository">
   <div class="source-toolbar">
@@ -204,12 +204,18 @@
    <pre id="sourceDiff" tabindex="0" aria-label="Git diff" aria-live="polite"></pre>
   </div>
  </section>
- <section id="sourceIssue" aria-label="GitHub issue" hidden>
+ <section id="sourceIssue" aria-label="GitHub Issues" hidden>
   <form id="sourceIssueForm">
    <label for="sourceIssueReference">GitHub issue URL or number</label>
    <div class="source-toolbar"><input id="sourceIssueReference" type="text" required maxlength="2048" autocomplete="off"><button id="readSourceIssue" type="submit" class="secondary">Read issue</button></div>
   </form>
   <p id="sourceIssueStatus" class="muted" role="status"></p>
+  <div class="source-toolbar">
+   <strong id="sourceIssuesRepository">Workspace issues</strong>
+   <button id="refreshSourceIssues" class="text-btn" type="button">Refresh issues</button>
+  </div>
+  <p id="sourceIssueListStatus" class="muted" role="status"></p>
+  <ul id="sourceIssueRows" class="source-rows" aria-label="Workspace issues" hidden></ul>
   <article id="sourceIssuePreview" hidden>
    <h4 id="sourceIssueTitle"></h4><p id="sourceIssueInfo" class="muted"></p>
    <pre id="sourceIssueBody"></pre>

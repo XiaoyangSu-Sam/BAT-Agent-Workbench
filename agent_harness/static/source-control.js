@@ -2,14 +2,17 @@
 
 (() => {
  const dialog = $("sourceControlDialog");
- let request, issue, originatingDraft;
+ let request, listRequest, detailRequest, issue, originatingDraft, composerReference;
 
  function showView(showGit) {
   $("sourceGit").hidden = !showGit;
   $("sourceIssue").hidden = showGit;
   $("sourceGitView").setAttribute("aria-pressed", String(showGit));
   $("sourceIssueView").setAttribute("aria-pressed", String(!showGit));
-  if (!showGit) $("sourceIssueReference").focus();
+  if (!showGit) {
+   $("sourceIssueReference").focus();
+   if (!listRequest) loadIssues();
+  }
  }
 
  function rows(id, values, empty) {
@@ -81,6 +84,46 @@
   }
  }
 
+ async function loadIssues() {
+  listRequest?.abort();
+  const current = listRequest = new AbortController();
+  const refresh = $("refreshSourceIssues"), list = $("sourceIssueRows"), status = $("sourceIssueListStatus");
+  const heading = $("sourceIssuesRepository"), numbers = new Set();
+  let page = 1, repository;
+  refresh.disabled = true;
+  list.replaceChildren();
+  list.hidden = true;
+  heading.textContent = "Workspace issues";
+  status.textContent = "Loading issues…";
+  try {
+   do {
+    const result = await api("/source-control/issues?page=" + page, undefined, "GET", current.signal);
+    if (listRequest !== current) return;
+    if (repository && repository !== result.repository) throw new Error("The workspace origin changed. Refresh the issue list.");
+    repository = result.repository;
+    heading.textContent = repository;
+    for (const row of result.issues) {
+     if (numbers.has(row.number)) continue;
+     numbers.add(row.number);
+     const item = el("li"), button = el("button", "", "source-issue-row secondary");
+     button.type = "button";
+     button.append(el("span", "#" + row.number + " " + row.title), el("small", row.state));
+     button.onclick = () => readIssue("https://" + repository + "/issues/" + row.number);
+     item.append(button);
+     list.append(item);
+    }
+    list.hidden = !numbers.size;
+    page = result.next_page;
+    status.textContent = page ? "Loading issues… " + numbers.size + " loaded" :
+     numbers.size ? numbers.size + (numbers.size === 1 ? " issue" : " issues") : "This repository has no issues.";
+   } while (page);
+  } catch (err) {
+   if (listRequest === current) status.textContent = (numbers.size ? numbers.size + " issues loaded. " : "") + err.message;
+  } finally {
+   if (listRequest === current) refresh.disabled = false;
+  }
+ }
+
  function renderIssue(result) {
   const shown = result.comments.length;
   $("sourceIssueTitle").textContent = result.title;
@@ -100,38 +143,51 @@
   $("sourceIssuePreview").hidden = false;
  }
 
- $("sourceControlButton").onclick = () => {
+ function openControl(showGit, reference = "") {
   request = new AbortController();
   originatingDraft = composerDraftKey;
+  composerReference = reference;
   issue = null;
   window.issueHandoff?.reset();
   $("sourceDiffMode").value = "working";
   $("sourceIssuePreview").hidden = true;
-  $("sourceIssueReference").value = "";
+  $("sourceIssueReference").value = reference;
   $("sourceIssueStatus").textContent = "";
   $("readSourceIssue").disabled = false;
-  showView(true);
   dialog.showModal();
+  showView(showGit);
   loadGit();
- };
+  if (reference) readIssue(reference);
+ }
+
+ function openIssueLink(reference) {
+  if (!/^https:\/\/github\.com\/[a-z\d_-]+\/[a-z\d_.-]+\/issues\/[1-9]\d{0,9}\/?(?:[?#]\S*)?$/i.test(reference)) return false;
+  openControl(false, reference);
+  return true;
+ }
+
+ $("sourceControlButton").onclick = () => openControl(true);
  $("closeSourceControl").onclick = () => dialog.close();
  dialog.addEventListener("close", () => {
   request?.abort();
-  request = null;
+  listRequest?.abort();
+  detailRequest?.abort();
+  request = listRequest = detailRequest = null;
   window.issueHandoff?.reset();
  });
  $("sourceGitView").onclick = () => showView(true);
  $("sourceIssueView").onclick = () => showView(false);
  $("refreshSourceGit").onclick = loadGit;
+ $("refreshSourceIssues").onclick = loadIssues;
  $("sourceDiffMode").onchange = () => loadDiff();
  $("sourceOpenFolder").onclick = () => {
   dialog.close();
   $("folderActivity").click();
  };
- $("sourceIssueForm").onsubmit = async event => {
-  event.preventDefault();
-  const current = request, status = $("sourceIssueStatus");
-  const reference = $("sourceIssueReference").value.trim();
+ async function readIssue(reference) {
+  detailRequest?.abort();
+  const current = detailRequest = new AbortController(), status = $("sourceIssueStatus");
+  $("sourceIssueReference").value = reference;
   issue = null;
   window.issueHandoff?.reset();
   $("sourceIssuePreview").hidden = true;
@@ -139,16 +195,21 @@
   status.textContent = "Reading issue…";
   try {
    const result = await api("/source-control/issue", {reference}, "POST", current.signal);
-   if (request !== current) return;
+   if (detailRequest !== current) return;
    issue = {result, revision: config.workspace_revision};
    renderIssue(result);
    window.issueHandoff?.preview(result, current.signal);
    status.textContent = "";
   } catch (err) {
-   if (request === current) status.textContent = err.message;
+   if (detailRequest === current) status.textContent = err.message;
   } finally {
-   if (request === current) $("readSourceIssue").disabled = false;
+   if (detailRequest === current) $("readSourceIssue").disabled = false;
   }
+ }
+
+ $("sourceIssueForm").onsubmit = event => {
+  event.preventDefault();
+  readIssue($("sourceIssueReference").value.trim());
  };
  $("useSourceIssue").onclick = () => {
   if (!issue || originatingDraft !== composerDraftKey || issue.revision !== config.workspace_revision) {
@@ -158,7 +219,8 @@
   const input = $("prompt"), result = issue.result;
   const source = ["GitHub issue source", result.url, result.title, result.body,
    ...result.comments.map(comment => (comment.author || "GitHub user") + "\n" + comment.body)].filter(Boolean).join("\n\n");
-  const draft = [input.value.trim() || "Please review this GitHub issue.", source].join("\n\n");
+  const inputText = input.value.trim();
+  const draft = [(inputText !== composerReference && inputText) || "Please review this GitHub issue.", source].join("\n\n");
   if (draft.length > 50000) {
    $("sourceIssueStatus").textContent = "This issue and your draft exceed the message limit. Use the issue link or copy the relevant excerpts.";
    return;
@@ -168,4 +230,5 @@
   dialog.close();
   input.focus();
  };
+ window.sourceControl = {openIssueLink};
 })();

@@ -30,7 +30,9 @@ An unsent chat message stays with its conversation when you switch chats. Refres
 
 Open **Source control** from the workspace sidebar. **Repository** shows the current branch, changes under the selected folder, recent commits, local branches and remotes. Use **Diff** to switch between staged and working tree changes. Ahead and behind counts use the local tracking ref. Inspection uses local Git objects and disables external content filters.
 
-Under **GitHub issue**, enter a full issue URL or an issue number for the workspace's origin. **Read issue** previews the description and up to ten comments. **Add to draft** copies the source into the current conversation for review before sending. Agent Lab uses the installed GitHub CLI and its sign-in when available, with the public API as a fallback for GitHub.com.
+**GitHub Issues** loads the open and closed issues from the workspace's `origin`. Select a row, or enter a full issue URL or an issue number such as `#42`. You can also send a GitHub.com issue URL by itself from the chat composer to open the preview. The preview shows the description and up to ten comments. **Add to draft** copies the source into the current conversation for review before sending.
+
+For private repositories on GitHub.com, Agent Lab uses `GH_TOKEN` or `GITHUB_TOKEN` if configured. Otherwise it tries the installed GitHub CLI sign-in and the Git credential helper from the user's or system's Git configuration for a matching HTTPS origin. The account needs permission to read Issues and any required organization SSO authorization. Public GitHub.com issues can also be read anonymously. Use GitHub CLI to sign in to a GitHub Enterprise Server.
 
 Review selected paths before staging, committing or switching branches. **Fetch** refreshes the local tracking information. A pull uses fast-forward updates. A push preview shows the feature branch and commits it would send. Refresh a stale preview after the ref or selected changes move. A successful push reports the actual remote commit. Use the same Git review tools in a local coding chat.
 

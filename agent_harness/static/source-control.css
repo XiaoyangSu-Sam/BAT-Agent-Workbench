@@ -49,6 +49,19 @@
   color: var(--muted);
 }
 
+#sourceControlDialog .source-issue-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+}
+
+#sourceIssuesRepository {
+  overflow-wrap: anywhere;
+}
+
 #sourceRepository, #sourceIssueInfo {
   overflow-wrap: anywhere;
 }

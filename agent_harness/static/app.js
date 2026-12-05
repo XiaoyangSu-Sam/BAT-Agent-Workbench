@@ -24,6 +24,7 @@ async function send(event){
  if(goalAction){await goalUI.command(goalAction,true);return;}
  if(busy&&runId){await sendRunMessage(prompt);return;}
  if(busy||submitting||savingApprovalMode)return;
+ if(window.sourceControl?.openIssueLink(prompt))return;
  const modelId=agentWorkbench.current()?.model_id||$("model").value;
  if(!modelId){showConnection(false);return;}
  const readOnly=textOnlyModel(modelId)||/^\/(?:plan|review)(?:\s|$)/i.test(prompt);
