@@ -6,12 +6,11 @@ from hashlib import file_digest
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import sys
 from tempfile import NamedTemporaryFile
 from urllib.parse import urldefrag, urlsplit, urlunsplit
 
-from pydantic import BaseModel, ConfigDict, Field
-
-from .browser_testing import CONTROL_SELECTOR, _origin, observe_controls, observe_tables, perform_control_action
+from .browser_controls import CONTROL_SELECTOR, _origin, observe_controls, observe_tables, perform_control_action
 from .errors import HarnessError, redact
 from .runtime.paths import inside, sensitive
 
@@ -62,11 +61,6 @@ def _validate_url(url):
 def _shown_url(url):
     parts = urlsplit(url)
     return urlunsplit((parts.scheme, parts.netloc.rsplit("@", 1)[-1], parts.path, "", ""))
-
-
-class BrowserTarget(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    url: str = Field(min_length=1, max_length=1500)
 
 
 class OperationalBrowser:
@@ -120,8 +114,12 @@ class OperationalBrowser:
         try:
             from playwright.async_api import Error, async_playwright
         except ImportError as exc:
-            module = f" ({exc.name})" if exc.name else ""
-            raise _blocked(f"Agent Lab's Python could not import Playwright{module}.") from exc
+            module = exc.name or "playwright.async_api"
+            raise HarnessError("computer_use_blocked",
+                f"Python {sys.executable} could not import Playwright ({module}). "
+                "Which approved Python installation should run the browser? Set its full executable path "
+                "as python_executable in config/execution.yaml and restart Agent Lab.",
+                "browser", reason="browser_import_failed", interpreter=sys.executable, module=module) from exc
         try:
             engine = await self.stack.enter_async_context(async_playwright())
             browser = await engine.chromium.launch(channel="msedge", headless=False, timeout=12000)
@@ -433,14 +431,21 @@ class OperationalBrowser:
         async with self.operation:
             try:
                 node, _ = await self.approved_control(observation, element, action)
-                if action in {"fill", "select"} and not isinstance(value, str):
-                    raise _blocked("Supply the requested field text or a visible option label.")
-                await perform_control_action(node, {"fill": "type", "navigate": "click"}.get(action, action), value)
             except HarnessError:
                 raise
             except Exception as exc:
-                raise _blocked("The browser action did not finish. Check the page before deciding whether to retry.") from exc
-            return self.record(*await self.read())
+                raise _blocked("The control could not be verified. Observe the page before selecting a control.") from exc
+            if action in {"fill", "select"} and not isinstance(value, str):
+                raise _blocked("Supply the requested field text or a visible option label.")
+            try:
+                await perform_control_action(node, {"fill": "type", "navigate": "click"}.get(action, action), value)
+                return self.record(*await self.read())
+            except Exception as exc:
+                if self.closed:
+                    raise _stopped() from exc
+                raise HarnessError("computer_outcome_unknown",
+                    "The browser action was dispatched but its result could not be verified. Inspect the page before retrying.",
+                    "browser") from exc
 
     async def wait(self, observation, region=None, timeout_ms=6000):
         def result_of(view, *, ready):
@@ -488,10 +493,12 @@ class OperationalBrowser:
             await self.require_control()
             self.destination(path)
             stage = None
+            dispatched = False
             try:
                 node, href = await self.approved_control(observation, element, "download")
                 self.expecting_download = True
                 async with self.page.expect_download(timeout=12000) as event:
+                    dispatched = True
                     await perform_control_action(node, "click", None)
                 download = await event.value
                 if not self.download_in_scope(download.url):
@@ -523,6 +530,10 @@ class OperationalBrowser:
             except HarnessError:
                 raise
             except Exception as exc:
+                if dispatched:
+                    raise HarnessError("computer_outcome_unknown",
+                        "The export was requested but its result could not be verified. Inspect the page and workspace before retrying.",
+                        "browser") from exc
                 raise _blocked("The browser did not save a verified file. Check the page and the workspace destination.") from exc
             finally:
                 self.expecting_download = False
@@ -534,7 +545,7 @@ class OperationalBrowser:
         controls = view.get("controls", []) if view.get("id") == args.get("observation") else []
         control = next((item for item in controls if item["ref"] == args.get("element")), None)
         action = "download" if tool_name == "computer_download" else args.get("action")
-        preview = {"url": _shown_url(self.page.url) if self.page and self.same_origin(self.page.url) else self.url,
+        preview = {"url": _shown_url(self.target_url) if self.same_origin(self.target_url) else self.url,
                    "action": action}
         if control:
             preview["control"] = control["label"]
@@ -559,7 +570,8 @@ class OperationalBrowser:
 
 
 class OperationalBrowsers:
-    def __init__(self):
+    def __init__(self, configured_python=""):
+        self.configured_python = configured_python
         self.active = None
         self.switch = asyncio.Lock()
         self.stop_revisions = {}
@@ -589,7 +601,7 @@ class OperationalBrowsers:
                 previous, self.active = self.active, None
                 if previous:
                     await previous.close()
-                session = self.active = OperationalBrowser(session_id, workspace, url)
+                session = self.active = self.make_session(session_id, workspace, url)
                 session.startup = asyncio.create_task(session.open(for_agent=for_agent))
         try:
             await asyncio.shield(session.startup)
@@ -606,6 +618,17 @@ class OperationalBrowsers:
         if status["state"] == "closed":
             raise _stopped()
         return status
+
+    def make_session(self, session_id, workspace, url):
+        alternate = self.configured_python
+        if (alternate and Path(alternate).is_absolute()
+                and os.path.normcase(os.path.abspath(alternate)) != os.path.normcase(os.path.abspath(sys.executable))):
+            try:
+                from playwright.async_api import async_playwright
+            except ImportError as exc:
+                from .browser_worker import WorkerBrowser
+                return WorkerBrowser(session_id, workspace, url, str(alternate), exc.name or "playwright.async_api")
+        return OperationalBrowser(session_id, workspace, url)
 
     async def close_if_current(self, session):
         async with self.switch:
@@ -626,6 +649,12 @@ class OperationalBrowsers:
 
 
 def register_operational_browser_routes(app, browsers, check_session, get_workspace):
+    from pydantic import BaseModel, ConfigDict, Field
+
+    class BrowserTarget(BaseModel):
+        model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+        url: str = Field(min_length=1, max_length=1500)
+
     route = "/api/sessions/{session_id}/computer-use"
 
     def owned_session(session_id):

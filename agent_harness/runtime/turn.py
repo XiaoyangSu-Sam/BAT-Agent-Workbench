@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import re
 import time
 from contextlib import closing
 from uuid import uuid4
@@ -9,6 +10,7 @@ from .change_receipts import observed_file_writes, unconfirmed_file_claim, works
 from .context import json_action, repair_incomplete, skill_catalog, skill_input_evidence, skill_prompt_inputs, system_prompt
 from .model import ModelClient
 from .read_recovery import ReadRecovery
+from .task_recovery import TaskRecovery, requested_input
 from ..agent_tools import AgentCreationTurn
 from ..errors import HarnessError
 from ..product_feedback import TOOL as FEEDBACK_TOOL, load_draft
@@ -85,6 +87,11 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     writer = getattr(tools, "writer", None)
     file_correction = ""
     user_prompt = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
+    if authoring_request == "skill" and requested_skill:
+        skill_id = requested_skill["id"]
+        spelling = "|".join(re.escape(value) for value in (skill_id, json.dumps(skill_id, ensure_ascii=False)))
+        user_prompt = re.sub(r"^/(?:skill[ \t]+)?(?:" + spelling + r")(?=\s|$)\s*", "",
+                             user_prompt.lstrip(), count=1, flags=re.I)
     refresh_browser = getattr(tools, "refresh_operational_browser", None)
     current_browser = getattr(tools, "current_operational_browser", None)
     app_urls = getattr(tools, "entries", {}).get("computer_open", {}).get("browser_app_urls", {})
@@ -94,6 +101,12 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     creating = authoring_request == "authoring" or (requested_skill and requested_skill["id"] == "create-agent")
     creation = (AgentCreationTurn() if (creating and "create_agent" in tool_names)
                 or (teaching and "save_agent" in tool_names) else None)
+    # Specialized workflows have their own verifiers and completion receipts.
+    ordinary = not (writer or authoring_request not in (None, "skill") or goal_context or getattr(tools, "browser_test", None)
+                    or getattr(tools, "audit_handoff", None) or FEEDBACK_TOOL in tool_names)
+    if ordinary and recovery is None:
+        recovery = ReadRecovery.resume_after_input(messages, read_routes(), browser_location())
+    failures = TaskRecovery()
     if writer and writer.clarification:
         check_current(final=True)
         messages.append(writer.clarification)
@@ -109,6 +122,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             instruction += "\nTools:\n" + json.dumps(offered)
         if file_correction:
             instruction += "\n\n" + file_correction
+        if ordinary and failures.problem:
+            instruction += "\n\n" + failures.guidance()
         if recovery:
             instruction += "\n\n" + recovery.guidance()
             if recovery.correction and not recovery.confirmed:
@@ -261,8 +276,12 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 reply["tool_calls"] = calls
         if config.tool_mode == "disabled" and calls:
             raise HarnessError("tools_disabled", "Provider returned tools while chat-only mode is enabled.", "model")
+        unresolved = ""
+        terminal = ""
         if recovery and not recovery.confirmed and not calls:
             can_continue = step + 1 < limit
+            if failures.problem and (requested_input(text) or failures.question):
+                can_continue = False
             fallback = recovery.read_fallback() if can_continue else None
             followup = recovery.followup() if can_continue and not fallback else ""
             if fallback:
@@ -279,9 +298,38 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 await emit("read_recovery", {"request_kind": recovery.kind, "message": followup})
                 continue
             else:
-                text = reply["content"] = recovery.failure(config.tool_mode)
+                unresolved = recovery.failure(config.tool_mode)
         elif recovery and recovery.confirmed and not calls:
             text = reply["content"] = recovery.answer_with_source(text)
+        elif failures.problem and not calls and (ordinary or (goal_context and requested_input(text))):
+            unresolved = failures.problem
+        if unresolved:
+            question = (requested_input(text) or failures.question) if ordinary or goal_context else ""
+            diagnostic = None
+            if ordinary and step + 1 < limit and not (recovery and recovery.blocked):
+                diagnostic = failures.take_diagnostic(tools.entries)
+            if diagnostic:
+                failures.question = question
+                name, arguments = diagnostic
+                calls = [{"id": uuid4().hex, "type": "function", "function": {
+                    "name": name, "arguments": json.dumps(arguments),
+                }}]
+                reply.update(content=None, tool_calls=calls)
+                text = None
+                await emit("task_recovery", {"tool": name, "message": "Checking the failed operation's prerequisite."})
+            elif question and not (recovery and recovery.blocked):
+                terminal = "task_input_required"
+                text = reply["content"] = unresolved if question in unresolved else unresolved + "\n\n" + question
+            elif (ordinary and failures.problem and step + 1 < limit and not failures.reconsidered
+                  and not (recovery and recovery.blocked)):
+                failures.reconsidered = True
+                await emit("task_recovery", {"message": failures.guidance()})
+                continue
+            else:
+                text = reply["content"] = unresolved
+                if ordinary:
+                    terminal = ("task_input_required" if requested_input(unresolved) and not (recovery and recovery.blocked)
+                                else "task_blocked")
         if creation and not calls:
             if not creation.attempted and not creation.correction and step + 1 < limit:
                 creation.correction = ("No agent save has been observed. For an authorized request to create a role, "
@@ -354,6 +402,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 await emit("read_evidence", {"request_kind": recovery.kind, "confirmed": recovery.confirmed,
                                              "observed": recovery.observed})
         # Local display metadata; wire_messages removes it from subsequent requests.
+        if terminal == "task_input_required" and recovery and not recovery.confirmed:
+            reply["_pending_read"] = recovery.pending_request()
         reply["_model_elapsed_ms"] = elapsed_ms
         for call in calls:
             if call["id"] in seen:
@@ -367,11 +417,14 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 event["request_downloads"] = reply["_request_downloads"]
             await emit("assistant", event)
         if not calls:
+            if terminal:
+                raise HarnessError(terminal, text, "task_recovery")
             return
         for call in calls:
             name = call["function"]["name"]
             raw = call["function"]["arguments"]
             args = None
+            kind = None
             try:
                 check_current()
                 try:
@@ -379,10 +432,12 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 except (ValueError, TypeError) as exc:
                     raise HarnessError("invalid_tool_arguments", "Tool arguments are not valid JSON.", "tool") from exc
                 entry = tools.validate(name, args)
+                kind = entry["kind"]
+                if ordinary:
+                    failures.check_retry(name, args, kind)
                 if recovery:
                     recovery.validate_target(name, args, browser_location(recovery.expected_url), app_urls)
                 await emit("tool_requested", {"call_id":call["id"],"name":name,"arguments":args})
-                kind = entry["kind"]
                 needs = kind in {"deployment", "mcp_write", "git_write", "browser_action"} or (
                     execution.approval_mode == "all" and kind != "read"
                 )
@@ -408,6 +463,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                              "content":json.dumps(output, ensure_ascii=False)})
             store.save_messages(session_id, messages)
             await emit("tool_result", {"call_id":call["id"],"name":name,**output})
+            if ordinary or goal_context:
+                failures.record(name, args, kind, output, step=step)
             if recovery:
                 recovery.record(name, output, args, browser_url=browser_location(recovery.expected_url))
             if name in {"run_python_script", "run_notebook"} and isinstance(args, dict) and args.get("skill_id"):
@@ -443,4 +500,19 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             return
     if writer and (writer.saved or writer.failed):
         await deliver_writer_outcome(writer, messages, store, run_id, session_id, emit)
+    if ordinary and failures.problem and not (recovery and recovery.confirmed):
+        check_current(final=True)
+        problem = (recovery.problem if recovery else "") or failures.problem
+        if failures.question and failures.question not in problem:
+            problem += "\n\n" + failures.question
+        status = "task_input_required" if requested_input(problem) and not (recovery and recovery.blocked) else "task_blocked"
+        reply = {"role": "assistant", "content": problem}
+        if status == "task_input_required" and recovery:
+            reply["_pending_read"] = recovery.pending_request()
+        messages.append(reply)
+        store.save_messages(session_id, messages)
+        await emit("assistant", {"content": problem})
+        if recovery:
+            await emit("read_evidence", {"request_kind": recovery.kind, "confirmed": False, "observed": recovery.observed})
+        raise HarnessError(status, problem, "task_recovery")
     raise HarnessError("step_limit", "Maximum model steps reached. Review results before continuing.", "runtime")

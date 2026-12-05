@@ -52,7 +52,7 @@ class RunManager:
         self.store.bind_legacy_workspaces(settings.workspace)
         self.model_factory = model_factory
         self.browser_page_factory = EdgeTestPage
-        self.operational_browsers = OperationalBrowsers()
+        self.operational_browsers = OperationalBrowsers(settings.execution.python_executable)
         self.local_browser_apps = LocalBrowserApps(settings)
         self.git_workflow = GitWorkflow(settings, store)
         self.hubs = HubSessions(settings, store)
@@ -389,7 +389,8 @@ class RunManager:
                 active = profile
                 if authoring and preview_only:
                     active = {**profile, "tools": [name for name in profile["tools"] if name not in {"create_agent", "save_agent"}]}
-                ordinary = not (command or goal or browser_test or audit_handoff or authoring or session.get("request_trial"))
+                special_command = command and command["kind"] != "skill"
+                ordinary = not (special_command or goal or browser_test or audit_handoff or authoring or session.get("request_trial"))
                 result = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
                                       profiles=self.profiles, profile=active, team_tools=team_tools,
                                       operation_lock=self.workspace_lock, request_knowledge=library, mcp=self.mcp,
@@ -475,11 +476,13 @@ class RunManager:
             await emit("cancelled", {"message":"Stopped. Existing file changes are retained."})
         except HarnessError as exc:
             error = clean(exc.as_dict(), secrets)
+            task_status = {"task_input_required": "needs_input", "task_blocked": "blocked"}.get(exc.code)
             if goal:
-                self.goals.stop(key, error["message"], "paused" if exc.code in STOP_ERRORS else "blocked")
-            await self.teams.finish(key, "failed", None, error)
-            self.store.status(key, "failed", error)
-            await emit("error", error)
+                paused = exc.code in STOP_ERRORS or task_status == "needs_input"
+                self.goals.stop(key, error["message"], "paused" if paused else "blocked")
+            await self.teams.finish(key, task_status or "failed", None, error)
+            self.store.status(key, task_status or "failed", error)
+            await emit(task_status or "error", error)
         except Exception:
             error = {"code":"internal_error","stage":"runtime","message":"Unexpected runtime error.","retryable":False}
             if goal:

@@ -72,6 +72,8 @@ During a task, use **Current task** to send a correction to the active agent. Ac
 
 Use the model dropdown for a saved, usable connection. Use New conversation to start with fresh context. History is local and survives page reload and server restart. An interrupted task is marked interrupted on restart, never automatically replayed.
 
+When a tool fails during an ordinary chat task, Agent Lab can check a prerequisite or try another available tool within the current permissions. For example, if a file has moved, it can list the directory and read the file at its new path. **Needs your input** keeps the question in the conversation. Reply there with the missing information or approval details. Protected actions still use the normal approval prompt. **Blocked** records the unresolved problem. Messages queued for **After success** stay available as drafts in either case.
+
 In the Conversations sidebar, open the ▾ beside a standalone chat, choose **Delete** and confirm its title. This removes the conversation, its run activity, saved goal and context summary. Workspace files and deployment receipts are kept. For a team member, **Clear** removes its chat history from the sidebar. The member and shared board records stay available in Teams. Sending the member a new message starts fresh history. Stop related runs, pause an active goal and disconnect an attached JupyterHub kernel before clearing that chat.
 
 ## Product feedback

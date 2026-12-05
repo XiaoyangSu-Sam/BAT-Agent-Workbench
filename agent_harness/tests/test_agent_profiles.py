@@ -291,7 +291,15 @@ def test_narrow_role_preloads_skill_and_denies_unadvertised_write_in_both_protoc
     async def scenario():
         key = manager.start(session["id"], "Inspect the code")
         await manager.tasks[key]
-        assert store.run(key)["status"] == "completed", store.run(key)
+        run = store.run(key)
+        assert run["status"] == "blocked", run["error"]
+        assert run["error"]["code"] == "task_blocked"
+        answer = store.session(session["id"])["messages"][-1]
+        assert answer["role"] == "assistant"
+        assert answer["content"] == run["error"]["message"]
+        assert "write_file" in answer["content"]
+        attempts = [event["data"] for event in run["events"] if event["type"] == "tool_result"]
+        assert [attempt["error"]["code"] for attempt in attempts] == ["unknown_tool"]
         assert not (settings.workspace / "denied.txt").exists()
 
     asyncio.run(scenario())

@@ -62,7 +62,7 @@ const approvalDescriptions = {
  trusted: "Allow workspace edits and execution in this conversation"
 };
 const toolCards=new Map(),changedPaths=new Set();
-const statuses={ready:"Ready",running:"Running",submitting:"Sending",awaiting_approval:"Awaiting approval",completed:"Completed",failed:"Failed",cancelled:"Stopped",interrupted:"Previous task interrupted",cancelling:"Stopping"};
+const statuses={ready:"Ready",running:"Running",submitting:"Sending",awaiting_approval:"Awaiting approval",needs_input:"Needs your input",blocked:"Blocked",completed:"Completed",failed:"Failed",cancelled:"Stopped",interrupted:"Previous task interrupted",cancelling:"Stopping"};
 function setRunStatus(state) {
  const badge = $("runStatus"), label = statuses[state] || state;
  badge.dataset.state = state;
@@ -623,6 +623,8 @@ function renderEvent(event,initial,modelId){
   }
  }
  if(event.type==="completed")communication("idle","Ready · Last task completed");
+ if(event.type==="needs_input")communication("idle","Reply in this chat to continue");
+ if(event.type==="blocked")communication("idle","Task blocked · See the last reply");
  if(event.type==="cancelled")communication("idle","Stopped · No request in progress");
  if(event.type==="run_message_applied"&&!initial){addMessage("user",d.content);scrollChat();}
  if(event.type==="model_retry")communication("retrying","Retrying connection…");
@@ -705,7 +707,7 @@ async function poll(mine,initial=false){
   if(data.followup_run_id&&data.followup_run_id!==runId){await loadSession(sessionId,undefined,false,false,true);return;}
  }
  if(!active){$("approval").classList.add("hidden");if(data.events.length<200){showTurnChanges(data,true);scrollChat();}await refreshFiles();await syncOpenFiles();}
- if(data.error)error(data.error.message+(data.error.suggestions?" "+data.error.suggestions.join(" "):""));
+ if(data.error&&!["needs_input","blocked"].includes(data.status))error(data.error.message+(data.error.suggestions?" "+data.error.suggestions.join(" "):""));
  if(active||data.events.length===200)setTimeout(()=>poll(mine,initial&&data.events.length===200),data.events.length===200?20:700);
  }catch(e){if(mine===generation){error("Unable to read task status: "+e.message);setTimeout(()=>poll(mine,initial),2200);}}
 }

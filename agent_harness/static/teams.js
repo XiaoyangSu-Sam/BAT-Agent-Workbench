@@ -109,8 +109,8 @@ const teamWorkbench = (() => {
     if (total) {
       const bar = el("progress"); bar.max = total; bar.value = done; bar.setAttribute("aria-label", label); host.append(bar);
     }
-    const inactive = ["failed", "cancelled", "interrupted"].filter(state => team.counts[state])
-      .map(state => team.counts[state] + " " + (state === "cancelled" ? "stopped" : state));
+    const inactive = ["needs_input", "blocked", "failed", "cancelled", "interrupted"].filter(state => team.counts[state])
+      .map(state => team.counts[state] + " " + taskStatus(state).toLowerCase());
     if (inactive.length) host.append(el("p", inactive.join(" · "), "team-outcomes"));
     if (team.plan_status === "awaiting_user") host.append(el("p", "Plan awaiting your approval", "team-attention"));
     for (const actor of team.active) {
@@ -501,6 +501,7 @@ const teamWorkbench = (() => {
       (!Number.isInteger(data.result?.exit_code)||data.result.exit_code===0)?"Tool completed":"Tool failed",tool];
     if (event.type==="run_started") return ["Started"];
     if (event.type==="completed") return ["Completed"];
+    if (event.type==="needs_input"||event.type==="blocked") return [taskStatus(event.type), data.message];
     if (event.type==="cancelled") return ["Stopped"];
     if (event.type==="error") return ["Failed",data.message];
   }
@@ -525,11 +526,11 @@ const teamWorkbench = (() => {
           if(label[1])row.append(el("span",label[1],"muted"));
           host.append(row);
         }
-        if(["error","cancelled","completed"].includes(event.type))host.dataset.terminalEvent=event.type;
+        if(["error","cancelled","completed","needs_input","blocked"].includes(event.type))host.dataset.terminalEvent=event.type;
         after=event.seq;
       }
       host.dataset.after=String(after);
-      if(["interrupted","failed","cancelled"].includes(run.status) && !host.dataset.terminalEvent) {
+      if(["interrupted","failed","cancelled","needs_input","blocked"].includes(run.status) && !host.dataset.terminalEvent) {
         host.append(el("li",taskStatus(run.status),"assignment-run-state"));
       }
     } while (run.events.length===200);

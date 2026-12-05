@@ -39,6 +39,14 @@ _EXPORT = re.compile(r"\b(?:export|download|save (?:the|this) (?:table|query|res
 _RESULT_CHANGE = re.compile(r"\b(?:(?:run|execute|rerun)\b.*\bquery|(?:apply|change|select)\b.*\bfilter)\b"
                             r"|(?:运行|执行|重跑|跑).*查询", re.I | re.S)
 _STOP_ERRORS = {"approval_denied", "approval_timeout", "search_access_denied", "computer_use_stopped"}
+_RESUME_REPLY = re.compile(
+    r"(?:(?:yes|ok(?:ay)?|sure|approved|(?:please )?(?:go ahead|continue|proceed|resume|retry|try again)"
+    r"(?: (?:with )?the (?:original|previous) task)?|(?:i(?:'ve| have)? )?(?:fixed|corrected|updated|changed)"
+    r" (?:it|the (?:browser )?(?:settings?|configuration|interpreter))"
+    r"|好(?:了|的)?|可以|已授权|(?:我)?(?:已(?:经)?)?(?:修好|改好|配置好|设置好)了?"
+    r"|(?:请)?(?:继续|重试)(?:原(?:来(?:的)?)?任务)?(?:吧)?)[\s.,!;，。！；]*)+",
+    re.I,
+)
 
 
 def _issue_url(value):
@@ -79,6 +87,7 @@ class ReadRecovery:
         self.problem = ""
         self.correction = ""
         self.issue_source = None
+        self.search_query = None
 
     @classmethod
     def for_request(cls, prompt, tools, browser_url="", *, issue_reference=None, app_urls=None):
@@ -132,6 +141,28 @@ class ReadRecovery:
     @property
     def reference(self):
         return self.expected_url or (f"#{self.issue_number}" if self.issue_number is not None else "")
+
+    def pending_request(self):
+        return {"kind": self.kind, "expected_url": self.expected_url, "issue_number": self.issue_number,
+                "app": self.app, "requires_fresh": self.requires_fresh, "paths": sorted(self.expected_paths)}
+
+    @classmethod
+    def resume_after_input(cls, messages, tools, browser_url):
+        if len(messages) < 2 or messages[-1]["role"] != "user" or messages[-2]["role"] != "assistant":
+            return None
+        pending = messages[-2].get("_pending_read")
+        if not pending:
+            return None
+        answer = messages[-1]["content"].split("\n\n[Workspace context]\n", 1)[0].strip()
+        request = cls(**pending)
+        if request.kind.startswith("browser") and not request.expected_url and _PAGE_URL.fullmatch(answer):
+            request.expected_url = answer
+        elif request.kind == "GitHub issue" and not request.reference and re.fullmatch(r"#?[1-9]\d{0,9}", answer):
+            request.issue_number = int(answer.lstrip("#"))
+        elif not _RESUME_REPLY.fullmatch(answer):
+            return None
+        request.refresh(tools, browser_url)
+        return request
 
     def refresh(self, tools, browser_url):
         if self.kind == "web search":
@@ -191,13 +222,15 @@ class ReadRecovery:
         route = "web_search_alternate" if name == "web_search" and args.get("alternate") else name
         if route not in self.routes and not (route == "computer_open" and self.kind.startswith("browser")):
             return
+        if route == "web_search":
+            self.search_query = args.get("query")
         self.correction = ""
         if not output["ok"]:
             error = output["error"]
             if error["code"] not in {"issue_target_mismatch", "browser_target_mismatch"}:
                 self.observed[route] = error["code"]
             self.blocked |= error["code"] in _STOP_ERRORS
-            if error["code"] not in {"search_already_attempted", "issue_already_attempted"}:
+            if error["code"] not in {"search_already_attempted", "issue_already_attempted", "recovery_already_attempted"}:
                 self.problem = error["message"]
             return
         result = output["result"]
@@ -265,6 +298,8 @@ class ReadRecovery:
     def read_fallback(self):
         if self.confirmed or self.blocked:
             return None
+        if self.search_query and "web_search_alternate" in self.routes and "web_search_alternate" not in self.observed:
+            return "web_search", {"query": self.search_query, "alternate": True}
         for name in self.routes:
             if name not in self.guided or name in self.observed:
                 continue

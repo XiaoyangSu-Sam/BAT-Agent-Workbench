@@ -249,8 +249,12 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
  await page.locator("#providerBadge[data-state=online]").waitFor();
  assert.equal(await page.locator("#model").inputValue(),"secondary");
  assert.equal(await page.locator("#policy").inputValue(),"trusted");
- assert.ok((await page.locator("#prompt").boundingBox()).height<65);
- assert.equal(await page.locator("#prompt").evaluate(n=>getComputedStyle(n).resize),"vertical");
+ const promptHeight = (await page.locator("#prompt").boundingBox()).height;
+ assert.ok(promptHeight < 65);
+ const heightHandle = page.getByRole("separator", {name: "Resize composer height"});
+ await heightHandle.press("ArrowUp");
+ assert.ok((await page.locator("#prompt").boundingBox()).height > promptHeight);
+ await heightHandle.press("Enter");
  await page.setViewportSize({width:958,height:893});
  await page.screenshot({path:path.join(qa,"controls-958.png"),fullPage:true});
  await page.setViewportSize({width:390,height:844});

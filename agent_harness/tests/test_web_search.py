@@ -53,13 +53,16 @@ def test_requested_search_recovers_from_early_answer_and_provider_failure(monkey
             if self.requests == 1:
                 return {"role": "assistant", "content": "I cannot check the current weather."}
             if self.requests == 2:
-                assert "Search before answering" in messages[0]["content"]
+                assert "Use web_search" in messages[0]["content"]
                 return {"role": "assistant", "content": None, "tool_calls": [{
                     "id": "weather-1", "type": "function",
                     "function": {"name": "web_search", "arguments": '{"query":"Toronto forecast today"}'}}]}
-            result = json.loads(messages[-1]["content"])["result"]
-            assert [(row["provider"], row["outcome"]) for row in result["attempts"]] == [
-                ("searxng", "search_unavailable"), ("brave", "results")]
+            output = json.loads(messages[-1]["content"])
+            if not output["ok"]:
+                assert output["error"]["code"] == "search_unavailable"
+                return {"role": "assistant", "content": "The first provider failed."}
+            result = output["result"]
+            assert result["provider"] == "brave"
             assert result["results"][0]["url"] == source
             return {"role": "assistant", "content": f"Toronto's 10:00 forecast is 4°C. {source}"}
 

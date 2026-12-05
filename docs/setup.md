@@ -4,6 +4,8 @@
 
 Agent Lab requires Python 3.11 or later. By default, Skills run with the same interpreter as the server. To use a different interpreter for Skills, set `python_executable` in `config/execution.yaml`.
 
+Chat's Computer Use also checks this setting when the server cannot import Playwright. If an existing local project already launches Edge successfully, use the absolute path to that project's approved Python executable and restart Agent Lab. This setting also selects the interpreter used to run Skills. On the next approved browser open, Agent Lab tries the configured interpreter, keeps the browser session for subsequent actions, and records which runtime opened the page in Activity. The fallback uses the packages already installed in that environment.
+
 If you already have a project environment, run `scripts/check_environment.py` with that interpreter. When the report shows `"ok": true`, you can start Agent Lab directly from the source folder. See [Updating an existing installation](existing-environment.md) for preserving local configuration and data.
 
 ## Install dependencies
