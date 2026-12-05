@@ -1,6 +1,6 @@
 # Agent Lab
 
-v0.13.1
+v0.13.2
 
 Agent Lab is a local workbench for conversations with a general-purpose assistant and specialist agents. Ask General to translate a note, explore an idea or summarize a decision. For project work, give it files, choose a specialist or delegate a task to a team.
 
@@ -33,6 +33,8 @@ Choose **Open workspace without a model** to browse files, edit code and inspect
 
 ## Work with agents
 
+After a tool failure, General or an explicit Skill can inspect the problem and try another permitted route. When the task needs an operator decision, the Workbench keeps the question in the chat. Reply there to continue the original task. [Chat and approvals](docs/user-guide.md)
+
 Start with **General**. Click its name below the composer or type `/agent` to open the chooser. Choose another agent to start a separate conversation. To keep the current transcript and use Coding on the next turn, send `/agent coding` in an idle standalone chat. Send `/agent status` to see the active role. Ask General to create a specialist in plain language or use `/create agent`. Import YAML under **Agents** or send `/agent bind <skill>` from a personal role to bind an installed Skill for on-demand use. [Chat and terminal commands](docs/agent-commands.md)
 
 Open **Teams** to set up a team. Expand it under **Team chats** and select a member to read their conversation. Select the team's name to see Coordination, or open **Team queue** in the header for Assignments and task details. The board records approvals, decisions, test evidence and the local release draft. [Team workflow](docs/agent-teams.md)
@@ -61,7 +63,7 @@ Send `/goal` followed by the outcome and how to check it. Agent Lab keeps workin
 
 ## Guides
 
-- [Apply the cumulative v0.13.1 migration ZIP with Copilot](docs/updates/v0.13.1.md)
+- [Apply the cumulative v0.13.2 migration ZIP with Copilot](docs/updates/v0.13.2.md)
 - [Workspace, MCP and agent implementation plan](docs/implementation-plan-v0.11.md)
 - [Understand General, role prompts and the context audit](docs/context-audit.md)
 - [Browse the bundled Skills, upstream sources and licenses](docs/bundled-skills.md)

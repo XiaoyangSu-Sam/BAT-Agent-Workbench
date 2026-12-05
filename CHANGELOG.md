@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.13.2
+
+- Ordinary chat and explicit Skills can diagnose a failed tool call, try a permitted alternative and verify the requested result. When the operator needs to decide, the Workbench saves the question and marks the task **Needs your input**. After an uncertain browser action, the agent checks the effect before another change.
+- Computer Use can open Edge using the Python already selected in `config/execution.yaml` when the server Python cannot import Playwright. The browser receipt identifies the runtime, and the existing approvals and takeover controls apply.
+- Model reasoning opens collapsed. Each turn uses its current tool definitions and permissions. Conversation handoffs keep earlier errors associated with the original task and target.
+- The cumulative package upgrades a v0.13.1 repository through M15. [Migration and acceptance](docs/updates/v0.13.2.md)
+
 ## v0.13.1
 
 - Separate team member chats from other conversations. Follow assignments and approvals in Team Queue, open a member or task, and return to the original draft.

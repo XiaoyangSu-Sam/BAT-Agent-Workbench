@@ -2,6 +2,8 @@
 
 Use this guide to configure, start or check an Agent Lab installation. Work from the destination checkout containing `pyproject.toml`, `agent_harness/` and `config/`. A chat can use a separate file workspace.
 
+For a downloaded cumulative migration ZIP, use the [offline Copilot instructions](COPILOT_SETUP.md#update-an-existing-checkout).
+
 ## Check the environment
 
 Use the project's approved Python 3.11 or later. From the checkout root, point `$AgentPython` to its full path and run the environment check.
