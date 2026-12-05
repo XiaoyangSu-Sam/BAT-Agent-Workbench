@@ -104,8 +104,8 @@
 .tool-card.failed > summary { color: var(--danger); }
 .tool-card pre, .context-details { max-height: 200px; overflow: auto; }
 .reasoning.latest[open] { border-left: 3px solid var(--accent-border); padding-inline: 14px; }
-.reasoning.latest > summary { font-size: 15px; font-weight: 600; color: var(--text); }
-.reasoning.latest .message-body { font-size: 18px; line-height: 26px; }
+.reasoning > summary { font-size: 13px; font-weight: 600; color: var(--text); }
+.reasoning .message-body { font-size: 14px; line-height: 1.55; }
 .tool-capability > .icon, .composer-capability .icon { width: 14px; height: 14px; vertical-align: -.2em; margin-inline: 3px 6px; }
 .composer-capability { width: fit-content; margin: 0 0 6px; padding: 3px 7px 3px 4px; border-radius: 5px; background: var(--accent-subtle); color: var(--accent); font-size: 12px; font-weight: 600; }
 .chat-meta:has(+ #contextDetails + .composer) { margin-bottom: 7px; }

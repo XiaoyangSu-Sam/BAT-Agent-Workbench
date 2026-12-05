@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from agent_harness.config import ModelConfig
+from agent_harness.runtime.compaction import fingerprint
 from agent_harness.runtime.model import ModelClient
 from agent_harness.tests.test_agent_teams import manager_for
 from agent_harness.tests.test_model import response
@@ -34,6 +35,44 @@ def old_history():
             *[{"role": role, "content": f"{role} {i}. " + "older evidence " * 49}
               for i in range(19) for role in ("assistant", "user")],
             {"role": "assistant", "content": "The outstanding item is a label."}]
+
+
+def test_new_task_uses_current_tools_with_an_older_capability_claim(settings, skills):
+    settings.models["demo"] = ModelConfig(endpoint="http://fixture", tool_mode="disabled")
+    stale_claim = "Repository search is unavailable."
+    task = "New task. Find the definition of accent_sample in the workspace."
+    (settings.workspace / "theme.css").write_text(".accent_sample { color: purple; }\n", encoding="utf-8")
+
+    def handle(request):
+        body = json.loads(request.content)
+        if "tools" not in body:
+            return httpx.Response(200, json=response(stale_claim))
+        assert "Determine tool availability from this turn's tool definitions" in body["messages"][0]["content"]
+        assert any(stale_claim in (message.get("content") or "") for message in body["messages"])
+        assert "search_files" in {tool["function"]["name"] for tool in body["tools"]}
+        last = body["messages"][-1]
+        if last["role"] == "tool":
+            assert "theme.css" in last["content"]
+            return httpx.Response(200, json=response("Found the definition in theme.css."))
+        assert last == {"role": "user", "content": task}
+        call = {"id": "lookup", "type": "function", "function": {
+            "name": "search_files", "arguments": json.dumps({"query": "accent_sample"}),
+        }}
+        return httpx.Response(200, json=response(None, [call]))
+
+    manager = manager_for(settings, skills, lambda cfg: ModelClient(cfg, httpx.MockTransport(handle)))
+    session = manager.create_session()["id"]
+    assert run(manager, session, "What can you do?")["status"] == "completed"
+    history = manager.store.session(session)["messages"]
+    with manager.store.connect() as db:
+        db.execute("INSERT INTO context_checkpoints (session_id,covered,fingerprint,summary,method) VALUES (?,?,?,?,?)",
+                   (session, len(history), fingerprint(history, len(history)), stale_claim, "model"))
+    settings.models["demo"] = settings.models["demo"].model_copy(update={"tool_mode": "native"})
+    result = run(manager, session, task)
+    assert result["status"] == "completed", result["error"]
+    assert [(event["name"], event["ok"]) for event in events(result, "tool_result")] == [("search_files", True)]
+    assert manager.store.session(session)["messages"][:len(history)] == history
+    asyncio.run(manager.close())
 
 
 def test_reopen_checkpoint_current_prompts_raw_history_and_session_isolation(settings, skills):

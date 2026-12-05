@@ -79,6 +79,12 @@ def system_prompt(skills, mode, profile=None, *, tool_names=None, hub_status=Non
         sections.append(f"Active agent: {profile['name']} ({profile['id']})\n{profile['instructions']}")
         if profile.get("builtin") is False:
             sections.append(prompt_text("workspace-agent", prompt_root))
+    sections.append(
+        "Use the latest user request as the current task and carry forward relevant facts and standing user constraints. "
+        "Determine tool availability from this turn's tool definitions, role, workspace and approvals. "
+        "Earlier assistant replies and conversation handoffs describe earlier turns. "
+        "Keep past tool errors and approval outcomes tied to the task and target where they occurred."
+    )
     sections.extend(prompt_text(guide, prompt_root) for guide, tools in TOOL_GUIDES.items() if names & tools)
     if "read_github_issue" in names:
         sections.append("For a GitHub issue question, call read_github_issue with the requested URL or workspace issue number. "

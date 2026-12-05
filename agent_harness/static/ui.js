@@ -718,11 +718,9 @@ function communication(phase,message){
 function reasoningElement(content){
  document.querySelector(".reasoning-unavailable")?.remove();
  const latest=$("messages").querySelector(".reasoning.latest");
- if(latest){latest.classList.remove("latest");if(!latest.dataset.manual)latest.open=false;}
- const box=el("details",undefined,"reasoning latest"), summary=el("summary","Model reasoning");
- summary.addEventListener("click",()=>{box.dataset.manual="true";});
- box.append(summary,el("p","Provided by the model service. This may be incomplete.","reasoning-caption"));
- box.open=$("showReasoning").checked;
+ latest?.classList.remove("latest");
+ const box=el("details",undefined,"reasoning latest");
+ box.append(el("summary","Model reasoning"),el("p","Provided by the model service. This may be incomplete.","reasoning-caption"));
  const body=el("div",undefined,"message-body");BATMarkdown.render(body,content);box.append(body);box.classList.toggle("hidden",!$("showReasoning").checked);return box;
 }
 function reasoningUnavailable(){
@@ -734,8 +732,6 @@ function reasoningUnavailable(){
 function updateReasoning(){
  const enabled=$("showReasoning").checked;
  for(const box of $("messages").querySelectorAll(".reasoning,.reasoning-unavailable"))box.classList.toggle("hidden",!enabled);
- const latest=$("messages").querySelector(".reasoning.latest");
- if(enabled&&latest)latest.open=true;
  scrollChat();
 }
 function renderContext(){

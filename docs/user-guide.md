@@ -68,7 +68,7 @@ Type a question or task, then Send or Ctrl+Enter. Examples:
 
 Save open edits before starting a task that can change files. For a `/plan`, `/review` or chat-only turn, you can keep a draft open. File tools see the last saved version. While a task is running the editor is read-only. Independent conversations can read concurrently. Agent Lab serializes file writes and process execution in the workspace. Stop cancels the task and attempts to terminate its subprocess tree. File changes already made remain.
 
-During a task, use **Current task** to send a correction to the active agent. Activity shows it queued and then applied to a model request. A correction expires any pending approval and prompts the agent to reconsider operations that have yet to start. Operations already completed keep their receipts. Choose **After success** to start a new turn when the current task succeeds. On a failed or stopped task, queued follow-ups are available as drafts. For a running goal, use **After success** or **Stop**.
+During a task, use **Current task** to send a correction to the active agent. Activity shows it queued and then applied to a model request. A correction expires any pending approval and prompts the agent to reconsider operations that have yet to start. Operations already completed keep their receipts. Choose **After success** to start a new turn when the current task succeeds. On a failed or stopped task, queued follow-ups are available as drafts. For a running goal, use **After success** or **Stop**. Start a new conversation for an unrelated job that needs its own history.
 
 Use the model dropdown for a saved, usable connection. Use New conversation to start with fresh context. History is local and survives page reload and server restart. An interrupted task is marked interrupted on restart, never automatically replayed.
 
@@ -88,7 +88,7 @@ While a team works, the header shows who is running or waiting for approval, eve
 
 Answers use paragraphs, headings, lists, tables and code blocks. Copy copies a code block as text; it does not run the code. HTML is sanitized, remote images are not loaded, and links are limited to HTTP(S) and mailto.
 
-Show model reasoning is a display preference. It reveals a collapsible panel only when the endpoint returns a separate reasoning_content or reasoning string. It does not enable hidden server features, request private thoughts or invent a trace. If the endpoint omits this information, the app says so. Reasoning is stored locally with the conversation and can be present in exported activity.
+**Reasoning** shows a collapsed panel when the endpoint returns a separate `reasoning_content` or `reasoning` string. Select the heading to open that response's reasoning. If the endpoint omits this information, the app says so. Reasoning is stored locally with the conversation and can be present in exported activity.
 
 This release sends asynchronous tasks and polls ordered events approximately every 700 ms. You can use the page while waiting. Each complete model reply is displayed after it arrives; there is no token streaming. Reasoning likewise appears after the complete reply.
 
