@@ -55,7 +55,7 @@ def skill_available(skill_id, tool_names):
 def catalog(skills, profile):
     commands = [{"command": "/" + name, "description": description, "kind": "mode", "aliases": []}
                 for name, description in MODES.items()]
-    if profile["id"] != "testing":
+    if profile.get("id") not in {None, "testing"}:
         commands.append({"command": FEEDBACK_COMMAND, "description": "Save a local Agent Lab product feedback draft.",
                          "kind": "feedback", "aliases": []})
     if "run_command" in profile["tools"]:

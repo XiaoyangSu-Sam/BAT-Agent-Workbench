@@ -33,7 +33,7 @@
   "agent_harness/bundled_skills/systematic-debugging/SKILL.md": "d490814c58b97630b030698e72c968eefe7ef5da480e84a956bf00b1985aaced",
   "agent_harness/capabilities.py": "4220e2bdb43c6cb323ef27d9555b016be90d1beeae85735c794a8dbb3f18d90e",
   "agent_harness/capability_scope.py": "5bd8a41c274753dd03edb3387b72b752ad284b9844229abbbdffcba5f753fe14",
-  "agent_harness/chat_commands.py": "68501ad1dcbff8b040cbe84f79e181d36dad5442ba03def7e9672c271a3724ec",
+  "agent_harness/chat_commands.py": "3ca8fe86997035b80d9fd1e7c8535d889683edb79331dac865d4d9fde1785642",
   "agent_harness/config.py": "e1b0953f1076fd59b442a16f9dc9d07fc446b1031adcb5bd33dfe7861785140a",
   "agent_harness/connection_help.py": "6b9e10c6a9ae756d3bf86fa5d3f85bdbe492bad1466521d956e5197f47b09ac4",
   "agent_harness/delivery.py": "9700259847dfa8527b102210ca70f509cd3e5748a580af0de9881d5afb589454",
