@@ -40,8 +40,8 @@ def register_team_routes(app, manager):
     teams = manager.teams
 
     @app.get("/api/teams")
-    async def list_teams():
-        return teams.list()
+    async def list_teams(roster: bool = False):
+        return teams.list(roster)
 
     @app.post("/api/teams")
     async def create_team(value: TeamInput):

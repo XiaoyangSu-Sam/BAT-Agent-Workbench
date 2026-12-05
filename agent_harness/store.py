@@ -78,12 +78,6 @@ class Store:
                     run_id TEXT UNIQUE NOT NULL, parent_run_id TEXT, follow_up_of TEXT, prompt TEXT NOT NULL,
                     plan_id TEXT, revision TEXT, changes TEXT, result TEXT);
                 CREATE INDEX IF NOT EXISTS tasks_by_team ON team_tasks(team_id);
-                CREATE TABLE IF NOT EXISTS team_issue_tasks (
-                    id TEXT PRIMARY KEY, source_key TEXT UNIQUE NOT NULL, team_id TEXT NOT NULL,
-                    origin_session TEXT NOT NULL, source TEXT NOT NULL, source_revision TEXT NOT NULL,
-                    created REAL NOT NULL, run_source_revision TEXT);
-                CREATE INDEX IF NOT EXISTS issue_tasks_by_team ON team_issue_tasks(team_id);
-                CREATE INDEX IF NOT EXISTS issue_tasks_by_origin ON team_issue_tasks(origin_session);
                 CREATE TABLE IF NOT EXISTS team_messages (
                     id INTEGER PRIMARY KEY, team_id TEXT NOT NULL, from_session TEXT NOT NULL,
                     to_session TEXT, content TEXT NOT NULL, created REAL NOT NULL, task_id TEXT, run_id TEXT);
@@ -139,6 +133,26 @@ class Store:
             if "steering_open" not in {row[1] for row in db.execute("PRAGMA table_info(runs)")}:
                 db.execute("ALTER TABLE runs ADD COLUMN steering_open INTEGER NOT NULL DEFAULT 1")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_member_role ON sessions(team_id,role_id)")
+
+        with closing(self.connect()) as db, db:
+            # Preserve Issue tasks and their cross-table links while allowing handoff without a chat.
+            db.execute("BEGIN IMMEDIATE")
+            origin_required = any(row["name"] == "origin_session" and row["notnull"]
+                                  for row in db.execute("PRAGMA table_info(team_issue_tasks)"))
+            if origin_required:
+                db.execute("ALTER TABLE team_issue_tasks RENAME TO legacy_issue_tasks")
+            db.execute("""CREATE TABLE IF NOT EXISTS team_issue_tasks (
+                id TEXT PRIMARY KEY, source_key TEXT UNIQUE NOT NULL, team_id TEXT NOT NULL,
+                origin_session TEXT, source TEXT NOT NULL, source_revision TEXT NOT NULL,
+                created REAL NOT NULL, run_source_revision TEXT)""")
+            if origin_required:
+                db.execute("""INSERT INTO team_issue_tasks
+                    (id,source_key,team_id,origin_session,source,source_revision,created,run_source_revision)
+                    SELECT id,source_key,team_id,origin_session,source,source_revision,created,run_source_revision
+                    FROM legacy_issue_tasks""")
+                db.execute("DROP TABLE legacy_issue_tasks")
+            db.execute("CREATE INDEX IF NOT EXISTS issue_tasks_by_team ON team_issue_tasks(team_id)")
+            db.execute("CREATE INDEX IF NOT EXISTS issue_tasks_by_origin ON team_issue_tasks(origin_session)")
 
     def recover_interrupted(self):
         with closing(self.connect()) as db, db:

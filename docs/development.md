@@ -30,7 +30,7 @@ Long chats use automatic context compaction. A chat project groups conversations
 
 ## Build the local migration ZIP
 
-After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder verifies the manifests of the release's stage revisions and produces a reproducible ZIP and SHA-256. M10 ends at v0.11.3. M11 ends at the pinned v0.11.4 source commit. M12 ends at v0.12.0. Each archive includes the per-stage `CHANGES.txt`, offline merge tools and the English `COPILOT.txt`. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) includes the same prompt.
+After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder verifies the manifests of the release's stage revisions and produces a reproducible ZIP and SHA-256. M13 ends at v0.13.0 and M14 ends at v0.13.1. Each archive includes `CHANGES.txt`, stage inventories, offline merge tools and the English `COPILOT.txt`. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) includes the same prompt.
 
 ## Release workflow
 

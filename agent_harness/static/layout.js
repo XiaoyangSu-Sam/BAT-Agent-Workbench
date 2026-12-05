@@ -21,13 +21,12 @@ function initPanelResizing() {
  const root = document.documentElement, chat = $("chatPanel"), sidebar = $("sidebar"), editorPanel = $("editorPanel");
  const drawer = () => getComputedStyle(sidebar).position === "absolute";
  const splitHistory = () => drawer() ? 0 : sidebar.offsetWidth;
- const centered = () => !$("welcome").classList.contains("hidden");
  const profiles = [
   ["historyResize", "history-choice", sidebar, "width", () => 1, () => [156, Math.min(520, innerWidth * (drawer() ? .88 : .46))]],
   ["editorResize", "editor-width", editorPanel, "width", () => -1, () => [310, Math.min(innerWidth * .68, innerWidth - splitHistory() - 320)]],
   ["explorerResize", "explorer-height", $("fileExplorer"), "height", () => 1, () => [75, editorPanel.clientHeight - 215]],
   ["composerWidthResize", "conversation-width", $("chatControls"), "width", () => 2, () => [Math.min(350, chat.clientWidth), chat.clientWidth]],
-  ["composerHeightResize", "writing-height", $("prompt"), "height", () => centered() ? -2 : -1, () => [32, Math.max(48, chat.clientHeight * .54)]]
+  ["composerHeightResize", "writing-height", $("prompt"), "height", () => -1, () => [24, Math.min(146, Math.max(24, chat.clientHeight / 4))]]
  ];
  for (const [id, variable, target, dimension, factor, bounds] of profiles) {
   const grip = $(id), key = "bat.layout." + variable, css = "--" + variable;
@@ -49,8 +48,8 @@ function initPanelResizing() {
   }
   function resize(value) {
    const [min, max] = bounds();
-   if (id === "composerHeightResize") target.style.removeProperty("height");
    root.style.setProperty(css, Math.round(Math.min(Math.max(min, max), Math.max(min, value))) + "px");
+   if (id === "composerHeightResize") refreshComposer();
   }
   function save() {
    try { localStorage.setItem(key, parseFloat(root.style.getPropertyValue(css))); } catch {}
@@ -58,7 +57,7 @@ function initPanelResizing() {
   }
   function reset() {
    root.style.removeProperty(css);
-   if (id === "composerHeightResize") target.style.removeProperty("height");
+   if (id === "composerHeightResize") refreshComposer();
    try { localStorage.removeItem(key); } catch {}
    sync();
   }
@@ -86,6 +85,45 @@ function initPanelResizing() {
  }
 }
 
+function draftCapability(value) {
+ const issue=/\bhttps:\/\/[a-z\d][a-z\d.-]*\/[a-z\d_-]+\/[a-z\d_.-]+\/issues\/([1-9]\d{0,9})\/?(?![\w/])/i.exec(value);
+ if(issue)return {label:"GitHub Issues",icon:"issue",state:"Reference #"+issue[1]};
+ const text=value.trim();
+ const fence=/^[ \t]{0,3}`{3}(bash|sh|zsh|fish|powershell|pwsh|shell)\s*\r?\n/im.exec(text);
+ const shellPrompt=/^(\$|PS>)[ \t]+[a-z][\w-]*/i.exec(text);
+ const command=/^(?:\$\s+|PS>\s+)?(git|bash|sh|zsh|fish|powershell|pwsh)(?:\.exe)?\s+([^\r\n]+)/i.exec(text);
+ const explicit=command && (/^(?:[-/]|\.\.?[/\\])/.test(command[2]) ||
+  /^(?:\$\s+|PS>\s+)/i.test(text) ||
+  command[1].toLowerCase()==="git" && /^(?:add|branch|checkout|clone|commit|diff|fetch|log|merge|pull|push|rebase|remote|reset|restore|rev-parse|show|stash|status|switch|tag)(?:\s|$)/.test(command[2]) ||
+  /^(?:['"]?\S+\.(?:sh|ps1))\b/i.test(command[2]));
+ let executable=fence?.[1] || (explicit && command[1]);
+ if(!executable && shellPrompt)executable=shellPrompt[1]==="$"?"bash":"powershell";
+ return executable ? {...commandCapability(executable),state:"Draft command"} : null;
+}
+
+function refreshComposer() {
+ const prompt=$("prompt"), hint=$("composerCapability");
+ if(!prompt || !hint)return;
+ const capability=draftCapability(prompt.value), label=capability ? capability.label+" · "+capability.state : "";
+ if(hint.dataset.label!==label){
+  hint.dataset.label=label;
+  hint.hidden=!capability;
+  if(capability)capabilityLabel(hint,capability,capability.state);
+  else hint.replaceChildren();
+ }
+ if(!prompt.clientWidth)return;
+ const panel=$("chatPanel"), computed=getComputedStyle(prompt), line=parseFloat(computed.lineHeight);
+ const padding=parseFloat(computed.paddingTop)+parseFloat(computed.paddingBottom);
+ const minimum=Math.ceil(line+padding), maximum=Math.max(minimum,Math.min(Math.ceil(line*6+padding),panel.clientHeight/4));
+ const previousScroll=prompt.scrollTop;
+ prompt.style.height=minimum+"px";
+ const preferred=parseFloat(computed.getPropertyValue("--writing-height"))||0;
+ const next=Math.min(maximum,Math.max(minimum,prompt.scrollHeight,preferred));
+ prompt.style.height=next+"px";
+ prompt.scrollTop=previousScroll;
+ scrollChat();
+}
+
 function showEditor(open=true){
  $("editorPanel").classList.toggle("hidden",!open);$("editorResize").classList.toggle("hidden",!open);
  $("filesActivity").setAttribute("aria-expanded",String(open));
@@ -106,6 +144,23 @@ function initLayoutEvents(){
  $("closeEditor").onclick=()=>showEditor(false);
  $("expandEditor").onclick=()=>{const expanded=$("workArea").classList.toggle("editor-maximized");$("expandEditor").textContent=expanded?"Split view":"Expand";$("expandEditor").setAttribute("aria-pressed",String(expanded));requestAnimationFrame(()=>window.dispatchEvent(new Event("resize")));};
  const area = $("workArea"), historyButton = $("chatActivity");
+ const controls=$("chatControls"), welcome=$("welcome"), prompt=$("prompt"), hint=el("div",undefined,"composer-capability");
+ hint.id="composerCapability";hint.hidden=true;hint.setAttribute("aria-live","polite");
+ prompt.rows=1;prompt.before(hint);
+ const chat=$("chatPanel"), messages=$("messages");
+ messages.before(welcome);
+ welcome.append(controls.querySelector(".suggestion-grid"));
+ $("composer").before(controls.querySelector(".chat-meta"),$("contextDetails"));
+ $("sessions").previousElementSibling.hidden=true;
+ prompt.addEventListener("input",refreshComposer);
+ messages.addEventListener("scroll",rememberChatScroll,{passive:true});
+ new ResizeObserver(refreshComposer).observe(chat);
+ let writeWidth=0;
+ new ResizeObserver(([entry])=>{
+  if(entry.contentRect.width===writeWidth)return;
+  writeWidth=entry.contentRect.width;refreshComposer();
+ }).observe(prompt);
+ new ResizeObserver(scrollChat).observe(messages);
  new ResizeObserver(() => {
   historyButton.setAttribute("aria-expanded", String($("sidebar").getClientRects().length > 0));
  }).observe($("sidebar"));

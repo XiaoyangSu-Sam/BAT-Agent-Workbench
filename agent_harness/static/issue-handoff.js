@@ -32,57 +32,51 @@ window.issueHandoff = (() => {
 
   async function preview(issue, signal) {
     reset();
-    const mine = previewRequest, activeSession = openedSession;
+    const mine = previewRequest;
     panel.hidden = false;
-    const status = el("p", "Loading teams and conversations…", "muted");
+    const status = el("p", "Loading teams…", "muted");
     status.setAttribute("role", "status");
     panel.append(el("h4", "Team handoff"), status);
     try {
-      const [teams, sessions] = await Promise.all([
-        api("/teams", undefined, "GET", signal), api("/sessions", undefined, "GET", signal),
-      ]);
+      const teams = await api("/teams", undefined, "GET", signal);
       if (mine !== previewRequest || signal?.aborted) return;
-      if (activeSession && !sessions.some(session => session.id === activeSession.id)) sessions.unshift(activeSession);
-      if (!teams.length || !sessions.length) {
-        status.textContent = teams.length ? "Open a conversation to link this issue." : "Create a team in this workspace to hand off this issue.";
+      if (!teams.length) {
+        status.textContent = "Create a team in this workspace to hand off this issue.";
         return;
       }
-      const current = sessions.find(session => session.id === activeSession?.id);
-      const team = selectOptions([["", "Choose a team"], ...teams.map(item => [item.id, item.name])], current?.team_id || "");
-      const conversation = selectOptions([["", "Choose a conversation"], ...sessions.map(item => [item.id, item.title])], current?.id || "");
-      const target = el("div", undefined, "issue-handoff-fields");
-      target.append(labeledControl("Team", team), labeledControl("Origin conversation", conversation));
-      const enabled = () => Boolean(team.value && conversation.value);
+      const team = selectOptions([["", "Choose a team"], ...teams.map(item => [item.id, item.name])]);
+      const controls = el("div", undefined, "issue-handoff-fields");
+      const enabled = () => Boolean(team.value);
       const actions = el("div", undefined, "issue-handoff-actions");
       let resultLink;
       const handoff = workbenchButton("Hand off to Team", async () => {
         status.textContent = "Checking the source and saving the task…";
-        team.disabled = conversation.disabled = true;
+        team.disabled = true;
         try {
           const result = await api("/source-control/issue/handoff", {
-            url: issue.url, source_revision: issue.source_revision, team_id: team.value, origin_session: conversation.value,
+            url: issue.url, source_revision: issue.source_revision, team_id: team.value,
           }, "POST", signal);
           if (mine !== previewRequest || signal?.aborted) return;
           const task = result.task;
-          const state = result.created ? "Saved for " : result.refreshed ? "Source updated for " : "Already linked to ";
-          status.textContent = state + task.team_name + (task.origin_title ? " · " + task.origin_title : "") + ".";
+          const state = result.created ? "Saved for " : result.refreshed ? "Source updated for " : "Already on ";
+          status.textContent = state + task.team_name + ".";
           resultLink?.remove();
           resultLink = workbenchButton("Open team task", () => {
             $("sourceControlDialog").close();
             return teamWorkbench.open(task.team_id, task.id);
           });
           actions.append(resultLink);
-          if (task.origin_session === sessionId) showOrigin(sessionId);
         } catch (err) {
           if (mine === previewRequest && !signal?.aborted) status.textContent = err.message;
         } finally {
-          team.disabled = conversation.disabled = false;
+          team.disabled = false;
         }
       }, true, enabled);
       handoff.disabled = !enabled();
-      team.onchange = conversation.onchange = () => { handoff.disabled = !enabled(); };
+      team.onchange = () => { handoff.disabled = !enabled(); };
       actions.append(handoff);
-      status.before(target, actions);
+      controls.append(labeledControl("Team", team), actions);
+      status.before(controls);
       status.textContent = "";
     } catch (err) {
       if (mine === previewRequest && !signal?.aborted) status.textContent = err.message;

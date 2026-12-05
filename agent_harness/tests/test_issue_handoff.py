@@ -1,5 +1,6 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 from agent_harness.source_control import SourceControl
 from agent_harness.tests.test_agent_teams import members, tool
@@ -18,7 +19,8 @@ def test_github_issue_stays_one_team_task_from_preview_to_chat_receipt(settings,
     }
 
     async def read_issue(self, host, repository, number):
-        assert (host, repository.lower(), number) == ("github.com", "example/workbench", 42)
+        assert (host, repository.lower()) == ("github.com", "example/workbench")
+        assert number in (42, 43)
         return source.copy()
 
     monkeypatch.setattr(SourceControl, "read_issue", read_issue)
@@ -83,6 +85,7 @@ def test_github_issue_stays_one_team_task_from_preview_to_chat_receipt(settings,
         assert client.get("/api/teams/activity").json()["teams"][0]["counts"] == {"queued": 1}
 
         planner = members(team)["planner"]
+        store = client.app.state.manager.store
         other_plan = client.app.state.manager.teams.submit_plan(team["id"], planner, "Other work.", "Other work.", "Review.")
         assert client.post(board_path + "/plan/approve", json={"plan_id": other_plan["id"]}).is_success
         assert client.post(task_path + "/start-issue", json={**start, "plan_id": other_plan["id"]}).json()["error"]["code"] == "plan_required"
@@ -107,13 +110,25 @@ def test_github_issue_stays_one_team_task_from_preview_to_chat_receipt(settings,
         again = client.post(task_path + "/start-issue", json=start)
         assert again.json()["run_id"] == run_id
 
+    with closing(store.connect()) as db, db:
+        # Keep the data produced by the normal workflow in the released v0.13.0 schema.
+        schema = db.execute("SELECT sql FROM sqlite_master WHERE name='team_issue_tasks'").fetchone()[0]
+        if "origin_session TEXT NOT NULL" not in schema:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("ALTER TABLE team_issue_tasks RENAME TO current_issue_tasks")
+            db.execute(schema.replace("origin_session TEXT", "origin_session TEXT NOT NULL"))
+            db.execute("INSERT INTO team_issue_tasks SELECT * FROM current_issue_tasks")
+            db.execute("DROP TABLE current_issue_tasks")
+            db.execute("CREATE INDEX issue_tasks_by_team ON team_issue_tasks(team_id)")
+            db.execute("CREATE INDEX issue_tasks_by_origin ON team_issue_tasks(origin_session)")
+
     source["body"] += " Here is the corrected subtotal."
     source["updated_at"] = "2026-12-02T10:00:00Z"
     with client_for(settings.root, ScriptedModel) as client:
         edited = preview(client, "https://GitHub.com/EXAMPLE/Workbench/issues/42?ref=notifications")
         response = client.post("/api/source-control/issue/handoff", json={
             "url": edited["url"], "source_revision": edited["source_revision"],
-            "team_id": team["id"], "origin_session": origin,
+            "team_id": team["id"],
         })
         assert response.is_success, response.text
         refreshed = response.json()
@@ -127,3 +142,17 @@ def test_github_issue_stays_one_team_task_from_preview_to_chat_receipt(settings,
         assert receipt["run_source_revision"] == issue["source_revision"]
         assert receipt["result"] == settled["result"]
         assert [entry["id"] for entry in client.get(board_path).json()["tasks"] if entry.get("issue")] == [task["id"]]
+
+        new_issue = preview(client, "https://github.com/example/workbench/issues/43")
+        handoff_input = {"url": new_issue["url"], "source_revision": new_issue["source_revision"], "team_id": team["id"]}
+        assert client.post("/api/source-control/issue/handoff", json={**handoff_input, "origin_session": "missing"}).is_error
+        response = client.post("/api/source-control/issue/handoff", json=handoff_input)
+        assert response.is_success, response.text
+        new_task = response.json()["task"]
+        assert new_task["origin_session"] is None and new_task["origin_title"] is None
+        assert client.post("/api/source-control/issue/handoff", json=handoff_input).json()["task"]["id"] == new_task["id"]
+        assert client.get(f"/api/sessions/{origin}/issue-tasks").json() == receipts
+        with closing(store.connect()) as db:
+            assert {"issue_tasks_by_team", "issue_tasks_by_origin"} <= {
+                row["name"] for row in db.execute("PRAGMA index_list(team_issue_tasks)")
+            }

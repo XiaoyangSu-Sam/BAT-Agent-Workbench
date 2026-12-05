@@ -24,7 +24,6 @@ async function send(event){
  if(goalAction){await goalUI.command(goalAction,true);return;}
  if(busy&&runId){await sendRunMessage(prompt);return;}
  if(busy||submitting||savingApprovalMode)return;
- if(window.sourceControl?.openIssueLink(prompt))return;
  const modelId=agentWorkbench.current()?.model_id||$("model").value;
  if(!modelId){showConnection(false);return;}
  const readOnly=textOnlyModel(modelId)||/^\/(?:plan|review)(?:\s|$)/i.test(prompt);
@@ -33,13 +32,15 @@ async function send(event){
  const chosenSkills=currentSkills?[...selectedSkills]:[];
  if(file)context.push("Current file: "+file);
  const full=prompt+(context.length&&!/^\/goal(?:\s|$)/i.test(prompt)?"\n\n[Workspace context]\n"+context.join("\n"):"");
+ const aboutSelection=/\b(?:this|that|selected|current)\s+(?:GitHub\s+)?issue\b|(?:这个|这条|当前|刚打开的|所选的)\s*(?:GitHub\s*)?(?:issue|工单|问题)/i.test(prompt);
+ const issueReference=aboutSelection?window.sourceControl?.issueReference?.():null;
  let submittedGeneration;
  error("");submitting=true;setBusy(true);setRunStatus("submitting");communication("sending","Submitting your message…");
  try{if(!sessionId){const created=await createDraftSession(prompt.slice(0,60));adoptDraftSession(created);loadSkills(currentSkills).catch(e=>error(e.message));}
- const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:modelId,expected_role_id:$("rolePicker").value,selected_skills:chosenSkills});
+ const data=await api("/sessions/"+sessionId+"/runs",{prompt:full,model_id:modelId,expected_role_id:$("rolePicker").value,selected_skills:chosenSkills,issue_reference:issueReference||null});
  if(chosenSkills.length){selectedSkills.clear();updateContext();loadSkills().catch(e=>error(e.message));}
  if("goal" in data)goalUI.render(data.goal);
- addMessage("user",prompt);if($("prompt").value.trim()===prompt)$("prompt").value="";saveComposerDraft();resetRun();setRunStatus("running");runId=data.run_id;submittedGeneration=++generation;await listSessions();
+ addMessage("user",prompt);if($("prompt").value.trim()===prompt)$("prompt").value="";window.refreshComposer?.();saveComposerDraft();resetRun();setRunStatus("running");runId=data.run_id;submittedGeneration=++generation;await listSessions();
  }catch(e){error(e.message);setBusy(false);setRunStatus("failed");communication("failed","Request failed · "+e.message);}
  finally{submitting=false;}
  if(submittedGeneration!==undefined)await poll(submittedGeneration);
@@ -55,7 +56,7 @@ async function sendRunMessage(content){
   await api("/runs/"+target+"/messages",{message_id,content,delivery});
   pendingRunMessage=null;
   if(mine!==generation)return;
-  if($("prompt").value.trim()===content){$("prompt").value="";saveComposerDraft();}
+  if($("prompt").value.trim()===content){$("prompt").value="";window.refreshComposer?.();saveComposerDraft();}
   communication("sending",delivery==="steer"?"Correction queued":"Message queued for after success");
  }catch(err){if(mine===generation)error(err.message);}
  finally{submitting=false;goalUI.updateSend();}
@@ -111,7 +112,7 @@ function initAppEvents(){
  $("approve").onclick=()=>decide(true);$("allowAll").onclick=()=>decide(true,true);$("deny").onclick=()=>decide(false);
  $("skillsToggle").onclick=()=>toggleSkills();$("closeSkills").onclick=()=>toggleSkills(false);$("closeSkill").onclick=()=>$("skillDialog").close();
  $("refreshSkills").onclick=async()=>{try{await api("/skills/refresh",{});await loadSkills();}catch(e){error(e.message);}};
- for(const button of document.querySelectorAll("[data-prompt]"))button.onclick=()=>{$("prompt").value=button.dataset.prompt;$("prompt").focus();};
+ for(const button of document.querySelectorAll("[data-prompt]"))button.onclick=()=>{$("prompt").value=button.dataset.prompt;window.refreshComposer?.();$("prompt").focus();};
  for(const button of document.querySelectorAll("[data-panel]"))button.onclick=()=>{
  for(const other of document.querySelectorAll("[data-panel]"))other.classList.toggle("active",other===button);
  for(const id of ["output","changes","events"])$(id).classList.toggle("hidden",id!==button.dataset.panel);};

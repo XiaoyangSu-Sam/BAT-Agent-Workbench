@@ -34,6 +34,18 @@ def _blocked(message):
     return HarnessError("computer_use_blocked", message, "browser")
 
 
+def _stopped():
+    return HarnessError("computer_use_stopped", "The visible browser session was stopped.", "browser")
+
+
+def _edge_failure(exc, operation):
+    detail = str(exc).split("\n", 1)[0]
+    detail = re.sub(r"https?://[^\s'\"]+", "[approved page]", detail)
+    if "distribution 'msedge' is not found" in detail:
+        detail = "the installed Microsoft Edge channel could not be found"
+    return _blocked(f"Edge could not {operation} ({detail or type(exc).__name__}).")
+
+
 def _validate_url(url):
     try:
         parts = urlsplit(url)
@@ -49,7 +61,7 @@ def _validate_url(url):
 
 def _shown_url(url):
     parts = urlsplit(url)
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    return urlunsplit((parts.scheme, parts.netloc.rsplit("@", 1)[-1], parts.path, "", ""))
 
 
 class BrowserTarget(BaseModel):
@@ -61,6 +73,8 @@ class OperationalBrowser:
     def __init__(self, session_id, workspace, url):
         self.session_id, self.workspace = session_id, Path(workspace).resolve()
         self.entry_url, self.url, self.origin = url, _shown_url(url), _origin(url)
+        self.entry_request_url, self.entry_landing_url = "", ""
+        self.reopening = False
         self.local = self.origin[1] in LOOPBACK
         self.stack, self.operation = AsyncExitStack(), asyncio.Lock()
         self.startup = None
@@ -68,7 +82,9 @@ class OperationalBrowser:
         self.context = None
         self.closed = False
         self.manual = True
+        self.manual_reason = ""
         self.pausing = False
+        self.control_changed = asyncio.Event()
         self.expecting_download = False
         self.view_id = 0
         self.navigation = 0
@@ -82,20 +98,30 @@ class OperationalBrowser:
         except ValueError:
             return False
 
+    @property
+    def target_url(self):
+        return self.page.url if self.page else self.entry_url
+
     def status(self):
         state = "closed" if self.closed or (self.page and self.page.is_closed()) else (
             "opening" if not self.page or (self.startup and not self.startup.done()) else
             "manual" if self.manual or self.pausing else "agent")
-        return {"state": state, "url": self.url, "read_only": not self.local}
+        url = self.target_url
+        shown = _shown_url(url) if url.startswith(("http://", "https://")) else self.url
+        result = {"state": state, "url": shown, "read_only": not self.local}
+        if state == "manual" and self.manual_reason:
+            result["reason"] = self.manual_reason
+        return result
 
     def download_in_scope(self, url):
         return url.startswith("data:") or self.same_origin(url.removeprefix("blob:"))
 
-    async def open(self):
+    async def open(self, *, for_agent=False):
         try:
             from playwright.async_api import Error, async_playwright
         except ImportError as exc:
-            raise _blocked("Install the optional Playwright browser dependency to use the visible Edge session.") from exc
+            module = f" ({exc.name})" if exc.name else ""
+            raise _blocked(f"Agent Lab's Python could not import Playwright{module}.") from exc
         try:
             engine = await self.stack.enter_async_context(async_playwright())
             browser = await engine.chromium.launch(channel="msedge", headless=False, timeout=12000)
@@ -103,6 +129,8 @@ class OperationalBrowser:
             self.context = await browser.new_context(accept_downloads=True, service_workers="block")
             self.stack.push_async_callback(self.context.close)
             await self.context.route("**/*", self.route_request)
+            if not hasattr(self.context, "route_web_socket"):
+                raise _blocked("The installed Playwright lacks WebSocket routing required to scope browser actions.")
             await self.context.route_web_socket("**/*", self.route_socket)
             self.page = await self.context.new_page()
             self.page.set_default_timeout(3000)
@@ -110,11 +138,52 @@ class OperationalBrowser:
             self.page.on("popup", self.on_popup)
             self.page.on("download", self.on_download)
             self.page.on("close", self.on_page_close)
-            response = await self.page.goto(self.entry_url, wait_until="domcontentloaded", timeout=15000)
-            if response is not None and response.status >= 400 and self.local:
-                raise _blocked("The localhost page returned an error. Confirm the application is running at that address.")
-        except (Error, NotImplementedError) as exc:
-            raise _blocked("Edge could not open the selected page. Check the address and the installed Edge browser.") from exc
+            await self.navigate_entry(for_agent=for_agent)
+        except (Error, OSError, NotImplementedError) as exc:
+            raise _edge_failure(exc, "open the approved page" if self.page else "start") from exc
+
+    async def navigate_entry(self, *, for_agent):
+        response = await self.page.goto(self.entry_url, wait_until="domcontentloaded", timeout=15000)
+        if response is not None:
+            request = response.request
+            while request.redirected_from:
+                request = request.redirected_from
+            self.entry_request_url = request.url
+        if for_agent:
+            self.manual_reason = await self.page_blocker()
+            if self.manual_reason:
+                self.manual = True
+                self.control_changed.clear()
+        if (response is not None and response.status >= 400 and not self.manual_reason
+                and (self.local or for_agent)):
+            raise _blocked(f"Edge reached the approved page, which returned HTTP {response.status}.")
+        if for_agent and not self.manual_reason:
+            self.manual = False
+            self.entry_landing_url = self.target_url
+            self.control_changed.set()
+
+    async def reopen(self):
+        from playwright.async_api import Error
+
+        async with self.operation:
+            if self.status()["state"] != "agent":
+                return self.status()
+            try:
+                await self.check_scope()
+                if not self.pausing and self.target_url != self.entry_landing_url:
+                    self.reopening = True
+                    self.invalidate(discard_history=True)
+                    await self.navigate_entry(for_agent=True)
+            except HarnessError:
+                if self.status()["state"] != "manual":
+                    raise
+            except Error as exc:
+                if self.status()["state"] == "closed":
+                    raise _stopped() from exc
+                raise _edge_failure(exc, "reopen the approved page") from exc
+            finally:
+                self.reopening = False
+            return self.status()
 
     async def route_request(self, route):
         request = route.request
@@ -122,6 +191,10 @@ class OperationalBrowser:
             await route.continue_()
         elif not self.same_origin(request.url):
             await route.abort()
+        elif (self.reopening and request.url == self.entry_request_url and request.is_navigation_request()
+              and request.frame == self.page.main_frame):
+            # An approved open follows normal redirects for the entry document.
+            await route.continue_()
         else:
             # Playwright routes the first request in a redirect chain. Keep the response in scope.
             response = None
@@ -171,33 +244,44 @@ class OperationalBrowser:
 
     def require_page(self):
         if self.status()["state"] in {"closed", "opening"}:
-            raise _blocked("Open a visible Edge session from Computer Use.")
+            raise _blocked("Open the approved page in Edge first.")
+
+    async def page_blocker(self):
+        if not self.same_origin(self.page.url):
+            return "Complete any required sign-in in Edge and return to the approved page."
+        if (LOGIN_ROUTE.search(urlsplit(self.page.url).path)
+                or await self.page.locator(f":is({SENSITIVE_INPUT}):visible").count()):
+            return "Sign in manually in Edge, then use Return to Agent when the approved page is visible."
+        return ""
 
     async def check_scope(self):
         self.require_page()
-        if not self.same_origin(self.page.url):
-            raise _blocked("Return to the approved page in Edge before handing control to Agent Lab.")
-        if (LOGIN_ROUTE.search(urlsplit(self.page.url).path)
-                or await self.page.locator(f":is({SENSITIVE_INPUT}):visible").count()):
-            raise _blocked("Sign in manually in Edge, then use Return to Agent when the approved page is visible.")
+        if reason := await self.page_blocker():
+            self.manual, self.manual_reason = True, reason
+            self.control_changed.clear()
+            self.invalidate(discard_history=True)
+            raise _blocked(reason)
 
     async def require_control(self):
         self.require_page()
         if self.manual or self.pausing:
-            raise _blocked("You have control of Edge. Use Return to Agent in Computer Use when you are ready.")
+            raise _blocked("You have control of Edge. Use Return to Agent when you are ready.")
         await self.check_scope()
 
     async def takeover(self):
         self.require_page()
         self.pausing = True
+        self.control_changed.clear()
         try:
             async with self.operation:
                 self.require_page()
-                self.manual = True
+                self.manual, self.manual_reason = True, ""
                 self.invalidate(discard_history=True)
                 await self.page.bring_to_front()
         finally:
             self.pausing = False
+            if not self.manual:
+                self.control_changed.set()
         return self.status()
 
     async def resume(self):
@@ -213,8 +297,20 @@ class OperationalBrowser:
                         raise _blocked("Close other website tabs in this Edge window before returning control.") from exc
             await self.check_scope()
             self.invalidate(discard_history=True)
-            self.manual = False
+            self.manual, self.manual_reason = False, ""
+            if not self.entry_landing_url:
+                self.entry_landing_url = self.target_url
+            self.control_changed.set()
         return self.status()
+
+    async def wait_for_agent(self):
+        while True:
+            status = self.status()
+            if status["state"] == "closed":
+                raise _stopped()
+            if status["state"] == "agent":
+                return status
+            await self.control_changed.wait()
 
     async def describe_control(self, node):
         details = await node.evaluate(r"""(node, sensitive) => {
@@ -454,6 +550,7 @@ class OperationalBrowser:
         if self.closed:
             return
         self.closed = True
+        self.control_changed.set()
         self.invalidate(discard_history=True)
         if self.startup is not None and not self.startup.done():
             self.startup.cancel()
@@ -465,6 +562,14 @@ class OperationalBrowsers:
     def __init__(self):
         self.active = None
         self.switch = asyncio.Lock()
+        self.stop_revisions = {}
+
+    def stop_revision(self, session_id):
+        return self.stop_revisions.get(session_id, 0)
+
+    def require_open_turn(self, session_id, revision):
+        if self.stop_revision(session_id) != revision:
+            raise _stopped()
 
     def current(self, session_id, workspace):
         session = self.active
@@ -473,25 +578,40 @@ class OperationalBrowsers:
             return session
         return None
 
-    async def open(self, session_id, workspace, url):
+    async def open(self, session_id, workspace, url, *, for_agent=False, stop_revision=None):
         _validate_url(url)
         async with self.switch:
-            previous, self.active = self.active, None
-            if previous:
-                await previous.close()
-            session = self.active = OperationalBrowser(session_id, workspace, url)
-            session.startup = asyncio.create_task(session.open())
+            if stop_revision is not None:
+                self.require_open_turn(session_id, stop_revision)
+            session = self.current(session_id, workspace)
+            reuse = for_agent and session and session.entry_url == url
+            if not reuse:
+                previous, self.active = self.active, None
+                if previous:
+                    await previous.close()
+                session = self.active = OperationalBrowser(session_id, workspace, url)
+                session.startup = asyncio.create_task(session.open(for_agent=for_agent))
         try:
             await asyncio.shield(session.startup)
-        except BaseException:
-            async with self.switch:
-                if self.active is session:
-                    self.active = None
-                    await session.close()
-            if session.closed and session.startup.cancelled():
-                raise _blocked("The visible browser session was stopped.")
+        except asyncio.CancelledError:
+            if session.startup.cancelled():
+                raise _stopped() from None
+            if not reuse:
+                await self.close_if_current(session)
             raise
-        return session.status()
+        except Exception:
+            await self.close_if_current(session)
+            raise
+        status = await session.reopen() if reuse else session.status()
+        if status["state"] == "closed":
+            raise _stopped()
+        return status
+
+    async def close_if_current(self, session):
+        async with self.switch:
+            if self.active is session:
+                self.active = None
+                await session.close()
 
     async def close(self, session_id=None):
         async with self.switch:
@@ -499,6 +619,10 @@ class OperationalBrowsers:
             if session and (session_id is None or session.session_id == session_id):
                 self.active = None
                 await session.close()
+
+    async def stop(self, session_id):
+        self.stop_revisions[session_id] = self.stop_revision(session_id) + 1
+        await self.close(session_id)
 
 
 def register_operational_browser_routes(app, browsers, check_session, get_workspace):
@@ -522,21 +646,64 @@ def register_operational_browser_routes(app, browsers, check_session, get_worksp
     async def take_control(session_id: str):
         session = owned_session(session_id)
         if session is None:
-            raise _blocked("Open a visible Edge session from Computer Use.")
+            raise _blocked("Open the approved page in Edge first.")
         return await session.takeover()
 
     @app.post(route + "/resume")
     async def return_to_agent(session_id: str):
         session = owned_session(session_id)
         if session is None:
-            raise _blocked("Open a visible Edge session from Computer Use.")
+            raise _blocked("Open the approved page in Edge first.")
         return await session.resume()
 
     @app.post(route + "/stop")
     async def stop_browser(session_id: str):
         check_session(session_id)
-        await browsers.close(session_id)
+        await browsers.stop(session_id)
         return {"state": "closed"}
+
+
+def register_computer_open(add, browsers, apps, session_id, workspace):
+    try:
+        app_urls = {name: app.url for name, app in apps.configured().items()}
+    except HarnessError:
+        app_urls = {}
+    stop_revision = browsers.stop_revision(session_id)
+
+    def preflight(_args):
+        browsers.require_open_turn(session_id, stop_revision)
+
+    async def open_page(url=None, app=None):
+        preflight({})
+        if (url is None) == (app is None):
+            raise _blocked("Supply one exact approved page URL or one configured local app name.")
+        if app is not None:
+            configured = apps.configured().get(app)
+            if configured is None:
+                raise _blocked(f"No local application named {app!r} is configured in config/browser_apps.yaml.")
+            url = configured.url
+            _validate_url(url)
+            current = browsers.current(session_id, workspace)
+            if not current or current.entry_url != url:
+                launch = await apps.start(app)
+                if launch["status"] != "ready":
+                    raise _blocked(f"The configured app {app!r} is still starting at {_shown_url(launch['url'])}.")
+                url = launch["url"]
+        return await browsers.open(session_id, workspace, url, for_agent=True, stop_revision=stop_revision)
+
+    description = ("Open or reuse the visible Edge session for one exact operator-authorized URL or configured local app. "
+                   "Use a localhost URL or an HTTPS page. HTTPS pages allow observation after manual sign-in if needed.")
+    if app_urls:
+        description += " Configured applications: " + ", ".join(sorted(app_urls)) + "."
+    entry = add("computer_open", description,
+                {"url": {"type": "string", "minLength": 1, "maxLength": 1500},
+                 "app": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,59}$"}},
+                [], open_page, "browser_action")
+    if entry is not None:
+        entry["schema"]["oneOf"] = [{"required": ["url"]}, {"required": ["app"]}]
+        entry["browser_app_urls"] = app_urls
+        entry["preflight"] = preflight
+    return entry
 
 
 def register_operational_browser_tools(add, browser):

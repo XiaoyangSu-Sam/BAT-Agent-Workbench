@@ -2,11 +2,14 @@
 const $=id=>document.getElementById(id), token=document.querySelector('meta[name="harness-token"]').content;
 let config,sessionId=null,runId=null,after=0,generation=0,approvalId,events=[],busy=false,selectedSkills=new Set();
 let skillsScope = "", skillsRequest = 0;
-let sessionRecords=[];
+let sessionRecords=[], sidebarTeams=[];
 let sessionListRequest=0, sessionListWorkspace="";
+let historyStamp="";
+const expandedTeams = new Set();
 let openedSession=null;
 let draftApprovalMode = null;
 let composerDraftKey = "";
+const draftSelections = new Map();
 function newChatRoleKey() {
  return "bat.newChatRole." + JSON.stringify([config.workspace, chatProjects.draftProject()]);
 }
@@ -20,12 +23,26 @@ function saveComposerDraft() {
  if (value) sessionStorage.setItem(composerDraftKey, value);
  else sessionStorage.removeItem(composerDraftKey);
 }
+function saveComposerSelection() {
+ if (!composerDraftKey) return;
+ const {selectionStart, selectionEnd, selectionDirection, scrollTop} = $("prompt");
+ draftSelections.set(composerDraftKey, {selectionStart, selectionEnd, selectionDirection, scrollTop});
+}
+function restoreComposerSelection() {
+ const selection = draftSelections.get(composerDraftKey);
+ if (!selection) return;
+ $("prompt").setSelectionRange(selection.selectionStart, selection.selectionEnd, selection.selectionDirection);
+ $("prompt").scrollTop = selection.scrollTop;
+}
 function openComposerDraft(id, role) {
  const key = draftKey(id);
  if (key !== composerDraftKey) {
   saveComposerDraft();
+  saveComposerSelection();
   composerDraftKey = key;
   $("prompt").value = sessionStorage.getItem(key) || "";
+  refreshComposer();
+  restoreComposerSelection();
  }
  if (!id) sessionStorage.setItem(newChatRoleKey(), role);
 }
@@ -55,7 +72,7 @@ function setRunStatus(state) {
 }
 const toolLabels={list_available_skills:"List importable Skills",install_skills:"Install Skills",write_skill_file:"Write Skill file",list_files:"Explore files",read_file:"Read file",search_files:"Search code",web_search:"Search the web",write_file:"Write file",edit_file:"Edit code",run_command:"Run command",run_python_script:"Run Python",run_notebook:"Run notebook",list_skills:"List Skills",read_skill:"Read Skill",read_skill_resource:"Read Skill resource",draft_product_feedback:"Product feedback draft",save_request_checklist:"Save request checklist"};
 Object.assign(toolLabels, {git_status:"Inspect Git", git_preview:"Prepare Git review", git_apply:"Apply reviewed Git operation",
- read_github_issue:"Read GitHub issue", computer_observe:"Observe browser", computer_act:"Use browser control",
+ read_github_issue:"Read GitHub issue", computer_open:"Open browser", computer_observe:"Observe browser", computer_act:"Use browser control",
  computer_wait:"Wait for browser result", computer_download:"Save browser download"});
 const searchProviderNames = {searxng: "SearXNG", brave: "Brave Search"};
 async function api(path,body,method=body===undefined?"GET":"POST",signal){
@@ -74,6 +91,20 @@ async function api(path,body,method=body===undefined?"GET":"POST",signal){
  return data;
 }
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;}
+function workbenchIcon(name) {
+ const ns = "http://www.w3.org/2000/svg";
+ const icon = document.createElementNS(ns, "svg");
+ icon.setAttribute("class", "icon");
+ icon.setAttribute("viewBox", "0 0 24 24");
+ icon.setAttribute("aria-hidden", "true");
+ const outlines = {conversation:"M4 5h16v11H9l-5 4V5Z", terminal:"M4 6h16v12H4zM7 9l3 3-3 3m6 0h4",
+  issue:"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 5v5m0 3h.01", chevron:"m9 5 7 7-7 7"};
+ const mark = document.createElementNS(ns, outlines[name] ? "path" : "use");
+ if (outlines[name]) mark.setAttribute("d", outlines[name]);
+ else mark.setAttribute("href", "#i-" + name);
+ icon.append(mark);
+ return icon;
+}
 function error(message){$("error").textContent=message;$("error").classList.toggle("hidden",!message);}
 function positionPopover(anchor, popup) {
  const rect = anchor.getBoundingClientRect(), gap = 5, margin = 8;
@@ -105,7 +136,15 @@ function addMessage(role,content,reasoning,elapsedMs,author,downloads){
  if(reasoning)box.append(reasoningElement(reasoning));
  box.append(body);$("messages").append(box);$("welcome").classList.add("hidden");scrollChat();
 }
-function scrollChat(){$("messages").scrollTop=$("messages").scrollHeight;}
+let followChatEnd = true;
+function scrollChat(){
+ const chat = $("messages");
+ if (followChatEnd && chat.clientHeight) chat.scrollTop = chat.scrollHeight;
+}
+function rememberChatScroll() {
+ const chat = $("messages");
+ if (chat.clientHeight) followChatEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight <= 28;
+}
 function setBusy(value){
  const changed = busy !== value;
  if (changed) hub.runChanged(value);
@@ -199,34 +238,100 @@ async function showSkill(id) {
  } catch (err) { if (scope === chatScopeKey()) error(err.message); }
 }
 function renderSessions(){
- const host=$("sessions"),query=$("sessionFilter").value.trim().toLowerCase();host.replaceChildren();
- const project=chatProjects.filter();
- const matches=sessionListWorkspace===config.workspace ? sessionRecords.filter(s=>
-  (project==="all"||(s.project_id||"")===project) && s.title.toLowerCase().includes(query)) : [];
- for(const s of matches){
+ const host=$("sessions"),query=$("sessionFilter").value.trim().toLowerCase();
+ const current=sessionRecords.find(s=>s.id===sessionId)||openedSession;
+ const project=chatProjects.filter(), inScope=s=>project==="all"||(s.project_id||"")===project;
+ const matches=value=>value?.toLowerCase().includes(query);
+ const draftGroup=chatProjects.name(chatProjects.draftProject());
+ $("conversationTitle").textContent=current?.title||(draftGroup ? "New conversation in "+draftGroup : "New conversation");
+ agentWorkbench.showRole(current);
+ renderApprovalMode();
+ const ordinary=sessionListWorkspace===config.workspace ?
+  sessionRecords.filter(s=>!s.team_id && inScope(s) && matches(s.title)) : [];
+ const groups=sessionListWorkspace===config.workspace ? sidebarTeams.flatMap(team=>{
+  const eligible=team.members.filter(inScope);
+  const children=matches(team.name)?eligible:eligible.filter(member=>
+   [member.title,member.assignment,teamWorkbench.memberLabel(member)].some(matches));
+  return children.length || project==="all" && matches(team.name) && !team.members.length ? [{team,children}] : [];
+ }) : [];
+ const stamp=JSON.stringify([query,project,sessionId,teamWorkbench.visibleTeam(),
+  groups.map(({team,children})=>[team.id,team.name,expandedTeams.has(team.id),
+   children.map(member=>[member.id,member.title,member.project_id,teamWorkbench.memberLabel(member),teamWorkbench.memberSubtitle(member)])]),
+  ordinary.map(s=>[s.id,s.title,s.project_id,s.updated||s.created,chatProjects.name(s.project_id)])]);
+ if(stamp===historyStamp || host.querySelector(".session-menu:popover-open"))return;
+ historyStamp=stamp;
+ const focused=document.activeElement?.dataset.historyKey, scroll=host.scrollTop;
+ const fragment=document.createDocumentFragment();
+ function sessionRow(s, member=false) {
   const row=el("div",undefined,"session-row");
   const button=el("button",undefined,"session-item"+(s.id===sessionId?" active":""));
-  button.dataset.sessionId=s.id;button.title=s.title;
-  button.setAttribute("aria-current",s.id===sessionId?"true":"false");
+  button.dataset.historyKey=button.dataset.sessionId=s.id;button.title=s.title;
+  const active=s.id===sessionId&&!teamWorkbench.visible();
+  button.classList.toggle("active",active);
+  button.setAttribute("aria-current",active?"true":"false");
   const date=new Date((s.updated||s.created)*1000).toLocaleDateString(undefined,{month:"short",day:"numeric"});
   const group=project==="all" && chatProjects.name(s.project_id);
-  button.append(el("span",s.title,"session-title"),el("span",group ? group+" · "+date : date,"session-date"));
+  const title=member ? teamWorkbench.memberLabel(s) : s.title;
+  const name=el("span",title,"session-title");
+  const subtitle=member ? teamWorkbench.memberSubtitle(s) : group ? group+" · "+date : date;
+  if (!member) button.append(workbenchIcon("conversation"));
+  button.append(name);
+  if (subtitle) button.append(el("span",subtitle,"session-date"));
+  if (!member) button.classList.add("conversation-leaf");
   button.onclick=()=>loadSession(s.id).catch(e=>error(e.message));
   const remove=el("button",s.team_id?"Clear":"Delete","session-remove");
   remove.title=(s.team_id?"Clear chat history":"Delete conversation")+' “'+s.title+'”';
   remove.setAttribute("aria-label",remove.title);
   remove.onclick=()=>deleteConversation(s,remove).catch(e=>error(e.message));
-  row.append(button, ...chatProjects.actionMenu(s, remove));host.append(row);
+  row.append(button, ...chatProjects.actionMenu(s, remove));return row;
  }
- if(!matches.length){
+ fragment.append(el("h2","Team chats","section-label history-group-heading"));
+ for (const {team,children} of groups) {
+  const group=el("div",undefined,"team-folder");
+  const header=el("div",undefined,"team-folder-header");
+  const disclosure=el("button",undefined,"team-disclosure");
+  disclosure.type="button";disclosure.append(workbenchIcon("chevron"));
+  const label=el("button",undefined,"team-folder-name");
+  label.type="button";label.title=team.name;label.dataset.historyKey="team-"+team.id;
+  label.setAttribute("aria-current",teamWorkbench.visibleTeam()===team.id?"true":"false");
+  const attention=el("span",undefined,"team-folder-attention");
+  attention.dataset.teamAttention=team.id;
+  label.append(workbenchIcon("team"),el("span",team.name,"session-title"),attention);
+  const childList=el("div",undefined,"team-folder-children");
+  childList.id="team-members-"+team.id;
+  disclosure.dataset.historyKey=childList.id;
+  disclosure.setAttribute("aria-controls",childList.id);
+  function reveal(expanded) {
+   disclosure.setAttribute("aria-expanded",String(expanded));
+   disclosure.setAttribute("aria-label",(expanded?"Collapse ":"Expand ")+team.name);
+   childList.hidden=!expanded;
+  }
+  reveal(Boolean(query)||expandedTeams.has(team.id));
+  disclosure.onclick=()=>{
+   const expanded=childList.hidden;
+   if (!query) {
+    if (expanded) expandedTeams.add(team.id); else expandedTeams.delete(team.id);
+    renderSessions();
+    return;
+   }
+   reveal(expanded);
+  };
+  label.onclick=()=>teamWorkbench.open(team.id).catch(e=>error(e.message));
+  header.append(disclosure,label);group.append(header,childList);
+  children.forEach(member=>childList.append(sessionRow(member,true)));
+  fragment.append(group);
+ }
+ if (!groups.length) fragment.append(el("p",query?"No matching teams.":"No team chats here.","session-empty"));
+ fragment.append(el("h2","Conversations","section-label history-group-heading"));
+ ordinary.forEach(s=>fragment.append(sessionRow(s)));
+ if(!ordinary.length){
   const empty=project==="all"?"Your conversations will appear here.":"No conversations in this group.";
-  host.append(el("p",query?"No matching conversations.":empty,"session-empty"));
+  fragment.append(el("p",query?"No matching conversations.":empty,"session-empty"));
  }
- const current=sessionRecords.find(s=>s.id===sessionId)||openedSession;
- const draftGroup=chatProjects.name(chatProjects.draftProject());
- $("conversationTitle").textContent=current?.title||(draftGroup ? "New conversation in "+draftGroup : "New conversation");
- agentWorkbench.showRole(current);
- renderApprovalMode();
+ host.replaceChildren(fragment);
+ host.scrollTop=scroll;
+ if (focused) [...host.querySelectorAll("[data-history-key]")].find(n=>n.dataset.historyKey===focused)?.focus({preventScroll:true});
+ teamWorkbench.syncSidebarAttention();
 }
 async function deleteConversation(session, button) {
  if (session.id===sessionId && (busy || submitting)) {
@@ -291,7 +396,7 @@ async function changeApprovalMode() {
 }
 async function listSessions(){
  const mine=++sessionListRequest, workspace=config.workspace;
- const [projects,recent]=await Promise.all([api("/projects"),api("/sessions")]);
+ const [projects,recent,teams]=await Promise.all([api("/projects"),api("/sessions"),api("/teams?roster=true")]);
  if(mine!==sessionListRequest||workspace!==config.workspace)return sessionRecords;
  const project=chatProjects.showProjects(projects), search=$("sessionFilter").value.trim();
  const params=new URLSearchParams();
@@ -301,6 +406,16 @@ async function listSessions(){
  if(mine===sessionListRequest&&workspace===config.workspace){
   const recentIds=new Set(recent.map(s=>s.id));
   sessionRecords=recent.concat(matches.filter(s=>!recentIds.has(s.id)));
+  const known=new Map(sessionRecords.map(s=>[s.id,s]));
+  sidebarTeams=teams;
+  for (const team of sidebarTeams) for(const member of team.members){
+   const session=known.get(member.id);
+   if (session) Object.assign(member,session);
+   else sessionRecords.push(member);
+  }
+  if(sessionListWorkspace!==workspace) expandedTeams.clear();
+  const selected=known.get(sessionId)||openedSession;
+  if(selected?.team_id&&sessionListWorkspace!==workspace)expandedTeams.add(selected.team_id);
   sessionListWorkspace=workspace;
   renderSessions();
  }
@@ -309,9 +424,10 @@ async function listSessions(){
 function createDraftSession(title){
  return api("/sessions",{title,approval_mode:draftApprovalMode,role_id:$("rolePicker").value||"general",project_id:chatProjects.draftProject(),workspace:config.workspace});
 }
-function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runMessageTiming").classList.add("hidden");$("runMessageTiming").value="steer";$("unsentRunMessages").classList.add("hidden");$("unsentRunMessages").replaceChildren();setRunStatus("ready");contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
-function clearMessages(){$("messages").replaceChildren();$("welcome").classList.remove("hidden");}
-async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged=false){if(submitting&&!workspaceChanged)return;$("workArea").classList.remove("history-open");const mine=++generation;
+function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();window.operationalBrowser?.reset();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runMessageTiming").classList.add("hidden");$("runMessageTiming").value="steer";$("unsentRunMessages").classList.add("hidden");$("unsentRunMessages").replaceChildren();setRunStatus("ready");contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
+function clearMessages(){followChatEnd=true;$("messages").replaceChildren();$("welcome").classList.remove("hidden");}
+async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged=false, keepTeam=false){if(submitting&&!workspaceChanged)return;$("workArea").classList.remove("history-open");const mine=++generation;
+ if(!keepTeam)teamWorkbench.beforeConversation();
  openComposerDraft(id, draftRoleId || $("rolePicker").value || "general");
  sessionId=id;openedSession=null;rememberSession(id);clearMessages();resetRun();setBusy(false);error("");
  window.issueHandoff?.clearOrigin();
@@ -324,11 +440,13 @@ async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged
  const {messages,runs,...session}=await api("/sessions/"+id);
  if(mine!==generation)return;
  openedSession=session;agentWorkbench.showRole(session);
+ if(session.team_id)expandedTeams.add(session.team_id);
  renderTranscriptWithChanges(messages, runs);
  window.issueHandoff?.showOrigin(id);
  window.gitWorkflow?.showReceipts(session.git_receipts);
  await listSessions();
- if(mine===generation&&runs.length){runId=runs[0].id;await poll(++generation,true);}}
+ if(mine===generation&&runs.length){runId=runs[0].id;await poll(++generation,true);}
+ scrollChat();}
 function searchSources(results) {
  const list = el("ol", undefined, "search-sources");
  for (const hit of results) {
@@ -346,22 +464,63 @@ function searchSources(results) {
  }
  return list.childElementCount ? list : el("p", "No results found.");
 }
+function commandCapability(executable) {
+ const basename = String(executable || "").split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, "");
+ if (basename === "git") return {label:"Git",icon:"branch"};
+ if (["powershell","pwsh"].includes(basename)) return {label:"PowerShell",icon:"terminal"};
+ if (basename === "shell") return {label:"Shell",icon:"terminal"};
+ if (["bash","sh","zsh","fish"].includes(basename)) return {label:basename==="bash"?"Bash":basename,icon:"terminal"};
+ return {label:basename || "Command",icon:"terminal"};
+}
+function toolCapability(name, args) {
+ if (name === "run_command") return commandCapability(args?.argv?.[0]);
+ if (["git_status", "git_preview", "git_apply"].includes(name)) return {label:"Git",icon:"branch"};
+ if (name === "read_github_issue") return {label:"GitHub Issues",icon:"issue"};
+ return null;
+}
+function capabilityLabel(host, capability, state) {
+ host.replaceChildren(workbenchIcon(capability.icon), el("span", capability.label + " · " + state));
+}
+function updateToolCard(card, state) {
+ if (!card?.capability || card.dataset.finished) return;
+ capabilityLabel(card.querySelector("summary"), card.capability, state);
+}
 function addToolCard(id, name, args) {
  if (!id || toolCards.has(id)) return;
  const card = el("details", undefined, "tool-card");
  card.dataset.tool = name;
+ card.capability = toolCapability(name, args);
  const label = toolLabels[name] || name;
- card.append(el("summary", label + (args?.path ? " · " + args.path : "")),
-  el("pre", typeof args === "string" ? args : JSON.stringify(args, null, 2)));
+ const summary = el("summary", label + (args?.path ? " · " + args.path : ""));
+ if (card.capability) summary.classList.add("tool-capability");
+ card.append(summary, el("pre", typeof args === "string" ? args : JSON.stringify(args, null, 2)));
+ updateToolCard(card, "Requested");
  toolCards.set(id, card);
  $("messages").append(card);
 }
 function showToolResult(id, output) {
  const card = toolCards.get(id);
- if (!card || card.classList.contains("done") || card.classList.contains("failed")) return;
- const passed = output.ok && output.result?.ok !== false;
+ if (!card || card.dataset.finished) return;
+ const result = output.result, code = output.error?.code;
+ const passed = output.ok && result?.ok !== false && !result?.timed_out &&
+  (result?.exit_code == null || result.exit_code === 0) &&
+  (card.dataset.tool !== "git_apply" || result?.outcome === "applied");
+ let state = passed ? "Completed" : "Failed";
+ if (code === "approval_denied") state = "Declined";
+ else if (code === "run_steered") state = "Skipped after correction";
+ else if (result?.timed_out) state = "Timed out";
+ else if (card.dataset.tool === "read_github_issue" && passed) state = result?.number ? "Loaded #" + result.number : "Loaded";
+ else if (card.dataset.tool === "git_status" && passed) state = result?.available === false ? "Repository unavailable" : "Status read";
+ else if (card.dataset.tool === "git_preview" && passed) state = "Review prepared";
+ else if (card.dataset.tool === "git_apply") {
+  state = {rejected:"Rejected", cancelled:"Cancelled", uncertain:"Verification needed"}[result?.outcome] || state;
+  if (result?.outcome === "applied") state = result.action === "push" && result.remote_sha ? "Push verified" :
+   result.action === "commit" ? "Commit applied" : "Change applied";
+ }
+ updateToolCard(card, state);
+ card.dataset.finished = "true";
  card.classList.add(passed ? "done" : "failed");
- card.querySelector("summary").prepend(passed ? "✓ " : "× ");
+ if (!card.capability) card.querySelector("summary").prepend(passed ? "✓ " : "× ");
  const attempts = (output.ok ? output.result : output.error)?.attempts;
  if (card.dataset.tool === "web_search" && attempts?.length) {
   const routes = el("ul");
@@ -449,7 +608,11 @@ function renderEvent(event,initial,modelId){
  }
  if(modelId === $("model").value && event.type==="context_usage"){contextUsage={...d};renderContext();}
  if(modelId === $("model").value && event.type==="token_usage"){contextUsage={...contextUsage,...d};renderContext();}
- if(event.type==="reasoning"&&!initial){if(d.available){$("messages").append(reasoningElement(d.content));scrollChat();}else reasoningUnavailable();}
+ if(event.type==="reasoning"){
+  if (!d.available) reasoningUnavailable();
+  else if (initial) $("messages").querySelector(".reasoning-unavailable")?.remove();
+  else {$("messages").append(reasoningElement(d.content));scrollChat();}
+ }
  if(event.type==="run_started"){communication("sending","Starting · "+d.model);}
  if(event.type==="error"){
   communication("failed","Request failed · "+d.message);
@@ -464,6 +627,7 @@ function renderEvent(event,initial,modelId){
  if(event.type==="run_message_applied"&&!initial){addMessage("user",d.content);scrollChat();}
  if(event.type==="model_retry")communication("retrying","Retrying connection…");
  if(event.type==="tool_requested"){addToolCard(d.call_id,d.name,d.arguments);$("thinkingText").textContent=toolLabels[d.name]||d.name;scrollChat();}
+ if(event.type==="tool_started")updateToolCard(toolCards.get(d.call_id),"Running");
  if(event.type==="tool_result"){
  showToolResult(d.call_id,d);
  const result=d.result||{};if("stdout" in result||"stderr" in result){
@@ -476,6 +640,8 @@ function renderEvent(event,initial,modelId){
  if(typeof result.path==="string"&&result.diff!==undefined){const displayPath=result.scope==="skill"?"skills/"+result.skill_id+"/"+result.path:result.path;changedPaths.add(displayPath);$("changeCount").textContent=changedPaths.size;const change=el("details",undefined,"change");change.open=true;const summary=el("summary",displayPath);summary.onclick=()=>{if(result.scope==="skill")showSkill(result.skill_id);else openFile(result.path).catch(e=>error(e.message));};change.append(summary,el("pre",result.diff||"No text changes"));$("changes").append(change);if(result.scope!=="skill")syncChangedFile(result.path).catch(e=>error(e.message));}
  }
  if(event.type==="approval_required"){
+  const card=toolCards.get(d.call_id);
+  if(card&&!card.dataset.finished){card.dataset.approvalId=d.approval_id;updateToolCard(card,"Approval needed");}
   $("allowAll").classList.toggle("hidden",!(d.can_allow_all ?? (d.kind==="execute")));
   communication("approval","Waiting for your approval");approvalId=d.approval_id;
   $("approvalText").textContent=d.delivery_target
@@ -492,7 +658,12 @@ function renderEvent(event,initial,modelId){
   $("approvalCommand").hidden=true;$("approval").classList.remove("hidden");
  }
  if(event.type==="approval_policy_changed")listSessions().catch(e=>error(e.message));
- if(event.type==="approval_resolved")$("approval").classList.add("hidden");
+ if(event.type==="approval_resolved"){
+  const card=toolCards.get(d.call_id);
+  if(card?.dataset.approvalId===d.approval_id)updateToolCard(card,d.superseded?"Superseded":d.approved?"Approved":"Declined");
+  $("approval").classList.add("hidden");
+ }
+ window.operationalBrowser?.render(event,detail,toolCards.get(d.call_id),initial);
 }
 async function poll(mine,initial=false){
  if(mine!==generation||!runId)return;
@@ -522,12 +693,16 @@ async function poll(mine,initial=false){
  const held=$("unsentRunMessages");
  held.classList.toggle("hidden",active||!data.queued_messages?.length);
  if(!active){
+  for(const card of toolCards.values())if(!card.dataset.finished){
+   const state={failed:"Failed",cancelled:"Stopped",interrupted:"Interrupted"}[data.status];
+   if(state){updateToolCard(card,state);card.dataset.finished="true";card.classList.add("failed");}
+  }
   held.replaceChildren(...(data.queued_messages||[]).map(item=>{
    const row=el("div"), use=el("button","Use as draft","secondary");use.type="button";
    use.onclick=()=>{const input=$("prompt");input.value=[input.value.trim(),item.content].filter(Boolean).join("\n\n");input.dispatchEvent(new Event("input"));input.focus();};
    row.append(el("span",item.content),use);return row;
   }));
-  if(data.followup_run_id&&data.followup_run_id!==runId){await loadSession(sessionId);return;}
+  if(data.followup_run_id&&data.followup_run_id!==runId){await loadSession(sessionId,undefined,false,false,true);return;}
  }
  if(!active){$("approval").classList.add("hidden");if(data.events.length<200){showTurnChanges(data,true);scrollChat();}await refreshFiles();await syncOpenFiles();}
  if(data.error)error(data.error.message+(data.error.suggestions?" "+data.error.suggestions.join(" "):""));
@@ -542,15 +717,27 @@ function communication(phase,message){
 }
 function reasoningElement(content){
  document.querySelector(".reasoning-unavailable")?.remove();
- const box=el("details",undefined,"reasoning");box.append(el("summary","Model reasoning"),el("p","Provided by the model service. This may be incomplete.","reasoning-caption"));
+ const latest=$("messages").querySelector(".reasoning.latest");
+ if(latest){latest.classList.remove("latest");if(!latest.dataset.manual)latest.open=false;}
+ const box=el("details",undefined,"reasoning latest"), summary=el("summary","Model reasoning");
+ summary.addEventListener("click",()=>{box.dataset.manual="true";});
+ box.append(summary,el("p","Provided by the model service. This may be incomplete.","reasoning-caption"));
+ box.open=$("showReasoning").checked;
  const body=el("div",undefined,"message-body");BATMarkdown.render(body,content);box.append(body);box.classList.toggle("hidden",!$("showReasoning").checked);return box;
 }
 function reasoningUnavailable(){
  if(document.querySelector(".reasoning-unavailable"))return;
  const note=el("p","This response did not include separate model reasoning.","reasoning-unavailable");
  note.classList.toggle("hidden",!$("showReasoning").checked);$("messages").append(note);
+ scrollChat();
 }
-function updateReasoning(){for(const box of document.querySelectorAll(".reasoning,.reasoning-unavailable"))box.classList.toggle("hidden",!$("showReasoning").checked);}
+function updateReasoning(){
+ const enabled=$("showReasoning").checked;
+ for(const box of $("messages").querySelectorAll(".reasoning,.reasoning-unavailable"))box.classList.toggle("hidden",!enabled);
+ const latest=$("messages").querySelector(".reasoning.latest");
+ if(enabled&&latest)latest.open=true;
+ scrollChat();
+}
 function renderContext(){
  const {prompt_tokens, completion_tokens, model_context_window, characters, character_limit} = contextUsage;
  const tokensKnown = model_context_window > 0

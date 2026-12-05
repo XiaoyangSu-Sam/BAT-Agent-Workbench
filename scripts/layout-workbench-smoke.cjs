@@ -55,8 +55,8 @@ const {chromium} = require(path.resolve(process.argv[2]));
     await drag("composerWidthResize", -70, 0);
     near((await box("chatControls")).width, group.width - 140, "centered composer width");
     await drag("composerHeightResize", 0, -40);
-    near((await box("chatControls")).height, group.height + 80, "welcome composer height");
-    near((await box("prompt")).height, prompt.height + 80, "typing area grows with composer");
+    near((await box("chatControls")).height, group.height + 40, "bottom composer grows upward");
+    near((await box("prompt")).height, prompt.height + 40, "typing area grows with composer");
     await item("prompt").fill("Describe the sample folders.");
     await key("prompt", "Control+Enter");
     await item("messages").getByText("Fixture reply.", {exact: true}).waitFor();
@@ -74,7 +74,16 @@ const {chromium} = require(path.resolve(process.argv[2]));
     near((await box("chatControls")).height, savedHeight, "restored composer height");
     await item("composerHeightResize").dblclick();
     near((await box("prompt")).height, prompt.height, "automatic textarea height");
-    assert.equal(await item("prompt").evaluate(el => getComputedStyle(el).resize), "vertical");
+    const dock = await box("chatControls");
+    await item("prompt").fill(Array(15).fill("Write a check for the exported report.").join("\n"));
+    const expanded = await box("chatControls");
+    near(expanded.y + expanded.height, dock.y + dock.height, "expanded composer keeps its bottom anchor");
+    assert.ok(await item("prompt").evaluate(el => {
+      const maxHeight = Math.min(parseFloat(getComputedStyle(el).lineHeight) * 6 + 3, document.querySelector("#chatPanel").clientHeight / 4);
+      return el.clientHeight <= maxHeight && el.scrollHeight > el.clientHeight;
+    }));
+    await item("prompt").fill("");
+    near((await box("prompt")).height, prompt.height, "empty composer returns to one line");
 
     await item("filesActivity").click();
     const editor = await box("editorPanel"), tree = await box("fileExplorer");

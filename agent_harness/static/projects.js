@@ -56,7 +56,12 @@ const chatProjects = (() => {
         try {
           const moved = await api("/sessions/" + encodeURIComponent(session.id) + "/project", {project_id: picker.value || null});
           Object.assign(session, moved);
+          if (session.team_id) {
+            const member = sidebarTeams.find(team => team.id === session.team_id)?.members.find(item => item.id === session.id);
+            if (member) Object.assign(member, moved);
+          }
           if (openedSession?.id === session.id) Object.assign(openedSession, moved);
+          renderSessions();
           await listSessions();
           dialog.close();
         } catch (err) {
@@ -77,9 +82,17 @@ const chatProjects = (() => {
       await selectFilter(project.id);
     });
     $("closeMoveChat").onclick = () => $("moveChatDialog").close();
-    const closeMenu = () => document.querySelector(".session-menu:popover-open")?.hidePopover();
-    $("sessions").addEventListener("scroll", closeMenu);
-    window.addEventListener("resize", closeMenu);
+    const history = $("sessions");
+    const openedMenu = () => history.querySelector(".session-menu:popover-open");
+    history.addEventListener("scroll", () => {
+      const menu = openedMenu();
+      if (!menu) return;
+      const trigger = menu.parentElement.querySelector(".session-menu-trigger");
+      const sidebar = history.getBoundingClientRect(), anchor = trigger.getBoundingClientRect();
+      if (anchor.bottom <= sidebar.top || anchor.top >= sidebar.bottom) menu.hidePopover();
+      else positionPopover(trigger, menu);
+    });
+    window.addEventListener("resize", () => openedMenu()?.hidePopover());
   }
 
   function actionMenu(session, remove) {
@@ -103,6 +116,7 @@ const chatProjects = (() => {
       const open = event.newState === "open";
       button.setAttribute("aria-expanded", String(open));
       if (open) { positionPopover(button, menu); items[0].focus({preventScroll:true}); }
+      else if (menu.isConnected) renderSessions();
     });
     menu.addEventListener("click", event => {
       if (event.target.closest("button")) { menu.hidePopover(); button.focus({preventScroll:true}); }
@@ -120,5 +134,5 @@ const chatProjects = (() => {
     return [button, menu];
   }
 
-  return {init, showProjects, filter, draftProject, name, actionMenu};
+  return {init, showProjects, filter, selectFilter, draftProject, name, actionMenu};
 })();

@@ -3,6 +3,7 @@ import hashlib
 import json
 import time
 from contextlib import closing
+from uuid import uuid4
 from .compaction import WorkingContext, available_output_tokens, estimated_prompt_tokens, limit_error
 from .change_receipts import observed_file_writes, unconfirmed_file_claim, workspace_export_targets
 from .context import json_action, repair_incomplete, skill_catalog, skill_input_evidence, skill_prompt_inputs, system_prompt
@@ -45,7 +46,7 @@ async def deliver_writer_outcome(writer, messages, store, run_id, session_id, em
 async def run_turn(run_id, session_id, messages, config, tools, skills, execution,
                    store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None,
                    claim_step=None, prompt_root=None, requested_skill=None, selected_skills=(), authoring_request=None,
-                   goal_context=None, seen_calls=None, check_current=None, history_start=0):
+                   goal_context=None, seen_calls=None, check_current=None, history_start=0, issue_reference=None):
     check_current = check_current or (lambda **_: None)
     seen = set() if seen_calls is None else seen_calls
     if config.tool_mode == "native" and not config.supports_native_tools():
@@ -60,16 +61,35 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     limit = min(execution.max_steps, (profile or {}).get("max_turns") or execution.max_steps)
     skills = getattr(tools, "skills", skills)
     preloaded, explicit = skill_prompt_inputs(skills, requested_skill, selected_skills)
-    base_instruction = system_prompt(skills, config.tool_mode, profile, tool_names=tool_names,
-                                     hub_status=tools.hub_status, prompt_root=prompt_root, requested_skill=requested_skill,
-                                     selected_skills=selected_skills)
-    schema_prompt = "\nTools:\n" + json.dumps(schemas) if config.tool_mode == "json" and schemas else ""
+    def tool_instruction(names):
+        return system_prompt(skills, config.tool_mode, profile, tool_names=names,
+                             hub_status=tools.hub_status, prompt_root=prompt_root, requested_skill=requested_skill,
+                             selected_skills=selected_skills)
+
+    def read_routes():
+        names = set(tool_names)
+        if any(schema["function"]["name"] == "web_search" and
+               "alternate" in schema["function"]["parameters"].get("properties", {}) for schema in schemas):
+            names.add("web_search_alternate")
+        return names
+
+    def browser_location(expected=""):
+        browser = current_browser() if current_browser else getattr(tools, "operational_browser", None)
+        actual = getattr(browser, "target_url", getattr(browser, "url", ""))
+        if expected and getattr(browser, "entry_url", "") == expected and actual == getattr(browser, "entry_landing_url", ""):
+            return expected
+        return actual or ""
+
+    base_instruction = tool_instruction(tool_names)
     context = WorkingContext(store, session_id, messages[history_start:], config, execution, client, prompt_root)
     writer = getattr(tools, "writer", None)
     file_correction = ""
     user_prompt = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
-    browser_url = getattr(getattr(tools, "operational_browser", None), "url", "")
-    recovery = ReadRecovery.for_request(user_prompt, tool_names, browser_url)
+    refresh_browser = getattr(tools, "refresh_operational_browser", None)
+    current_browser = getattr(tools, "current_operational_browser", None)
+    app_urls = getattr(tools, "entries", {}).get("computer_open", {}).get("browser_app_urls", {})
+    recovery = ReadRecovery.for_request(user_prompt, read_routes(), browser_location(),
+                                        issue_reference=issue_reference, app_urls=app_urls)
     teaching = authoring_request == "teaching"
     creating = authoring_request == "authoring" or (requested_skill and requested_skill["id"] == "create-agent")
     creation = (AgentCreationTurn() if (creating and "create_agent" in tool_names)
@@ -84,11 +104,15 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     async def prepare(offered, **retry):
         request_config.max_tokens = context.output_limit
         goal = goal_context() if callable(goal_context) else goal_context
-        instruction = base_instruction + ("\n\n" + goal if goal else "") + schema_prompt
+        instruction = base_instruction + ("\n\n" + goal if goal else "")
+        if config.tool_mode == "json" and offered:
+            instruction += "\nTools:\n" + json.dumps(offered)
         if file_correction:
             instruction += "\n\n" + file_correction
-        if recovery and recovery.correction and not recovery.confirmed:
-            instruction += "\n\n" + recovery.correction
+        if recovery:
+            instruction += "\n\n" + recovery.guidance()
+            if recovery.correction and not recovery.confirmed:
+                instruction += "\n\n" + recovery.correction
         if writer and writer.correction:
             instruction += "\n\n" + writer.correction
         if creation and creation.correction and not creation.attempted:
@@ -139,6 +163,13 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         check_current()
         if claim_step is not None:
             claim_step()
+        if config.tool_mode != "disabled" and refresh_browser and refresh_browser():
+            schemas = tools.schemas()
+            tool_names = [schema["function"]["name"] for schema in schemas]
+            base_instruction = tool_instruction(tool_names)
+            await emit("tool_catalog_changed", {"tool_names": tool_names, "tool_mode": config.tool_mode})
+        if recovery is not None:
+            recovery.refresh(read_routes(), browser_location(recovery.expected_url))
         offered = schemas
         if writer and writer.correction and writer.fields and not writer.saved:
             offered = [s for s in tools.schemas() if s["function"]["name"] == "save_request_checklist"]
@@ -219,19 +250,38 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         calls = reply.get("tool_calls", [])
         text = reply.get("content")
         if config.tool_mode == "json":
-            text, calls = json_action(reply)
+            try:
+                text, calls = json_action(reply)
+            except HarnessError as exc:
+                if recovery is None or (recovery.confirmed and recovery.issue_source is None) or exc.code != "invalid_tool_protocol":
+                    raise
+                text, calls = None, []
             reply = {"role":"assistant","content":text, "_reasoning":reasoning}
             if calls:
                 reply["tool_calls"] = calls
         if config.tool_mode == "disabled" and calls:
             raise HarnessError("tools_disabled", "Provider returned tools while chat-only mode is enabled.", "model")
         if recovery and not recovery.confirmed and not calls:
-            followup = recovery.followup()
-            if followup and step + 1 < limit:
+            can_continue = step + 1 < limit
+            fallback = recovery.read_fallback() if can_continue else None
+            followup = recovery.followup() if can_continue and not fallback else ""
+            if fallback:
+                name, arguments = fallback
+                calls = [{"id": uuid4().hex, "type": "function", "function": {
+                    "name": name, "arguments": json.dumps(arguments),
+                }}]
+                reply.update(content=None, tool_calls=calls)
+                text = None
+                await emit("read_recovery", {"request_kind": recovery.kind, "tool": name,
+                                             "message": f"Continuing the verified lookup with {name}."})
+            elif followup:
                 recovery.correction = followup
                 await emit("read_recovery", {"request_kind": recovery.kind, "message": followup})
                 continue
-            text = reply["content"] = recovery.failure()
+            else:
+                text = reply["content"] = recovery.failure(config.tool_mode)
+        elif recovery and recovery.confirmed and not calls:
+            text = reply["content"] = recovery.answer_with_source(text)
         if creation and not calls:
             if not creation.attempted and not creation.correction and step + 1 < limit:
                 creation.correction = ("No agent save has been observed. For an authorized request to create a role, "
@@ -251,8 +301,6 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                     record = next(iter(writer.snapshots.values()))
                     if writer.open_read_record(record):
                         writer.offer_form(tools.entries["save_request_checklist"])
-                        if config.tool_mode == "json":
-                            schema_prompt = "\nTools:\n" + json.dumps(tools.schemas())
                 writer.correction = ("No save receipt exists for this turn. The proposed completion was not delivered. "
                                      "For an explicitly requested edit to the selected ticket, call save_request_checklist "
                                      "with the user's changed answers now. Use the displayed A-fields when present. "
@@ -331,6 +379,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 except (ValueError, TypeError) as exc:
                     raise HarnessError("invalid_tool_arguments", "Tool arguments are not valid JSON.", "tool") from exc
                 entry = tools.validate(name, args)
+                if recovery:
+                    recovery.validate_target(name, args, browser_location(recovery.expected_url), app_urls)
                 await emit("tool_requested", {"call_id":call["id"],"name":name,"arguments":args})
                 kind = entry["kind"]
                 needs = kind in {"deployment", "mcp_write", "git_write", "browser_action"} or (
@@ -359,7 +409,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             store.save_messages(session_id, messages)
             await emit("tool_result", {"call_id":call["id"],"name":name,**output})
             if recovery:
-                recovery.record(name, output, args)
+                recovery.record(name, output, args, browser_url=browser_location(recovery.expected_url))
             if name in {"run_python_script", "run_notebook"} and isinstance(args, dict) and args.get("skill_id"):
                 await emit("skill_execution", {"skill_id": args["skill_id"], "path": args.get("path"), "tool": name,
                                                "call_id": call["id"], "ok": output["ok"]})
@@ -372,10 +422,19 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 raise HarnessError("approval_denied", "Operation declined; run stopped.", "approval")
             if not output["ok"] and output["error"]["code"] == "approval_timeout":
                 raise HarnessError("approval_timeout", "Approval expired; run stopped.", "approval")
+            if not output["ok"] and output["error"]["code"] == "computer_use_stopped":
+                raise HarnessError("computer_use_stopped", output["error"]["message"], "browser")
             if not output["ok"] and output["error"]["code"] == "mcp_outcome_unknown":
                 raise HarnessError("mcp_outcome_unknown", output["error"]["message"], "mcp")
             if not output["ok"] and output["error"]["code"] in {"hub_execution_unknown", "hub_output_not_saved"}:
                 raise HarnessError(output["error"]["code"], output["error"]["message"], "jupyterhub")
+            if name.startswith("computer_") and refresh_browser:
+                browser = tools.current_operational_browser()
+                if browser is not None and browser.status()["state"] == "manual":
+                    await emit("computer_state", {"call_id": call["id"], **browser.status()})
+                    state = await browser.wait_for_agent()
+                    check_current()
+                    await emit("computer_state", {"call_id": call["id"], **state})
         check_current()
         if writer and (writer.failed or (writer.patch_keys is not None and writer.saved)):
             check_current(final=True)

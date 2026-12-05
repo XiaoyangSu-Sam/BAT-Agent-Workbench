@@ -19,6 +19,7 @@ from ..source_control import SourceControl
 
 S = {"type": "string"}
 MUTATIONS = {"write", "execute", "deployment", "preauthorized_deployment", "mcp_write", "git_write", "browser_action"}
+OPERATIONAL_PAGE_TOOLS = ("computer_observe", "computer_wait", "computer_act", "computer_download")
 def string(maximum=10000, minimum=0):
     return dict(type="string", minLength=minimum, maxLength=maximum)
 
@@ -39,7 +40,7 @@ class ToolRegistry:
     def __init__(self, settings, skills, *, hubs=None, session_id=None, imports=None,
                  profile=None, profiles=None, team_tools=None, operation_lock=None, request_knowledge=None, mcp=None,
                  user_wording=None, teaching=None, browser_test=None, audit_handoff=None,
-                 git_workflow=None, operational_browser=None):
+                 git_workflow=None, operational_browsers=None, local_browser_apps=None):
         self.entries = {}
         can_save = bool(profile and "save_request_checklist" in profile["tools"])
         writer_flow = can_save and (not profile["builtin"] or profile["id"] == "request-writer")
@@ -47,7 +48,9 @@ class ToolRegistry:
                        and request_knowledge is not None else None)
         self.changes = None
         self.browser_test = browser_test
-        self.operational_browser = operational_browser
+        self.operational_browser = None
+        self._browser_service = None
+        self._advertised_browser = None
         self.audit_handoff = audit_handoff
         self.profile, self.team_tools, self.operation_lock = profile, team_tools, operation_lock
         profiles = profiles or AgentProfiles(settings, skills)
@@ -145,14 +148,16 @@ class ToolRegistry:
             return
         self.processes = ProcessTools(settings.workspace, settings.execution, skills)
         local_code = profile is None or "run_command" in profile["tools"]
+        grants = set(profile["tools"]) if profile else set()
         if git_workflow is not None and local_code:
             from ..git_workflow import register_git_tools
 
             register_git_tools(self.add_runtime_tool, git_workflow, session_id)
+        if git_workflow is not None and (local_code or "read_github_issue" in grants):
             attempted_issues = set()
 
             async def read_issue(reference):
-                key = reference.strip().casefold()
+                key = reference.strip().removeprefix("#").casefold()
                 if key in attempted_issues:
                     raise HarnessError("issue_already_attempted", "This issue was already requested in this turn.", "tool")
                 attempted_issues.add(key)
@@ -163,12 +168,16 @@ class ToolRegistry:
                         "preview_truncated": len(body) > 16000 or any(len(item["body"]) > 1000 for item in comments)}
 
             self.add_runtime_tool("read_github_issue",
-                                  "Read a requested GitHub issue by its HTTPS issue URL or a number in this workspace's origin.",
+                                  "Read the title, description and comments of a requested GitHub issue. "
+                                  "Use its HTTPS issue URL or its number in the current workspace origin.",
                                   {"reference": string(2048, 1)}, ["reference"], read_issue, "execute")
-        if operational_browser is not None and local_code:
-            from ..operational_browser import register_operational_browser_tools
+        if operational_browsers is not None and (local_code or "computer_open" in grants):
+            from ..operational_browser import register_computer_open
 
-            register_operational_browser_tools(self.add_runtime_tool, operational_browser)
+            self._browser_service = operational_browsers
+            self._browser_scope = (session_id, settings.workspace)
+            register_computer_open(self.add_runtime_tool, operational_browsers, local_browser_apps, *self._browser_scope)
+            self.refresh_operational_browser()
         add("run_python_script", "Execute Python in the workspace, optionally from an installed skill's scripts/.",
             {"path":path,"args":args,"skill_id":string(200)}, ["path"],
             self.processes.run_python_script, "execute")
@@ -176,6 +185,26 @@ class ToolRegistry:
             {"argv":dict(args,minItems=1),"cwd":path}, ["argv"], self.processes.run_command, "execute")
         add("run_notebook", "Execute a notebook and save a separate output copy. Requires optional notebook dependencies.",
             {"path":path,"skill_id":string(200)}, ["path"], self.processes.run_notebook, "execute")
+
+    def refresh_operational_browser(self):
+        if self._browser_service is None:
+            return False
+        self.operational_browser = self.current_operational_browser()
+        browser = self.operational_browser
+        ready = browser if browser is not None and browser.status()["state"] == "agent" else None
+        if ready is self._advertised_browser:
+            return False
+        for name in OPERATIONAL_PAGE_TOOLS:
+            self.entries.pop(name, None)
+        if ready is not None:
+            from ..operational_browser import register_operational_browser_tools
+
+            register_operational_browser_tools(self.add_runtime_tool, ready)
+        self._advertised_browser = ready
+        return True
+
+    def current_operational_browser(self):
+        return self._browser_service.current(*self._browser_scope) if self._browser_service else None
 
     def add_runtime_tool(self, name, description, properties, required, fn, kind="read"):
         schema = dict(type="object", properties=properties, required=required, additionalProperties=False)

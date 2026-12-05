@@ -55,6 +55,7 @@ def test_nested_handoff_and_aggregate_step_limit(settings, skills):
         assert manager.store.run(root)["status"] == "completed"
         rows = {entry["role_id"]: entry for entry in manager.teams.board(team["id"])["tasks"]}
         assert rows["coding"]["parent_run_id"] == rows["product-manager"]["run_id"]
+        assert rows["coding"]["parent_task_id"] == rows["product-manager"]["id"]
         assert rows["product-manager"]["parent_run_id"] == root
         assert {manager.store.run(row["run_id"])["model_id"] for row in rows.values()} == {"selected"}
         assert manager.store.session(group["coding"])["messages"][-1]["content"] == "Wrote nested.txt"
@@ -128,6 +129,10 @@ def test_cancel_parent_only_stops_its_delegated_subtree_and_restart_does_not_rep
         record = next(row for row in tasks if row["role_id"] == "coding")
         planner = next(row for row in tasks if row["role_id"] == "product-manager")
         await wait_approval(manager, record["run_id"])
+        waiting = manager.teams.board(group["id"], record["id"])
+        task = next(row for row in waiting["tasks"] if row["id"] == record["id"])
+        assert task["latest_step"]["type"] == "approval_required"
+        assert task["latest_step"]["name"] == "run_python_script"
         for parent in (root, planner["run_id"]):
             notice = next(event["data"] for event in manager.store.run(parent)["events"]
                           if event["type"] == "team_approval_required")

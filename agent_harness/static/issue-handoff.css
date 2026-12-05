@@ -5,9 +5,21 @@
 }
 
 .issue-handoff-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 10px;
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.issue-handoff-fields > label {
+  flex: 1 1 170px;
+  min-width: 0;
+  margin: 0;
+}
+
+.issue-handoff-fields .issue-handoff-actions,
+.issue-handoff > [role="status"]:empty {
+  margin: 0;
 }
 
 .issue-handoff-actions {
@@ -36,8 +48,4 @@
   white-space: pre-wrap;
   max-height: 12rem;
   overflow: auto;
-}
-
-@media (max-width: 580px) {
-  .issue-handoff-fields { grid-template-columns: 1fr; }
 }

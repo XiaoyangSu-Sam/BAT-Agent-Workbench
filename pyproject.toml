@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bat-agent"
-version = "0.13.0"
+version = "0.13.1"
 description = "Agent Lab for local conversations, specialist agents and document-backed request checklists"
 requires-python = ">=3.11"
 dependencies = [

@@ -165,7 +165,7 @@ class RunManager:
         return row is not None
 
     def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=(), followup_parent=None,
-              browser_job=None, browser_binding=None, audit_handoff=None):
+              browser_job=None, browser_binding=None, audit_handoff=None, issue_reference=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
@@ -286,11 +286,12 @@ class RunManager:
         self.tasks[key] = asyncio.create_task(self._run(
             key, session, messages, config, secrets, execution, execution.approval_mode == "all", profile, budget,
             command, requested_skill, goal, model_id, teaching, tuple(selected_skills.values()), browser_job, browser_binding,
-            audit_handoff))
+            audit_handoff, issue_reference))
         return key
 
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
-                   command, requested_skill, goal, model_id, teaching, selected_skills, browser_job, browser_binding, audit_handoff):
+                   command, requested_skill, goal, model_id, teaching, selected_skills, browser_job, browser_binding,
+                   audit_handoff, issue_reference=None):
         session_id = session["id"]
         pursuit = None
         tools = None
@@ -389,12 +390,13 @@ class RunManager:
                 if authoring and preview_only:
                     active = {**profile, "tools": [name for name in profile["tools"] if name not in {"create_agent", "save_agent"}]}
                 ordinary = not (command or goal or browser_test or audit_handoff or authoring or session.get("request_trial"))
-                operational = self.operational_browsers.current(session_id, self.settings.workspace) if ordinary else None
                 result = ToolRegistry(self.settings, self.skills, hubs=self.hubs, session_id=session_id, imports=self.imports,
                                       profiles=self.profiles, profile=active, team_tools=team_tools,
                                       operation_lock=self.workspace_lock, request_knowledge=library, mcp=self.mcp,
                                       user_wording=wording, teaching=teaching, browser_test=browser_test, audit_handoff=audit_handoff,
-                                      git_workflow=self.git_workflow, operational_browser=operational)
+                                      git_workflow=self.git_workflow,
+                                      operational_browsers=self.operational_browsers if ordinary else None,
+                                      local_browser_apps=self.local_browser_apps if ordinary else None)
                 if feedback and chat_commands.begins(wording.lstrip().casefold(), product_feedback.COMMAND):
                     original = product_feedback.original_wording(wording, messages[:-1])
                     product_feedback.register_feedback_tool(result, self.store, key, profile["id"], original, secrets)
@@ -408,7 +410,7 @@ class RunManager:
             tools.changes = TurnChanges(tools.files, save_receipt, self.store.receipt(key))
             save_receipt(tools.changes.report())
             async def run_round(*, claim_step=budget.claim, **options):
-                nonlocal tools, preview_only, teaching
+                nonlocal tools, preview_only, teaching, issue_reference
                 options.setdefault("seen_calls", set())
                 while True:
                     try:
@@ -417,13 +419,15 @@ class RunManager:
                                        execution_allowed=lambda: not always_ask and self.store.execution_allowed(session_id),
                                        profile=tools.profile, claim_step=claim_step, requested_skill=requested_skill,
                                        selected_skills=selected_skills, authoring_request=command and command["kind"],
-                                       prompt_root=self.settings.root, check_current=check_current, history_start=history_start, **options)
+                                       prompt_root=self.settings.root, check_current=check_current, history_start=history_start,
+                                       issue_reference=issue_reference, **options)
                         return
                     except RunSteered:
                         if tools.writer and (tools.writer.saved or tools.writer.failed):
                             await deliver_writer_outcome(tools.writer, messages, self.store, key, session_id, emit)
                         messages[:] = repair_incomplete(messages)
                         corrections = self.store.apply_steering(key, session_id, messages)
+                        issue_reference = None
                         if authoring:
                             for correction in corrections:
                                 preview_only = chat_commands.agent_preview_only(correction["content"], preview_only)

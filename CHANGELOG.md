@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.13.1
+
+- Separate team member chats from other conversations. Follow assignments and approvals in Team Queue, open a member or task, and return to the original draft.
+- List and open GitHub issues from Source control. Hand off an issue directly to a Team and ask the connected model to explain it from the observed source.
+- Offer the authorized tools for each model step. Continue explicit Issue and browser requests through a matching source or report the observed blocker.
+- Invoke Computer Use from an ordinary chat using the installed Python, Playwright and Edge environment. Handle approval and operator control on the tool card.
+- Apply M14 from v0.13.0, with earlier stages available in the cumulative package. [Migration and acceptance](docs/updates/v0.13.1.md)
+
 ## v0.13.0
 
 - Inspect Git, review selected changes and apply operations in the workbench or chat. Push review identifies the feature ref and outgoing commits, checks them for credentials and reads the remote ref back.

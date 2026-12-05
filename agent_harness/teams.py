@@ -104,10 +104,24 @@ class Teams:
         with self.store.connect() as db:
             return db.execute("SELECT 1 FROM delegation_teams WHERE team_id=?", (team_id,)).fetchone() is not None
 
-    def list(self):
+    def list(self, roster=False):
         with self.store.connect() as db:
-            return [dict(row) for row in db.execute("SELECT * FROM teams ORDER BY created DESC")
-                    if Path(row["workspace"]) == self.workspace]
+            teams = {row["id"]: dict(row) for row in db.execute("SELECT * FROM teams ORDER BY created DESC")
+                     if Path(row["workspace"]) == self.workspace}
+            if roster:
+                for team in teams.values():
+                    team["members"] = []
+                members = db.execute("""SELECT s.id,s.team_id,s.role_id,s.profile_id,s.title,s.project_id,
+                    s.created,s.approval_mode,s.allow_all_execution,(SELECT COALESCE(json_extract(i.source,'$.title'),a.prompt)
+                        FROM team_tasks a JOIN runs r ON r.id=a.run_id LEFT JOIN team_issue_tasks i ON i.id=a.id
+                        WHERE a.team_id=s.team_id AND a.to_session=s.id
+                        ORDER BY (r.status IN (?,?,?)) DESC,r.created DESC,a.rowid DESC LIMIT 1) AS assignment
+                    FROM sessions s JOIN teams t ON t.id=s.team_id
+                    WHERE t.workspace=? AND s.history_hidden=0 ORDER BY s.rowid""",
+                    (*ACTIVE, str(self.workspace)))
+                for member in members:
+                    teams[member["team_id"]]["members"].append(dict(member))
+        return list(teams.values())
 
     def activity(self, expected_workspace=None):
         workspace = str(self.workspace)
@@ -231,6 +245,34 @@ class Teams:
                                    (team_id,)).fetchone()
         if selected_task and all(task["id"] != selected_task for task in tasks):
             tasks.append(self.task(team_id, selected_task))
+        participant_ids = {record["from_session"] for record in [*tasks, *messages] if record["from_session"]}
+        participant_ids.difference_update(member["id"] for member in members)
+        parent_runs = {task["parent_run_id"] for task in tasks if task["parent_run_id"]}
+        task_runs = {task["run_id"] for task in tasks if task["run_id"]}
+        participants, parents, latest = [], {}, {}
+        with self.store.connect() as db:
+            if participant_ids:
+                slots = ",".join("?" for _ in participant_ids)
+                participants = [dict(row) for row in db.execute(
+                    f"SELECT id,title,role_id,profile_id FROM sessions WHERE id IN ({slots})",
+                    tuple(participant_ids))]
+            if parent_runs:
+                slots = ",".join("?" for _ in parent_runs)
+                parents = {row["run_id"]: row["id"] for row in db.execute(
+                    f"SELECT id,run_id FROM team_tasks WHERE team_id=? AND run_id IN ({slots})",
+                    (team_id, *parent_runs))}
+            if task_runs:
+                slots = ",".join("?" for _ in task_runs)
+                for event in db.execute(f"""SELECT r.id,e.type,e.data FROM runs r JOIN events e ON e.seq=(
+                    SELECT seq FROM events WHERE run_id=r.id AND type IN (
+                        'run_started','tool_started','tool_result','approval_required','approval_resolved','team_delegated')
+                    ORDER BY seq DESC LIMIT 1) WHERE r.id IN ({slots})""", tuple(task_runs)):
+                    data = json.loads(event["data"])
+                    latest[event["id"]] = {"type": event["type"], "name": data.get("name"),
+                                           "role_id": data.get("role_id")}
+        for task in tasks:
+            task["parent_task_id"] = parents.get(task["parent_run_id"])
+            task["latest_step"] = latest.get(task["run_id"])
         plan = self.plan(team_id)
         receipt = None
         if candidate:
@@ -241,6 +283,7 @@ class Teams:
             superseded = plan["id"] != candidate["plan_id"] or newer_revision or rejected
             receipt = {**dict(candidate), "status": "superseded" if superseded else "local_draft"}
         return {**team, "members": [dict(row) for row in members],
+                "participants": participants,
                 "role_profiles": {row["role_id"]: row["profile_id"] for row in members if row["profile_id"]},
                 "tasks": tasks,
                 "messages": [dict(row) for row in reversed(messages)], "reviews": [dict(row) for row in reviews],

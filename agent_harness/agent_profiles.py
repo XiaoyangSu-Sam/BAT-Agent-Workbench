@@ -23,7 +23,8 @@ MCP_READ = {"mcp_list_tools", "mcp_read"}
 READ = {"list_files", "read_file", "read_document", "search_files", "read_diff"} | SKILL_READ | MCP_READ
 REQUEST_DRAFT = REQUEST_READ | {"learn_document", "save_request_checklist"}
 CODE = READ | {"write_file", "edit_file", "run_command", "run_python_script", "run_notebook",
-               "run_jupyter_cell", "run_jupyter_script", "run_jupyter_notebook_cell", "web_search"}
+               "run_jupyter_cell", "run_jupyter_script", "run_jupyter_notebook_cell", "web_search",
+               "read_github_issue", "computer_open"}
 BOARD = {"team_board", "read_team_chat", "send_team_message", "inspect_changes"}
 BROWSER_TEAM_TOOLS = {"list_browser_scenarios", "test_browser_scenario"}
 LEAD = {"delegate_task", "submit_plan", "prepare_release"}

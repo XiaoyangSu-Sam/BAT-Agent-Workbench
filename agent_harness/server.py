@@ -45,6 +45,7 @@ class Prompt(BaseModel):
     model_id: str | None = None
     expected_role_id: str | None = Field(default=None, min_length=1, max_length=128)
     selected_skills: list[str] = Field(default_factory=list, max_length=16)
+    issue_reference: str | None = Field(default=None, max_length=2048)
 
 class Decision(BaseModel):
     approval_id: str
@@ -542,7 +543,8 @@ def create_app(root=None, model_factory=None):
             return chat_commands.agent_control(manager, session_id, value.prompt)
         if chat_commands.is_goal_command(value.prompt):
             return await manager.goals.handle(session_id, value.prompt, value.model_id)
-        return {"run_id":manager.start(session_id, value.prompt, value.model_id, selected_skill_ids=value.selected_skills)}
+        return {"run_id": manager.start(session_id, value.prompt, value.model_id,
+                                         selected_skill_ids=value.selected_skills, issue_reference=value.issue_reference)}
 
     @app.get("/api/runs/{run_id}")
     async def run_status(run_id: str, after: int=0):

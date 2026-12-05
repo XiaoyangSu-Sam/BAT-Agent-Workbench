@@ -121,6 +121,21 @@ def test_team_api_keeps_member_history_and_controls_in_the_selected_project(sett
         separate = client.post("/api/teams", json={"name": "Separate", "role_ids": ["coding"]}).json()
         pm = client.post(f"/api/teams/{team['id']}/members", json={"role_id": "product-manager"}).json()
         assert pm["role_id"] == "product-manager"
+        store = client.app.state.manager.store
+        workspace = str(settings.workspace)
+        older_member = members(team)["coding"]
+        project = store.create_project(workspace, "Planning")
+        store.move_session(older_member, workspace, project["id"])
+        with store.connect() as db:
+            db.executemany("INSERT INTO sessions(id,title,created,messages,workspace,role_id) VALUES (?,?,?, '[]', ?, 'general')",
+                           ((f"recent-{n}", "Conversation", 9000000000 + n, workspace) for n in range(201)))
+        assert older_member not in {item["id"] for item in client.get("/api/sessions").json()}
+        roster = next(item for item in client.get("/api/teams?roster=true").json() if item["id"] == team["id"])
+        assert next(item for item in roster["members"] if item["id"] == older_member)["project_id"] == project["id"]
+        assert client.delete(f"/api/sessions/{older_member}").status_code == 200
+        roster = next(item for item in client.get("/api/teams?roster=true").json() if item["id"] == team["id"])
+        assert older_member not in {item["id"] for item in roster["members"]}
+        assert older_member in {item["id"] for item in client.get(f"/api/teams/{team['id']}").json()["members"]}
         outsider = members(separate)["coding"]
         url = f"/api/teams/{team['id']}"
         assert client.get(f"{url}/members/{outsider}/chat").json()["error"]["code"] == "team_membership"
@@ -128,6 +143,7 @@ def test_team_api_keeps_member_history_and_controls_in_the_selected_project(sett
                                                    "content": "Wrong recipient"}).json()["error"]["code"] == "team_membership"
         assert client.post("/api/workspace/open", json={"path": str(second)}).status_code == 200
         assert client.get("/api/teams").json() == []
+        assert client.get("/api/teams?roster=true").json() == []
         assert pm["id"] not in [s["id"] for s in client.get("/api/sessions").json()]
         assert client.get(f"/api/sessions/{pm['id']}").json()["error"]["code"] == "team_workspace"
         assert client.get(f"/api/sessions/{pm['id']}/hub").json()["error"]["code"] == "team_workspace"

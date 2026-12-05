@@ -30,7 +30,7 @@ class IssueHandoffInput(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
     source_revision: str = Field(pattern=r"^[0-9a-f]{64}$")
     team_id: str = Field(min_length=1, max_length=100)
-    origin_session: str = Field(min_length=1, max_length=100)
+    origin_session: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class StartIssueInput(BaseModel):
@@ -107,7 +107,8 @@ def register_issue_handoff_routes(app, manager):
         workspace = str(teams.workspace)
         workspace_revision = manager.settings.workspace_revision
         teams.access(value.team_id)
-        manager._check_session(store.session_scope(value.origin_session))
+        if value.origin_session is not None:
+            manager._check_session(store.session_scope(value.origin_session))
         with store.connect() as db:
             before = db.execute("SELECT source_revision FROM team_issue_tasks WHERE source_key=?", (source_key,)).fetchone()
         source = await SourceControl(manager.settings).issue(value.url)
@@ -115,7 +116,8 @@ def register_issue_handoff_routes(app, manager):
             raise HarnessError("workspace_changed", "Reopen the issue in the selected workspace.", "workspace")
         if source["source_revision"] != value.source_revision:
             raise HarnessError("issue_preview_changed", _CHANGED, "source_control")
-        manager._check_session(store.session_scope(value.origin_session))
+        if value.origin_session is not None:
+            manager._check_session(store.session_scope(value.origin_session))
         now = time.time()
         with store.connect() as db:
             db.execute("BEGIN IMMEDIATE")

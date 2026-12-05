@@ -1,5 +1,40 @@
 #sourceControlDialog {
   width: min(760px, 92vw);
+  padding: 0;
+  scroll-padding-top: 96px;
+}
+
+#sourceControlDialog .source-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 14px 20px 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+#sourceControlDialog .source-tabs {
+  display: flex;
+  gap: 14px;
+}
+
+#sourceControlDialog .source-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 4px;
+  color: var(--secondary-text);
+  border-bottom: 2px solid transparent;
+  font-weight: 600;
+}
+
+#sourceControlDialog .source-tabs [aria-selected="true"] {
+  color: var(--accent);
+  border-bottom-color: currentColor;
+}
+
+#sourceControlDialog > [role="tabpanel"] {
+  padding: 12px 20px 18px;
 }
 
 #sourceControlDialog .source-toolbar {
@@ -8,12 +43,6 @@
   align-items: center;
   gap: 8px;
   margin: 10px 0;
-}
-
-#sourceControlDialog .source-toolbar [aria-pressed="true"] {
-  color: var(--accent);
-  background: var(--accent-subtle);
-  border-color: var(--accent-border);
 }
 
 #sourceControlDialog .source-columns {
@@ -54,8 +83,19 @@
   justify-content: space-between;
   gap: 12px;
   width: 100%;
+  padding: 5px 7px;
+  border-radius: 5px;
   text-align: left;
   white-space: normal;
+}
+
+#sourceControlDialog .source-issue-row:hover {
+  background: var(--hover);
+}
+
+#sourceControlDialog .source-issue-row small {
+  flex: none;
+  text-transform: capitalize;
 }
 
 #sourceIssuesRepository {
@@ -69,6 +109,41 @@
 #sourceIssueReference {
   flex: 1 1 230px;
   min-width: 0;
+}
+
+#sourceIssueForm {
+  margin-top: 14px;
+}
+
+#sourceIssueReferenceHint {
+  margin: -4px 0 0;
+  font-size: .8rem;
+}
+
+#sourceIssueReferenceHint:empty {
+  display: none;
+}
+
+.source-issue-navigation {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#sourceIssueStatus {
+  margin: 0;
+  font-size: .8rem;
+}
+
+#sourceControlDialog #sourceIssueTitle {
+  margin-top: 8px;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+#sourceIssueLink {
+  color: var(--accent);
 }
 
 #sourceControlDialog pre {
