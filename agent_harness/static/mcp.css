@@ -1,4 +1,4 @@
-#mcpDialog { width: min(810px, 94vw); max-height: 88vh; padding: 22px; overflow: auto; }
+#mcpDialog { width: min(810px, 94vw); max-height: 88%; padding: 22px; overflow: auto; }
 #mcpDialog [hidden] { display: none; }
 #mcpDialog h3 { margin: 0 0 .65rem; }
 .mcp-layout { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(0, 2.8fr); gap: 20px; }

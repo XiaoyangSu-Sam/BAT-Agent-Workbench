@@ -30,7 +30,7 @@ Long chats use automatic context compaction. A chat project groups conversations
 
 ## Build the local migration ZIP
 
-After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder verifies the manifests of the release's stage revisions and produces a reproducible ZIP and SHA-256. M14 ends at v0.13.1 and M15 ends at v0.13.2. Each archive includes `CHANGES.txt`, stage inventories, offline merge tools and the English `COPILOT.txt`. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) includes the same prompt.
+After committing the release manifest and sources, run `scripts/package_migration.py build . HEAD <empty-output-folder>` with the existing Python. The builder verifies the manifests of the release's stage revisions and produces a reproducible ZIP and SHA-256. M15 ends at v0.13.2. M16 merges v0.13.3 into stock or hotfixed v0.13.2 checkouts. Each archive includes `CHANGES.txt`, stage inventories, offline merge tools and the English `COPILOT.txt`. The [Copilot setup guide](../COPILOT_SETUP.md#update-an-existing-checkout) includes the same prompt.
 
 ## Release workflow
 
@@ -41,9 +41,9 @@ After committing the release manifest and sources, run `scripts/package_migratio
 5. Stage the reviewed source changes. To refresh the manifest and include a new guide, run `python scripts/package_release.py --refresh-manifest --include docs/updates/vX.Y.Z.md`, replacing `vX.Y.Z` with the release tag. Repeat `--include` for each intentionally added file. Review and stage `SOURCE-MANIFEST.json`, then run `python scripts/package_release.py` to build the release using the approved file list and verify the hashes. Keep deployment-specific material outside the repository.
 6. Review the staged diff, publishing identity and secret scan. Commit and tag the tested source; publish only when authorized. Do not publish local state or private backups.
 
-Keep deployment-specific prompts and working notes outside the release repository. Before updating an installed app, back up ignored configuration, Skills, workspace data and the stopped SQLite state separately.
+Keep deployment-specific prompts and working notes outside the release repository. Operators manage installed applications and their runtime backups separately.
 
-Publish the cumulative ZIP and its checksum as assets on the versioned GitHub release. Download the published ZIP, compare its SHA-256 and verify the extracted package. Test the applicable stages on a checkout of the previous public baseline. Commit the transferred files in the destination and run the documented acceptance checks in a fresh checkout with the ZIP, extracted files, merge directory and source checkout unavailable. [Destination verification](updates/v0.12.0.md#verify-the-destination-commit)
+Publish the cumulative ZIP and its checksum as assets on the versioned GitHub release. Download the published ZIP, compare its SHA-256 and verify the extracted package. For maintainer release validation, test the applicable stages on a disposable checkout of the previous public baseline, commit the transferred files there and run the acceptance checks in a fresh checkout isolated from all transfer inputs. For a receiving operator's in-place update, follow the [offline Copilot instructions](../COPILOT_SETUP.md#update-an-existing-checkout).
 
 ## Live Request Writer checks
 
@@ -62,6 +62,8 @@ Run `node scripts/agent-workbench-smoke.cjs <path-to-installed-playwright-module
 The slash-command browser check starts Agent Lab and a scripted HTTP model on disposable loopback ports. Run `node scripts/slash-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` to exercise keyboard and mouse selection, role scope, one-turn modes and creation from chat.
 
 Run `node scripts/layout-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for panel sizing, saved dimensions, keyboard handles and narrow viewports. Run `node scripts/team-activity-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for team progress and approvals across conversations.
+
+Run `node scripts/team-clarification-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for a team question, deferred and submitted answers, the resumed assignment and follow-up suggestions after a reload.
 
 The slash-command check also learns a policy, saves a request, audits it from a fresh chat and opens the downloaded report offline. An optional third argument saves the fictional example HTML at a new output path. Run `node scripts/project-workbench-smoke.cjs <path-to-installed-playwright-module> <path-to-existing-python>` for project filters, moving conversations and transcript isolation.
 

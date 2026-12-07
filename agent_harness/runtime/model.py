@@ -74,6 +74,8 @@ def validate_reply(data):
         result = {"role": "assistant", "content": content}
         if calls:
             result["tool_calls"] = normalized_calls
+        elif isinstance(message.get("suggestions"), list):
+            result["_suggestions"] = message["suggestions"]
         if reasoning:
             result["_reasoning"] = reasoning[:100000]
         if clean_usage:

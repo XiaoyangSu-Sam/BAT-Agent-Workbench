@@ -114,6 +114,16 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     return self.respond(400, {"error": "expected reasoning and matching tool call id"})
             prompt = messages[last_user]["content"]
+            if isinstance(prompt, str) and "Confirm the export scope for the team smoke check." in prompt:
+                if "User reply: Filtered rows" in prompt:
+                    reply = {"role": "assistant", "content": "The team will export the filtered rows."}
+                else:
+                    arguments = {"question": "Which rows should the CSV include?", "options": ["Filtered rows", "All rows"],
+                                 "follow_up_suggestions": ["What happens to column order?"]}
+                    reply = {"role": "assistant", "content": "The export will preserve column order.", "tool_calls": [{
+                        "id": uuid.uuid4().hex, "type": "function",
+                        "function": {"name": "ask_user", "arguments": json.dumps(arguments)}}]}
+                return self.respond(200, {"choices": [{"message": reply, "finish_reason": "tool_calls" if "tool_calls" in reply else "stop"}]})
             if isinstance(prompt, list):
                 # A text-only response to the vision probe must never pass.
                 return self.respond(200, {"choices":[{"finish_reason":"stop","message":{

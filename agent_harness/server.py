@@ -57,6 +57,11 @@ class RunMessageInput(BaseModel):
     content: str = Field(min_length=1, max_length=50000)
     delivery: Literal["steer", "after_success"] = "steer"
 
+class SupplementalInput(BaseModel):
+    run_id: str | None = Field(default=None, min_length=1, max_length=128)
+    message_id: str = Field(min_length=1, max_length=128)
+    content: str = Field(min_length=1, max_length=50000)
+
 class BrowserStart(BrowserJob):
     team_id: str | None = Field(default=None, min_length=1, max_length=128)
 
@@ -192,7 +197,7 @@ def create_app(root=None, model_factory=None):
     @app.exception_handler(HarnessError)
     async def error_handler(request, error):
         status = 400
-        if error.code in ("workspace_busy", "workspace_changed", "session_workspace", "approval_expired", "file_conflict", "agent_changed"):
+        if error.code in ("workspace_busy", "workspace_changed", "session_workspace", "approval_expired", "file_conflict", "agent_changed", "run_input_closed"):
             status = 409
         elif error.code == "checklist_not_found":
             status = 404
@@ -211,7 +216,8 @@ def create_app(root=None, model_factory=None):
     @app.get("/static/{name}")
     async def asset(name: str):
         if name not in ("app.js","ui.js","style.css","chat-layout.css","layout.js","editor.bundle.js","connection.js","workspace.js","workspace.css","hub.js","skill-import.js","agents.js","teams.js","agents.css","slash.js","slash.css","goals.js","goals.css","markdown.bundle.js","projects.js","requests.js","requests.css",
-                        "turn-changes.js","turn-changes.css","mcp.js","mcp.css","mcp-oauth.js","source-control.js","source-control.css",
+                        "turn-changes.js","turn-changes.css","question-card.js","question-card.css","team-overview.css",
+                        "mcp.js","mcp.css","mcp-oauth.js","source-control.js","source-control.css",
                         "git-workflow.js","git-workflow.css","issue-handoff.js","issue-handoff.css",
                         "operational-browser.js","operational-browser.css"):
             return JSONResponse({}, status_code=404)
@@ -498,8 +504,13 @@ def create_app(root=None, model_factory=None):
 
     @app.get("/api/sessions/{session_id}")
     async def session(session_id: str):
-        return {**manager.session(session_id), "runs":store.runs(session_id),
+        chat = manager.session(session_id)
+        return {**chat, "runs":store.runs(session_id), "pending_input": manager.pending_input(chat),
                 "git_receipts": manager.git_workflow.receipts(session_id)}
+
+    @app.post("/api/sessions/{session_id}/input")
+    async def supplement_session(session_id: str, value: SupplementalInput):
+        return manager.supplement(session_id, value.run_id, value.message_id, value.content)
 
     @app.delete("/api/sessions/{session_id}")
     async def delete_session(session_id: str):

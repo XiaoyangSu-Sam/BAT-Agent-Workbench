@@ -3,12 +3,16 @@
 const teamWorkbench = (() => {
   let lastTeam = "", timer = 0;
   let workspace = "", summary = [], activityTimer, activityRequest = 0, openRequest = 0, updateProgress, preferredTeam = "";
-  let panel, content, heading, teamName, progress, tabs, backToTask, boardStatus;
+  let panel, content, heading, teamName, teamChooser, progress, tabs, backToTask, boardStatus;
   let state = null, origin = null, visiting = false, boardRequest = 0, boardTimer = 0, rosterRefresh = false;
-  let previousBoard = "", returnFocus = "", returnScroll = 0;
+  let previousBoard = "", returnFocus = "", returnScroll = 0, returnView = "assignments", assignmentMode = "map";
+  let returnMapScroll = [0,0];
   const roleName = id => agentWorkbench.all().find(agent => agent.id === id)?.name || id;
   const profileName = actor => roleName(actor.profile_id || actor.role_id);
-  const awaiting = team => team.active.some(actor => actor.status === "awaiting_approval") || team.plan_status === "awaiting_user";
+  const approvalCount = team => team.active.filter(actor => actor.status === "awaiting_approval").length +
+    (team.plan_status === "awaiting_user" ? 1 : 0);
+  const needsAttention = team => team.question_count || approvalCount(team);
+  const countLabel = (count, noun) => count + " " + noun + (count === 1 ? "" : "s");
   const memberLabel = member => {
     const profile = profileName(member), role = roleName(member.role_id);
     return profile !== role ? profile + " · " + role : profile;
@@ -29,16 +33,16 @@ const teamWorkbench = (() => {
   function syncSidebarAttention() {
     for (const node of $("sessions").querySelectorAll("[data-team-attention]")) {
       const team = summary.find(item => item.id === node.dataset.teamAttention);
-      const approvals = team?.active.filter(actor => actor.status === "awaiting_approval").length || 0;
-      const count = approvals + (team?.plan_status === "awaiting_user" ? 1 : 0);
-      node.textContent = count ? count + " approval needed" : "";
+      const approvals = team && approvalCount(team);
+      node.textContent = [team?.question_count && countLabel(team.question_count, "question"),
+        approvals && countLabel(approvals, "approval") + " needed"].filter(Boolean).join(" · ");
     }
   }
 
   function paintBadge(unavailable = false) {
     const badge = $("teamActivityButton");
     const working = summary.filter(team => team.active.length);
-    const waiting = summary.filter(awaiting);
+    const waiting = summary.filter(needsAttention);
     const target = waiting[0] || working[0] || summary.find(team => Object.keys(team.counts).length) || summary[0];
     preferredTeam = target?.id || "";
     badge.hidden = !target && !unavailable;
@@ -50,7 +54,11 @@ const teamWorkbench = (() => {
     if (unavailable) {
       state = "unknown"; label = "Team status unavailable";
     } else if (waiting.length) {
-      state = "waiting"; label = pending.length === 1 ? "Approval needed · " + profileName(pending[0]) : "Team approval needed";
+      const questions = waiting.reduce((n, team) => n + (team.question_count || 0), 0);
+      const approvals = waiting.reduce((n, team) => n + approvalCount(team), 0);
+      state = "waiting";
+      label = questions ? [countLabel(questions, "question"), approvals && countLabel(approvals, "approval")].filter(Boolean).join(" · ") :
+        pending.length === 1 ? "Approval needed · " + profileName(pending[0]) : "Team approval needed";
     } else if (actors.length) {
       state = "working"; label = actors.length + " agents working";
       if (actors.length === 1) label = (actors[0].status === "cancelling" ? "Stopping · " : "Working · ") + profileName(actors[0]);
@@ -96,8 +104,10 @@ const teamWorkbench = (() => {
     paintBadge(); pollActivity();
   }
 
-  function renderProgress(host, team, unavailable, navigate) {
-    const stamp = JSON.stringify([team, unavailable, team?.active.map(profileName)]);
+  function renderProgress(host, team, unavailable, navigate, pendingQuestions) {
+    const pendingTaskCount=pendingQuestions?.filter(question=>question.task_id).length || 0;
+    const questions=pendingQuestions?.length ?? team?.question_count ?? 0;
+    const stamp = JSON.stringify([team, unavailable, team?.active.map(profileName),pendingTaskCount,questions]);
     if (host.dataset.snapshot === stamp) return;
     host.dataset.snapshot = stamp;
     host.replaceChildren();
@@ -109,10 +119,13 @@ const teamWorkbench = (() => {
     if (total) {
       const bar = el("progress"); bar.max = total; bar.value = done; bar.setAttribute("aria-label", label); host.append(bar);
     }
-    const inactive = ["needs_input", "blocked", "failed", "cancelled", "interrupted"].filter(state => team.counts[state])
+    const inactive = ["blocked", "failed", "cancelled", "interrupted"].filter(state => team.counts[state])
       .map(state => team.counts[state] + " " + taskStatus(state).toLowerCase());
+    const otherInput=(team.counts.needs_input||0)-pendingTaskCount;
+    if(otherInput>0)inactive.unshift(countLabel(otherInput,"task")+" ended needing input");
     if (inactive.length) host.append(el("p", inactive.join(" · "), "team-outcomes"));
     if (team.plan_status === "awaiting_user") host.append(el("p", "Plan awaiting your approval", "team-attention"));
+    if (questions) host.append(el("p", countLabel(questions, "open question"), "team-attention"));
     for (const actor of team.active) {
       const row = el("div", undefined, "team-actor");
       row.append(el("strong", profileName(actor)), el("span", taskStatus(actor.status)),
@@ -121,7 +134,7 @@ const teamWorkbench = (() => {
       row.dataset.state = actor.status; host.append(row);
     }
   }
-  async function manage(preferredId, preferredTask) {
+  async function manage(preferredId, preferredTask, preferredPlan) {
     const mine = ++openRequest, key = workspace;
     const dialog = $("teamsDialog");
     const teams = await api("/teams");
@@ -196,11 +209,11 @@ const teamWorkbench = (() => {
       }
       const history = el("div", undefined, "team-history");
       const progress = el("section", undefined, "team-progress");
-      updateProgress = unavailable => renderProgress(progress, summary.find(t => t.id === id), unavailable);
+      let snapshot = data;
+      updateProgress = unavailable => renderProgress(progress, summary.find(t => t.id === id), unavailable, null, snapshot.pending_questions);
       updateProgress();
       pollActivity();
       const records = new Map();
-      let snapshot = data;
       const compose = el("div", undefined, "agent-actions");
       const post = async (kind) => {
         const content = text.value.trim();
@@ -274,7 +287,8 @@ const teamWorkbench = (() => {
         for (const review of data.reviews || []) record("review-" + review.id, roleName(review.role_id) + " · " + review.verdict.replaceAll("_", " "), review.evidence);
         for (const msg of data.messages || []) {
           const sender = members.find(m => m.id === msg.from_session);
-          record("message-" + msg.id, "Message · " + (sender ? profileName(sender) : "Team"), msg.content);
+          record("message-" + msg.id, msg.kind === "operator_answer" ? "Answer · You" :
+            "Message · " + (sender ? profileName(sender) : "Team"), msg.content);
         }
         if (data.release_candidate) record("candidate", "Release candidate · " + data.release_candidate.status.replaceAll("_", " "), data.release_candidate.body);
         const visible = new Set(order);
@@ -290,10 +304,14 @@ const teamWorkbench = (() => {
         try { const value = await api(boardUrl); if (dialog.open && history.isConnected) paint(value); }
         finally { updating = false; }
       }
-      board.replaceChildren(progress, el("h3", "Member conversations"), chats, actors, labeledControl("Task or message", text),
+      const openBoard = workbenchButton("Open team overview", async () => {
+        dialog.close();
+        await open(id, null, "assignments");
+      });
+      board.replaceChildren(openBoard, progress, el("h3", "Member conversations"), chats, actors, labeledControl("Task or message", text),
         compose, el("h3", "Team activity"), commands, history);
       paint(data);
-      const target = records.get("task-" + targetTask);
+      const target = records.get("task-" + targetTask) || (id === chosen && records.get("plan-" + preferredPlan));
       if (target) {
         target.open = true;
         target.firstElementChild.focus({preventScroll: true});
@@ -358,16 +376,21 @@ const teamWorkbench = (() => {
     backToTask.hidden=false;
     await opening;
   }
+  async function answerInChat(question) {
+    await visitMember(question.session_id);
+    if(!visible() && sessionId===question.session_id)questionCards.focus(question.run_id);
+  }
 
   function updateWorkspaceProgress() {
-    renderProgress(progress, summary.find(team=>team.id===state?.id), false, visitMember);
+    renderProgress(progress, summary.find(team=>team.id===state?.id), false, visitMember,state?.pendingQuestions);
   }
   function who(board, id, fallback) {
     const member = [...board.members, ...(board.participants || [])].find(item=>item.id===id);
     return member ? memberLabel(member) : fallback;
   }
   function assignmentParties(board, task) {
-    return [who(board,task.from_session,task.issue && !task.from_session?"GitHub issue":"Former member"),
+    const direct=task.to_session && task.from_session===task.to_session;
+    return [direct?"Direct chat":who(board,task.from_session,task.issue && !task.from_session?"GitHub issue":"Former member"),
       who(board,task.to_session,task.to_session?"Former member":"Unassigned")];
   }
   function taskStep(task) {
@@ -384,15 +407,19 @@ const teamWorkbench = (() => {
   }
   function selectTask(id) {
     if (!state.task) {
-      returnFocus="task-"+id;
+      returnFocus=document.activeElement?.dataset.boardKey || "task-"+id;
       returnScroll=content.scrollTop;
+      returnView=state.view;
+      const map=content.querySelector(".team-assignment-map");
+      returnMapScroll=[map?.scrollLeft||0,map?.scrollTop||0];
     }
     return open(state.id,id,"assignments");
   }
   async function backToQueue() {
     const selected=returnFocus, scroll=returnScroll;
-    await open(state.id,null,"assignments");
+    await open(state.id,null,returnView);
     content.scrollTop=scroll;
+    content.querySelector(".team-assignment-map")?.scrollTo(...returnMapScroll);
     content.querySelector('[data-board-key="'+selected+'"]')?.focus({preventScroll:true});
   }
   function boardButton(text, key, action) {
@@ -413,8 +440,23 @@ const teamWorkbench = (() => {
     row.append(route,el("span",taskTitle(task),"assignment-title"),status);
     return row;
   }
-  function assignments(board) {
-    const list=el("section",undefined,"assignment-list");
+  function assignmentMapNode(board, task, depth) {
+    const row=assignmentRow(board,task,depth);
+    row.classList.add("assignment-node");
+    row.dataset.state=task.status;
+    const route=row.querySelector(".assignment-route");
+    const [from,to]=assignmentParties(board,task);
+    route.replaceChildren(workbenchIcon(task.role_id==="coding"?"code":"agent"),el("strong",to));
+    const sender=el("small","From "+from,"assignment-from");
+    row.insertBefore(sender,row.lastElementChild);
+    return row;
+  }
+  function assignments(board, map) {
+    const list=el("div",undefined,map?"team-assignment-map":"assignment-list");
+    if(!board.tasks.length) {
+      list.append(el("p","No assignments yet.","muted"));
+      return list;
+    }
     const children=new Map(), taskIds=new Set(board.tasks.map(task=>task.id));
     for(const task of board.tasks) {
       const parent=taskIds.has(task.parent_task_id)?task.parent_task_id:null;
@@ -422,51 +464,154 @@ const teamWorkbench = (() => {
       children.get(parent).push(task);
     }
     const seen=new Set();
-    function append(task,depth) {
+    function append(task,depth,container) {
       if(seen.has(task.id))return;
       seen.add(task.id);
-      list.append(assignmentRow(board,task,depth));
-      for(const child of children.get(task.id)||[])append(child,depth+1);
+      if(map) {
+        const branch=el("li",undefined,"assignment-branch");
+        branch.append(assignmentMapNode(board,task,depth));
+        container.append(branch);
+        const descendants=el("ul",undefined,"assignment-children");
+        for(const child of children.get(task.id)||[])append(child,depth+1,descendants);
+        if(descendants.childElementCount)branch.append(descendants);
+      } else {
+        container.append(assignmentRow(board,task,depth));
+        for(const child of children.get(task.id)||[])append(child,depth+1,container);
+      }
     }
-    for(const task of children.get(null)||[])append(task,0);
-    for(const task of board.tasks)append(task,0);
-    if(!seen.size)list.append(el("p","No assignments yet.","muted"));
+    const roots=new Map();
+    const forest=map?el("div",undefined,"assignment-forest"):null;
+    if(forest)list.append(forest);
+    function appendRoot(task) {
+      if(seen.has(task.id))return;
+      if(!map){append(task,0,list);return;}
+      const source=task.to_session && task.from_session===task.to_session?"direct-chat":task.from_session;
+      if(!roots.has(source)) {
+        const from=assignmentParties(board,task)[0];
+        const sender=el("div",undefined,"assignment-source");
+        sender.append(workbenchIcon("branch"),el("strong",from));
+        const group=el("div",undefined,"assignment-tree");
+        const branches=el("ul",undefined,"assignment-children");
+        group.append(sender,branches);forest.append(group);
+        roots.set(source,branches);
+      }
+      append(task,0,roots.get(source));
+    }
+    for(const task of children.get(null)||[])appendRoot(task);
+    for(const task of board.tasks)appendRoot(task);
     return list;
   }
-  function coordination(board) {
+  function originalHandoff(task,message) {
+    return task && message.kind!=="operator_answer" && message.run_id && message.task_id===task.id &&
+      message.from_session===task.from_session && message.to_session===task.to_session && message.content===task.prompt;
+  }
+  function coordination(board, preview=false) {
     const activity=el("section",undefined,"coordination-records");
-    activity.append(el("h2","Recent activity"));
+    const header=el("div",undefined,"team-section-heading");
+    header.append(el("h2",preview?"Recent activity":"Team activity"));
+    if(preview)header.append(boardButton("View all","all-activity",()=>open(board.id,null,"coordination")));
+    activity.append(header);
     const byTask=new Map(board.tasks.map(task=>[task.id,task]));
+    const pendingByRun=new Map((board.pending_questions||[]).map(question=>[question.run_id,question]));
+    const handoffTimes=new Map();
     const messages=board.messages.filter(message=>{
       const task=byTask.get(message.task_id);
-      return !(task && message.run_id===task.run_id && message.from_session===task.from_session &&
-        message.to_session===task.to_session && message.content===task.prompt);
+      if(originalHandoff(task,message) && !handoffTimes.has(task.id)) {
+        handoffTimes.set(task.id,message.created);
+        return false;
+      }
+      const pending=pendingByRun.get(message.run_id);
+      const questionReport=pending && task && pending.task_id===task.id && message.from_session===pending.session_id &&
+        message.content===task.result;
+      return !(questionReport && (message.content.trim()===pending.question || preview && message.content.includes(pending.question)));
     });
     const records=[
-      ...board.tasks.map(task=>({task,time:task.created})),
-      ...messages.map(message=>({message,time:message.created}))
+      ...board.tasks.map(task=>({task,time:handoffTimes.get(task.id)??task.created})),
+      ...messages.map(message=>({message,time:message.created})),
+      ...(board.pending_questions||[]).map(question=>({question,time:question.created}))
     ].sort((a,b)=>b.time-a.time);
-    for(const {task,message,time} of records) {
-      const key=task?"task-"+task.id:"message-"+message.id;
+    for(const {task,message,question,time} of (preview?records.slice(0,3):records)) {
+      if(question) {
+        const row=boardButton(undefined,"activity-question-"+question.run_id,()=>answerInChat(question));
+        row.className="coordination-row";
+        const label=el("span",undefined,"coordination-label");
+        label.append(el("strong",memberLabel(question)), " asked for your input",el("span",question.question,"coordination-content"));
+        row.append(el("time",timeLabel(time)),label);activity.append(row);
+        continue;
+      }
+      const key=task?"activity-task-"+task.id:"message-"+message.id;
       const actors=task?assignmentParties(board,task):
         [who(board,message.from_session,"Former member"),who(board,message.to_session,message.to_session?"Former member":"Whole team")];
       const recipient=message && [message.to_session,message.from_session].find(id=>board.members.some(member=>member.id===id));
       const linked=task?.id||message?.task_id;
       const related=message && byTask.get(linked);
-      const report=related && message.run_id===related.run_id && message.from_session===related.to_session;
+      const answer=message?.kind==="operator_answer";
+      const report=!answer && related && message.run_id && message.from_session===related.to_session;
       const action=linked?()=>selectTask(linked):recipient?()=>visitMember(recipient):null;
       const row=action?boardButton(undefined,key,action):el("div");
       row.className="coordination-row";
       const label=el("span",undefined,"coordination-label");
-      label.append(el("strong",actors[0]),task?" assigned to ":report?" reported to ":" messaged ",el("strong",actors[1]),
-        el("span",task?taskTitle(task):message.content,"coordination-content"));
-      const status=el("span",task?taskStep(task):report?taskStatus(related.status):"Message sent","assignment-status");
+      if(answer)label.append(el("strong","You")," answered ",el("strong",actors[0]));
+      else if(task && task.to_session && task.from_session===task.to_session)label.append(el("strong",actors[1])," received a direct request");
+      else if(report && message.from_session===message.to_session)label.append(el("strong",actors[0])," reported back");
+      else label.append(el("strong",actors[0]),task?" assigned to ":report?" reported to ":" messaged ",el("strong",actors[1]));
+      label.append(el("span",task?taskTitle(task):message.content,"coordination-content"));
+      const reportStatus=report && message.run_id===related.run_id?taskStatus(related.status):"Status reported";
+      const status=el("span",task?taskStep(task):answer?"Answer recorded":report?reportStatus:"Message sent","assignment-status");
       status.dataset.state=(task || (report && related))?.status || "message";
       row.append(el("time",timeLabel(time)),label,status);
       activity.append(row);
     }
     if(!records.length)activity.append(el("p","No handoffs or team messages yet.","muted"));
     return activity;
+  }
+  function teamOverview(board, team) {
+    const overview=el("section",undefined,"team-overview");
+    overview.setAttribute("aria-label","Team overview");
+    const grid=el("div",undefined,"team-overview-grid");
+    const card=el("section",undefined,"team-assignments-card");
+    const header=el("div",undefined,"team-section-heading"), modes=el("div",undefined,"assignment-mode");
+    modes.setAttribute("role","group");modes.setAttribute("aria-label","Assignment view");
+    const drawing=el("div",undefined,"assignment-drawing");
+    function showMode(mode) {
+      assignmentMode=mode;
+      for(const button of modes.children)button.setAttribute("aria-pressed",String(button.dataset.mode===mode));
+      drawing.replaceChildren(assignments(board,mode==="map"));
+    }
+    for(const [mode,label] of [["map","Map"],["list","List"]]) {
+      const choice=boardButton(label,"view-"+mode,()=>showMode(mode));
+      choice.dataset.mode=mode;modes.append(choice);
+    }
+    showMode(assignmentMode);
+    header.append(el("h2","Assignments"),modes);
+    card.append(header,drawing,progress);grid.append(card);
+
+    const attention=el("aside",undefined,"team-pending");
+    attention.setAttribute("aria-label","Pending questions and approvals");
+    function pendingCard(kind,title,byline,actionLabel,key,action) {
+      const item=el("article",undefined,"team-input-card");
+      const kindLabel=el("span",undefined,"team-input-kind");
+      kindLabel.append(workbenchIcon("issue"),kind);
+      item.append(kindLabel,el("h3",title),el("p",byline));
+      const button=boardButton(actionLabel,key,action);button.classList.add("primary");button.classList.remove("secondary");
+      item.append(button);attention.append(item);
+    }
+    for(const q of board.pending_questions||[]) {
+      pendingCard("Needs your input",q.question,"Asked by "+memberLabel(q),"Answer in chat","answer-"+q.run_id,
+        ()=>answerInChat(q));
+    }
+    if(board.plan?.status==="awaiting_user") {
+      pendingCard("Plan approval","Review the proposed plan",board.plan.scope||board.plan.content,
+        "Review plan","review-plan",()=>manage(board.id,null,board.plan.id));
+    }
+    for(const actor of team?.active||[]) {
+      if(actor.status!=="awaiting_approval")continue;
+      pendingCard("Approval needed","Review a requested action","Requested by "+memberLabel(actor),
+        "Review approval","review-"+actor.run_id,()=>visitMember(actor.session_id));
+    }
+    if(attention.childElementCount)grid.append(attention);
+    overview.append(grid,coordination(board,true));
+    return overview;
   }
   function taskDetail(board, task) {
     const detail=el("section",undefined,"assignment-detail"), header=el("div",undefined,"assignment-detail-heading");
@@ -484,7 +629,8 @@ const teamWorkbench = (() => {
       result.append(el("summary","Result"),el("pre",task.result));detail.append(result);
     }
     const timeline=el("div",undefined,"assignment-timeline");
-    const sequence=el("ol");sequence.dataset.taskId=task.id;
+    const sequence=el("ol");sequence.dataset.taskId=task.id;sequence.dataset.runId=task.run_id||"";
+    sequence.dataset.assigned=board.messages.find(msg=>originalHandoff(task,msg))?.created??task.created;
     timeline.append(el("h3","Task timeline"),sequence);
     detail.append(timeline);
     if(task.issue && window.issueHandoff)window.issueHandoff.decorateTask(detail,task,board,$("teamsDialog"),refreshWorkspace);
@@ -511,7 +657,7 @@ const teamWorkbench = (() => {
     let run, after=Number(host.dataset.after||0);
     if(!host.childElementCount) {
       const created=el("li");
-      created.append(el("time",timeLabel(task.created)),el("strong",task.to_session?"Task assigned":"Issue added"));
+      created.append(el("time",timeLabel(Number(host.dataset.assigned))),el("strong",task.to_session?"Task assigned":"Issue added"));
       host.append(created);
     }
     if(!task.run_id)return;
@@ -543,16 +689,31 @@ const teamWorkbench = (() => {
       const board=await api(teamPath(id)+(task?"?task_id="+encodeURIComponent(task):""));
       if(mine!==boardRequest)return;
       heading.textContent=board.name;
-      teamName.textContent=board.members.length+" "+(board.members.length===1?"member":"members");
+      teamName.textContent=countLabel(board.members.length,"member");
+      const teamOptions=JSON.stringify(sidebarTeams.map(item=>[item.id,item.name]));
+      if(teamChooser.dataset.options!==teamOptions) {
+        teamChooser.replaceChildren(...sidebarTeams.map(item=>new Option(item.name,item.id)));
+        teamChooser.dataset.options=teamOptions;
+      }
+      teamChooser.value=id;
+      teamChooser.hidden=teamChooser.options.length<2;
+      state.pendingQuestions=board.pending_questions;
       updateWorkspaceProgress();
       for(const [id,tab] of tabs)tab.setAttribute("aria-pressed",String(view===id));
       const selected=board.tasks.find(item=>item.id===task);
-      const stamp=JSON.stringify([id,task,view,board.members,board.participants,board.tasks,board.messages,board.plan]);
+      const team=summary.find(item=>item.id===id);
+      const stamp=JSON.stringify([id,task,view,board.members,board.participants,board.tasks,board.messages,board.plan,
+        board.pending_questions,team?.active]);
       if(stamp!==previousBoard){
         const key=document.activeElement?.dataset.boardKey, scroll=content.scrollTop;
+        const map=content.querySelector(".team-assignment-map");
+        const mapScroll=[map?.scrollLeft||0,map?.scrollTop||0];
         const sequence=content.querySelector(".assignment-timeline ol");
-        content.replaceChildren(selected?taskDetail(board,selected):view==="assignments"?assignments(board):coordination(board));
-        if (selected && sequence?.dataset.taskId===selected.id) content.querySelector(".assignment-timeline ol").replaceWith(sequence);
+        if(!selected && view==="assignments")content.replaceChildren(teamOverview(board,team));
+        else content.replaceChildren(progress, selected?taskDetail(board,selected):coordination(board));
+        content.querySelector(".team-assignment-map")?.scrollTo(...mapScroll);
+        if (selected && sequence?.dataset.taskId===selected.id && sequence.dataset.runId===(selected.run_id||""))
+          content.querySelector(".assignment-timeline ol").replaceWith(sequence);
         content.scrollTop=scroll;
         if(key)[...content.querySelectorAll("[data-board-key]")].find(node=>node.dataset.boardKey===key)?.focus({preventScroll:true});
         previousBoard=stamp;
@@ -575,6 +736,7 @@ const teamWorkbench = (() => {
     if(!origin)origin=recordOrigin();
     const next={id,task:preferredTask||null,view:view||(preferredTask?"assignments":"coordination")};
     if(state?.id!==next.id){
+      returnView="assignments";returnFocus="";returnScroll=0;
       heading.textContent=sidebarTeams.find(team=>team.id===id)?.name || "Team workspace";
       teamName.textContent="";
       boardStatus.textContent="";
@@ -609,25 +771,42 @@ const teamWorkbench = (() => {
     panel=el("section",undefined,"team-workspace");panel.id="teamWorkspace";panel.hidden=true;
     panel.setAttribute("aria-labelledby","teamWorkspaceTitle");
     const nav=el("div",undefined,"team-workspace-nav");
-    nav.append(boardButton("← Back to conversation","back-conversation",restoreOrigin),
-      boardButton("Manage team","manage-team",()=>manage(state.id,state.task)));
+    teamChooser=el("select");teamChooser.hidden=true;
+    teamChooser.setAttribute("aria-label","Current team");
+    teamChooser.onchange=()=>open(teamChooser.value,null,"assignments").catch(err=>{boardStatus.textContent=err.message;});
+    const teamActions=el("div",undefined,"team-nav-actions");
+    teamActions.append(teamChooser,boardButton("Manage team","manage-team",()=>manage(state.id,state.task)));
+    nav.append(boardButton("← Back to conversation","back-conversation",restoreOrigin),teamActions);
     const overview=el("div",undefined,"team-workspace-overview");
     heading=el("h1");heading.id="teamWorkspaceTitle";heading.tabIndex=-1;
-    teamName=el("p",undefined,"team-member-count");
+    teamName=boardButton("Members","team-members",async()=>{
+      await manage(state.id);
+      const chatList=$("teamBoard")?.querySelector(".team-chats");
+      chatList?.scrollIntoView({block:"center"});
+      chatList?.querySelector("button")?.focus({preventScroll:true});
+    });
+    teamName.title="View team members";
+    teamName.classList.add("team-member-count");
+    const titleRow=el("div",undefined,"team-title-row"), emblem=el("span",undefined,"team-emblem");
+    emblem.append(workbenchIcon("branch"));
+    titleRow.append(emblem,heading,teamName);
     progress=el("section",undefined,"team-progress");
     const tabBar=el("div",undefined,"team-workspace-tabs");
     tabBar.setAttribute("role","group");tabBar.setAttribute("aria-label","Team views");
-    tabs=new Map([["coordination","Coordination"],["assignments","Assignments"]].map(([id,label])=>
+    tabs=new Map([["assignments","Assignments"],["coordination","Coordination"]].map(([id,label])=>
       [id,workbenchButton(label,()=>open(state.id,null,id))]));
     tabBar.append(...tabs.values());
     boardStatus=el("div",undefined,"team-workspace-error");boardStatus.setAttribute("role","status");
-    overview.append(heading,teamName,progress,tabBar,boardStatus);
+    overview.append(titleRow,tabBar,boardStatus);
     content=el("div",undefined,"team-workspace-content");
     panel.append(nav,overview,content);chat.append(panel);
-    $("teamsButton").onclick = () => manage().catch(e => error(e.message));
+    $("teamsButton").onclick = () => open(undefined,null,"assignments").catch(e => error(e.message));
     badge.onclick = () => {
       const current=openedSession||sessionRecords.find(item=>item.id===sessionId);
-      open(visibleTeam()||current?.team_id||preferredTeam||undefined,null,"assignments").catch(e => error(e.message));
+      const currentTeam=visibleTeam()||current?.team_id;
+      const waiting=summary.filter(needsAttention);
+      const target=waiting.length && !waiting.some(team=>team.id===currentTeam)?waiting[0].id:currentTeam||preferredTeam;
+      open(target||undefined,null,"assignments").catch(e => error(e.message));
     };
     document.addEventListener("visibilitychange", () => {pollActivity();if(!document.hidden && visible())refreshWorkspace();});
   }

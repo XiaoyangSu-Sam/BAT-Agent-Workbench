@@ -4,6 +4,7 @@ import re
 from urllib.parse import urlsplit
 
 from ..errors import HarnessError
+from ..browser_controls import BROWSER_TOOL_NAMES
 from .change_receipts import workspace_export_targets
 
 
@@ -35,6 +36,19 @@ _BROWSER_ACTION = re.compile(
     _COURTESY + r"(?:open|read|inspect|check|find|look up|use|run|rerun|execute|apply|change|select|"
                 r"show|export|download|save|verify|what)\b", re.I,
 )
+_ACTION_CLAUSES = re.compile(r"[;；。\n]+|(?:,?\s*\b(?:and then|then)\s+|\s+and\s+(?=(?:click|inspect|select|read|open|type|use)\b))|然后|随后", re.I)
+_DESKTOP_COMMAND = re.compile(
+    _COURTESY + r"(?:click|select|type|press|inspect|observe|read|control|interact|switch|open|use)\b"
+    r"|^\s*(?:请)?(?:点击|单击|选择|输入|按下|查看|读取|控制|操作|切换|打开|使用)", re.I)
+_DESKTOP_TARGET = re.compile(
+    r"\b(?:native (?:desktop |windows )?(?:app(?:lication)?|dialog|window)|desktop (?:app(?:lication)?|window)"
+    r"|(?:windows|system|os) (?:file |save as |open file )?(?:dialog|picker)|notepad(?:\.exe)?(?!\.\w)"
+    r"|windows (?:taskbar|start menu))\b"
+    r"|(?:原生|桌面)(?:应用|窗口|程序)|记事本(?:窗口)?|(?:系统|Windows)\s*(?:文件|另存为)?(?:对话框|选择器)", re.I)
+_APP_LAUNCH = re.compile(_COURTESY + r"open\s+(?:the\s+)?(?:notepad(?:\.exe)?|(?:native|desktop) app(?:lication)?)\b"
+                         r"|^\s*(?:请)?打开(?:记事本|桌面应用|原生应用)", re.I)
+DESKTOP_INPUT = ("Native Computer Use has no built-in desktop driver. "
+                 "Can you perform the native window step and tell me its visible result so I can continue?")
 _EXPORT = re.compile(r"\b(?:export|download|save (?:the|this) (?:table|query|results?|csv))\b", re.I)
 _RESULT_CHANGE = re.compile(r"\b(?:(?:run|execute|rerun)\b.*\bquery|(?:apply|change|select)\b.*\bfilter)\b"
                             r"|(?:运行|执行|重跑|跑).*查询", re.I | re.S)
@@ -73,11 +87,13 @@ def _same_page(expected, observed):
 
 
 class ReadRecovery:
-    def __init__(self, kind, *, expected_url="", issue_number=None, app=None, requires_fresh=False, paths=()):
+    def __init__(self, kind, *, expected_url="", issue_number=None, app=None, requires_fresh=False, paths=(),
+                 requires_desktop=False):
         self.kind, self.routes = kind, ()
         self.expected_url, self.issue_number = expected_url, issue_number
         self.app = app
         self.requires_fresh = requires_fresh
+        self.requires_desktop = requires_desktop
         self.expected_paths, self.saved_paths = set(paths), set()
         self.action_baselines = set()
         self.page_seen = not expected_url
@@ -94,6 +110,19 @@ class ReadRecovery:
         if not isinstance(prompt, str):
             return None
         prompt = prompt.split("\n\n[Workspace context]\n", 1)[0].strip()
+        clauses = _ACTION_CLAUSES.split(prompt)
+        native = [clause for clause in clauses if _DESKTOP_COMMAND.match(clause) and _DESKTOP_TARGET.search(clause)
+                  and not re.search(r"\b(?:about|documentation|explain)\b|关于|文档", clause, re.I)]
+        if native and not (len([c for c in clauses if c.strip()]) == 1 and _APP_LAUNCH.match(prompt)
+                           and not re.search(r"\b(?:window|dialog|click|type|inspect|read)\b|窗口|点击|输入|查看", prompt, re.I)):
+            # A page observation can complete a separate web step only. It cannot verify a native window.
+            other_steps = " and then ".join(clause for clause in clauses if clause.strip() and clause not in native)
+            if other_steps:
+                page = cls.for_request(other_steps, tools, browser_url, app_urls=app_urls)
+                if page and page.kind.startswith("browser"):
+                    page.requires_desktop = True
+                    return page
+            return cls("native desktop")
         request = None
         if "web_search" in tools and _WEB.match(prompt):
             request = cls("web search")
@@ -133,7 +162,7 @@ class ReadRecovery:
                               app=app, requires_fresh=fresh, paths=paths)
                 if not request.expected_url and _QUERYBENCH.search(prompt):
                     request.app = "querybench"
-                    request.problem = "Give the running QueryBench URL or select its existing local app preset."
+                    request.problem = "What is the URL of the running QueryBench instance? You can also select its existing local app preset."
         if request:
             request.refresh(tools, browser_url)
         return request
@@ -142,9 +171,16 @@ class ReadRecovery:
     def reference(self):
         return self.expected_url or (f"#{self.issue_number}" if self.issue_number is not None else "")
 
+    @property
+    def waiting_for_desktop(self):
+        return self.kind == "native desktop" or (self.requires_desktop and "confirmed" in self.observed.values())
+
     def pending_request(self):
+        if self.waiting_for_desktop:
+            return {"kind": "native desktop"}
         return {"kind": self.kind, "expected_url": self.expected_url, "issue_number": self.issue_number,
-                "app": self.app, "requires_fresh": self.requires_fresh, "paths": sorted(self.expected_paths)}
+                "app": self.app, "requires_fresh": self.requires_fresh, "paths": sorted(self.expected_paths),
+                "requires_desktop": self.requires_desktop}
 
     @classmethod
     def resume_after_input(cls, messages, tools, browser_url):
@@ -155,17 +191,24 @@ class ReadRecovery:
             return None
         answer = messages[-1]["content"].split("\n\n[Workspace context]\n", 1)[0].strip()
         request = cls(**pending)
-        if request.kind.startswith("browser") and not request.expected_url and _PAGE_URL.fullmatch(answer):
-            request.expected_url = answer
+        explicit = messages[-1].get("_explicit_answer") and messages[-1].get("_input_answer")
+        if request.kind == "native desktop":
+            # A user may report an observation from an application with no installed driver.
+            return request if _RESUME_REPLY.fullmatch(answer) else None
+        urls = _PAGE_URL.findall(answer)
+        if request.kind.startswith("browser") and not request.expected_url and len(urls) == 1:
+            request.expected_url = urls[0].rstrip(".,;!。！？")
         elif request.kind == "GitHub issue" and not request.reference and re.fullmatch(r"#?[1-9]\d{0,9}", answer):
             request.issue_number = int(answer.lstrip("#"))
-        elif not _RESUME_REPLY.fullmatch(answer):
+        elif not explicit and not _RESUME_REPLY.fullmatch(answer):
             return None
         request.refresh(tools, browser_url)
         return request
 
     def refresh(self, tools, browser_url):
-        if self.kind == "web search":
+        if self.kind == "native desktop":
+            routes = ()
+        elif self.kind == "web search":
             routes = ("web_search", "web_search_alternate")
         elif self.kind == "GitHub issue":
             browser_route = "" if not self.expected_url else (
@@ -205,6 +248,9 @@ class ReadRecovery:
         return reference.removeprefix("#") == str(self.issue_number)
 
     def validate_target(self, name, args, browser_url, app_urls):
+        if self.waiting_for_desktop and name in {
+                "computer_open", "computer_observe", "computer_act", "computer_wait", "computer_download"}:
+            raise HarnessError("desktop_driver_unavailable", DESKTOP_INPUT, "tool")
         if self.kind == "GitHub issue" and name == "read_github_issue" and self.reference:
             if not self.matches_issue(args.get("reference")):
                 raise HarnessError("issue_target_mismatch", f"Use the requested issue reference {self.reference}.", "tool")
@@ -216,6 +262,11 @@ class ReadRecovery:
 
     def record(self, name, output, args=None, *, browser_url=""):
         args = args or {}
+        if self.kind == "native desktop":
+            if not output["ok"] and output["error"]["code"] in _STOP_ERRORS:
+                self.blocked = True
+                self.problem = output["error"]["message"]
+            return
         if name == "computer_act" and self.requires_fresh and output["ok"] and isinstance(args.get("observation"), int):
             self.action_baselines.add(args["observation"])
             self.observed[name] = "performed"
@@ -236,6 +287,7 @@ class ReadRecovery:
         result = output["result"]
         if name in {"computer_open", "computer_act"}:
             self.observed[name] = "ready" if name == "computer_open" else "performed"
+            self.problem = ""
             return
         if name == "web_search":
             useful = bool(result.get("results"))
@@ -263,21 +315,26 @@ class ReadRecovery:
                       if self.kind == "browser export" else self.page_seen)
             useful &= self.fresh if self.requires_fresh else True
         self.observed[route] = "confirmed" if useful else "no_matching_evidence"
-        self.confirmed |= useful
+        self.confirmed |= useful and not self.requires_desktop
         if useful and self.kind == "GitHub issue":
             self.issue_source = result
 
     def guidance(self):
+        if self.kind == "native desktop":
+            return ("The request includes a native desktop step. The browser_use_* tools can handle separately requested "
+                    "web page work only. Ask for the native window result before claiming the whole task is done.")
+        if self.waiting_for_desktop:
+            return "The web step has matching evidence. Ask the operator for the native window result."
         if self.kind == "GitHub issue" and self.reference and self.routes:
             return f"The requested GitHub issue is {self.reference}. Read it before answering and cite the verified source."
         if self.kind.startswith("browser") and self.routes == ("computer_open",):
             if self.app:
-                return f"Open the requested configured app {self.app} with computer_open and verify the page result."
-            return "Start the requested browser task with computer_open and then verify the page result."
+                return f"Open the requested configured app {self.app} with browser_use_open and verify the page result."
+            return "Start the requested browser task with browser_use_open and then verify the page result."
         return ""
 
     def next_route(self):
-        if self.confirmed or self.blocked:
+        if self.confirmed or self.blocked or self.waiting_for_desktop:
             return ""
         return next((name for name in self.routes if name not in self.observed and name not in self.guided), "")
 
@@ -291,12 +348,12 @@ class ReadRecovery:
         if self.kind == "web search":
             return "Use web_search for the requested lookup before answering and cite the matching source."
         if self.kind == "GitHub issue":
-            return f"Use {route} to read {self.reference} and verify the issue at its source before answering."
-        return (f"Use {route} to continue the requested browser task. Observe current controls, confirm a fresh result "
+            return f"Use {BROWSER_TOOL_NAMES.get(route, route)} to read {self.reference} and verify the issue at its source before answering."
+        return (f"Use {BROWSER_TOOL_NAMES.get(route, route)} to continue the requested browser task. Observe current controls, confirm a fresh result "
                 "after the query, and use a verified download receipt for a requested export.")
 
     def read_fallback(self):
-        if self.confirmed or self.blocked:
+        if self.confirmed or self.blocked or self.waiting_for_desktop:
             return None
         if self.search_query and "web_search_alternate" in self.routes and "web_search_alternate" not in self.observed:
             return "web_search", {"query": self.search_query, "alternate": True}
@@ -325,6 +382,8 @@ class ReadRecovery:
     def failure(self, mode=None):
         if self.problem:
             return self.problem
+        if self.waiting_for_desktop:
+            return DESKTOP_INPUT
         if self.kind == "GitHub issue" and not self.reference:
             return "Which GitHub issue should I read? Enter its URL or a number from this workspace's origin."
         if mode == "disabled":

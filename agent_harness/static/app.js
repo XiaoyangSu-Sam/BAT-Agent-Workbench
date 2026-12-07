@@ -8,7 +8,8 @@ async function enterWorkbench(){
   boardInitialized=true;
   const sessions = await listSessions();
   const saved = sessionStorage.getItem("bat.session." + config.workspace) ?? localStorage.getItem("bat.session");
-  if (generation === entryGeneration && $("rolePicker").value === entryRole && !$("prompt").value.trim()) {
+  if (generation === entryGeneration && $("rolePicker").value === entryRole && !$("prompt").value.trim() &&
+      !teamWorkbench.visible() && !$("teamsDialog").open) {
    if(sessionRecords.some(s=>s.id===saved))await loadSession(saved);
    else if(saved !== "" && sessions.length)await loadSession(sessions[0].id);
    else await loadSession(null,sessionStorage.getItem(newChatRoleKey()) || entryRole || "general");
@@ -22,6 +23,8 @@ async function send(event){
  if (await slashCommands.consumeAgentCommand()) return;
  const goalAction=goalUI.control(prompt);
  if(goalAction){await goalUI.command(goalAction,true);return;}
+ const question=questionCards.current();
+ if(question && !prompt.startsWith("/")){await sendQuestionAnswer(question,prompt,true);return;}
  if(busy&&runId){await sendRunMessage(prompt);return;}
  if(busy||submitting||savingApprovalMode)return;
  const modelId=agentWorkbench.current()?.model_id||$("model").value;
@@ -45,6 +48,45 @@ async function send(event){
  finally{submitting=false;}
  if(submittedGeneration!==undefined)await poll(submittedGeneration);
 }
+async function sendQuestionAnswer(request, content, fromComposer=false){
+ if(submitting || !content || questionCards.current()?.run_id!==request.run_id)return;
+ if(hasDirty()&&!textOnlyModel(questionCards.modelId())){
+  error("Save your open files so the agent can work with your latest changes.");return;
+ }
+ const owner=sessionId, mine=generation, workspace=config.workspace_revision;
+ const current=()=>owner===sessionId && mine===generation && workspace===config.workspace_revision;
+ let resumed, stale;
+ submitting=true;
+ questionCards.sending(request,true);
+ error("");
+ try{
+  const result=await api("/sessions/"+encodeURIComponent(owner)+"/input",{
+   run_id:request.run_id,message_id:questionCards.requestId(request,content),content
+  });
+  if(!current())return;
+  if(result.delivery!=="answer" || !result.run_id)throw new Error("The question could not be confirmed. Reload this conversation to check its status.");
+  if(fromComposer && $("prompt").value.trim()===content){
+   $("prompt").value="";$("prompt").dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  questionCards.record(request,content);
+  resetRun();runId=result.run_id;resumed=++generation;setBusy(true);setRunStatus("running");
+  scrollChat();
+ }catch(err){
+  if(current()){
+   questionCards.sending(request,false);
+   if(err.code==="run_input_closed" || err.status===404)stale=err.message;
+   else error(err.message);
+  }
+ }finally{submitting=false;goalUI.updateSend();}
+ if(stale && current()){
+  try{await loadSession(owner,undefined,false,false,true);}
+  catch(err){if(sessionId===owner)error(err.message);return;}
+  if(sessionId===owner && workspace===config.workspace_revision)error(stale);
+ }else if(resumed!==undefined){
+  listSessions().catch(err=>{if(resumed===generation)error(err.message);});
+  await poll(resumed);
+ }
+}
 async function sendRunMessage(content){
  if(submitting)return;
  const target=runId, mine=generation, delivery=$("runMessageTiming").value;
@@ -57,7 +99,7 @@ async function sendRunMessage(content){
   pendingRunMessage=null;
   if(mine!==generation)return;
   if($("prompt").value.trim()===content){$("prompt").value="";window.refreshComposer?.();saveComposerDraft();}
-  communication("sending",delivery==="steer"?"Correction queued":"Message queued for after success");
+  communication("sending",queuedMessageLabel(delivery));
  }catch(err){if(mine===generation)error(err.message);}
  finally{submitting=false;goalUI.updateSend();}
 }

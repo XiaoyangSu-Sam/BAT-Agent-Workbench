@@ -1,4 +1,4 @@
-#requestDialog { width:min(680px,92vw); max-height:88vh; overflow:auto; }
+#requestDialog { width:min(680px,92vw); max-height:88%; overflow:auto; }
 #requestDialog h2 { margin:0; }
 #requestDialog section { margin:1rem 0; }
 #requestDialog h3, #requestDialog h4 { margin:.5rem 0; }

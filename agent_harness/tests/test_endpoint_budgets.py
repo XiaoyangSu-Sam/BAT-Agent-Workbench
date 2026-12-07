@@ -71,8 +71,13 @@ def test_budget_fits_retained_history_and_native_schemas(settings, skills):
         return httpx.Response(200, json=response("Ready."))
 
     manager, session = start_chat(settings, skills, config, handle)
+    # Size the history against the current native catalog, leaving about 1,000 output tokens.
+    probe = run(manager, manager.create_session()["id"], "Continue.")
+    assert probe["status"] == "completed", probe["error"]
+    baseline = request_chars(received.pop())
     history = [{"role": "user", "content": "Keep the orchard name."},
-               {"role": "assistant", "content": "An earlier observation. " * 740}]
+               {"role": "assistant", "content": "An earlier observation. "}]
+    history[1]["content"] += "x" * (45000 - baseline - len(json.dumps(history)))
     manager.store.save_messages(session, history)
     report = run(manager, session, "Continue.")
     assert report["status"] == "completed", report["error"]
@@ -82,7 +87,8 @@ def test_budget_fits_retained_history_and_native_schemas(settings, skills):
     assert body["tools"] and history[1] in body["messages"]
     assert observed["characters"] == request_chars(body)
     assert observed["model_context_window"] == 16000
-    assert 0 < body["max_tokens"] == observed["reserved_output_tokens"] == 16000 - observed["estimated_prompt_tokens"]
+    assert 512 < body["max_tokens"] < 1100
+    assert body["max_tokens"] == observed["reserved_output_tokens"] == 16000 - observed["estimated_prompt_tokens"]
 
 
 def test_mismatched_model_or_route_ignores_old_limits_and_parameter_list():

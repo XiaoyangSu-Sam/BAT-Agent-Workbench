@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from ..errors import HarnessError
+from .compaction import fit_text
 
 
 _NEXT_ACTION = (
@@ -17,6 +18,131 @@ _INPUT_DIRECTIVE = re.compile(
     r"(?:please (?:provide|supply|choose|select|confirm|authorize|approve|specify)\b|"
     r"请(?:提供|确认|授权|选择|告知|指定))", re.I
 )
+
+_SHORT_REPLIES = {"type": "array", "maxItems": 4, "items": {"type": "string", "maxLength": 160}}
+ASK_USER = {
+    "type": "function",
+    "function": {
+        "name": "ask_user",
+        "description": "Pause this task and ask one concrete question when a necessary fact or decision is missing. "
+                       "Check relevant available evidence first. Call this alone. Runtime action approvals remain separate.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "minLength": 1, "maxLength": 2000},
+                "options": {**_SHORT_REPLIES, "description": "Possible answers. Free text is always allowed."},
+                "follow_up_suggestions": {**_SHORT_REPLIES, "description": "Optional next prompts for the user "
+                                                                          "after they answer this question."},
+            },
+            "required": ["question"], "additionalProperties": False,
+        },
+    },
+}
+
+
+def short_replies(values):
+    """Keep complete, distinct, single-line text for optional reply buttons."""
+    if not isinstance(values, list):
+        return []
+    replies = []
+    for value in values:
+        if isinstance(value, str):
+            value = value.strip()
+            if 0 < len(value) <= 160 and len(value.splitlines()) == 1 and value not in replies:
+                replies.append(value)
+                if len(replies) == 4:
+                    break
+    return replies
+
+
+def question_from_calls(calls):
+    questions = {}
+    for call in calls:
+        if call["function"]["name"] != "ask_user":
+            continue
+        try:
+            args = json.loads(call["function"]["arguments"])
+            if not isinstance(args, dict) or args.keys() - {"question", "options", "follow_up_suggestions"}:
+                raise ValueError()
+            question = args.get("question")
+            if not isinstance(question, str) or not 1 <= len(question.strip()) <= 2000:
+                raise ValueError()
+        except (ValueError, TypeError) as exc:
+            raise HarnessError("invalid_tool_arguments",
+                               "ask_user requires one nonempty question of at most 2,000 characters.", "tool") from exc
+        question = question.strip()
+        details = questions.setdefault(question, {})
+        for key in ("options", "follow_up_suggestions"):
+            if key not in details and (replies := short_replies(args.get(key))):
+                details[key] = replies
+    grouped = "\n".join(questions)
+    if len(grouped) > 2000:
+        grouped = next(iter(questions))
+    # A button can answer one question. A grouped question needs a free-text response.
+    return grouped, questions.get(grouped, {})
+
+
+def direct_question(text):
+    """Keep the operator-facing question even when the provider explains its uncertainty first."""
+    if not isinstance(text, str):
+        return ""
+    paragraphs = re.split(r"\n\s*\n", text.strip())
+    if (len(paragraphs) >= 2 and re.search(r":\s*\n[ \t]*(?:[-*]|\d+[.)])\s+\S", paragraphs[-2])
+            and re.match(r"(?:please )?(?:reply|respond) with your (?:choice|selection) "
+                         r"(?:so|before) (?:I|we) can\b", paragraphs[-1], re.I)):
+        return "\n\n".join(paragraphs[-2:])
+    text = requested_input(text)
+    if _INPUT_DIRECTIVE.match(text):
+        return text
+    sentence = re.split(r"(?<=[?？])(?:\s+|$)|(?<=？)", text, maxsplit=1)[0]
+    if not sentence.endswith(("?", "？")):
+        return ""
+    if re.match(r"^(?:which|what|where|when|how)\b[^.!?\n]*\b(?:should (?:I|we)|do you (?:want|prefer)|"
+                r"would you (?:like|prefer)|is (?:the|your))\b|^(?:could|can|would) you (?:please )?"
+                r"(?:provide|specify|choose|clarify|confirm|share|tell me)\b|^(?:should I|请问|你希望|您希望|我应该|"
+                r"需要我|你想|您想)", sentence, re.I):
+        options = text[len(sentence):].lstrip()
+        return text if re.match(r"(?:[-*]|\d+[.)])\s+", options) else sentence
+    return ""
+
+
+_MISSING_FACT = re.compile(
+    r"(?:I (?:cannot|can't|can’t|am unable to) (?:proceed|continue|complete|finish)\b[^.!?\n]{0,80}? because "
+    r"(?P<missing>[^.!?\n]{1,150}?) (?:is|was|has been) (?:missing|unspecified|not (?:provided|specified))"
+    r"|I (?:cannot|can't|can’t) (?:proceed|continue|complete|finish)\b[^.!?\n]{0,80}? without "
+    r"(?P<without>[^.!?\n]{1,150})"
+    r"|I (?:still )?need (?:to know )?(?P<need>[^.!?\n]{1,150}?) (?:before I can|to) "
+    r"(?:continue|proceed|finish|complete)\b[^.!?\n]{0,60})[.!]?", re.I)
+
+
+def missing_input_question(text):
+    """Turn an explicit statement of a missing prerequisite into a request for that fact."""
+    if not isinstance(text, str):
+        return ""
+    match = _MISSING_FACT.fullmatch(text.strip())
+    if not match:
+        return ""
+    fact = next(value for value in match.groups() if value).strip()
+    if re.search(r"\b(?:password|secret|api key|access token)\b", fact, re.I):
+        return "Could you configure the required credential in the connection settings and tell me when it is ready?"
+    return f"Could you provide {fact}?"
+
+
+def continuation_content(messages, user, context_chars):
+    """Reconstruct this chain of accepted replies from the session, including after compaction."""
+    pending = user["_input_answer"]
+    by_run = {m["_input_answer"]["run_id"]: m for m in messages if m.get("_input_answer")}
+    answers = []
+    current = by_run.get(pending.get("parent_run_id"))
+    while current:
+        previous = current["_input_answer"]
+        by_run.pop(previous["run_id"], None)
+        answers.append(f"Question: {previous['question']}\nUser reply: {current['content']}")
+        current = by_run.get(previous.get("parent_run_id"))
+    previous_context = "\n\n".join(["Original task: " + pending["objective"], *reversed(answers),
+                                     "Question: " + pending["question"]])
+    # The transcript retains exact earlier answers; leave room for the latest answer and effective schemas.
+    return fit_text(previous_context, min(context_chars // 8, 10000)) + "\n\nUser reply: " + user["content"]
 
 
 def requested_input(text):
@@ -42,6 +168,12 @@ class TaskRecovery:
         self.question = ""
         self.failure_step = None
         self.failed_tool = ""
+        self.missing_file = ""
+        self.file_check = ""
+        self.file_options = []
+
+    def file_question(self):
+        return f"Which workspace file should I use in place of {self.missing_file}?"
 
     @staticmethod
     def signature(name, args):
@@ -80,7 +212,16 @@ class TaskRecovery:
     def record(self, name, args, kind, output, *, step=None):
         if self.diagnostic and self.diagnostic[0] == name and isinstance(args, dict):
             # Probing a prerequisite does not deliver the original task.
-            self.diagnostics_run.add(self.signature(name, args))
+            signature = self.signature(name, args)
+            self.diagnostics_run.add(signature)
+            if self.missing_file and signature == self.signature(*self.diagnostic) and output.get("ok"):
+                files = output["result"].get("files")
+                if isinstance(files, list):
+                    count = len(files)
+                    self.file_check = f"The folder check returned {count} visible file{'s' if count != 1 else ''}."
+                    self.file_options = short_replies(files) if count <= 4 else []
+                    if not self.question:
+                        self.question = self.file_question()
             return
         if self.uncertain:
             # A changed control token, file version or ticket is not a receipt for the original effect.
@@ -111,6 +252,9 @@ class TaskRecovery:
             self.problem = f"{name}: {error['message']}"
             self.failure_step, self.failed_tool = step, name
             self.diagnostic = None
+            self.missing_file = ""
+            self.file_check = ""
+            self.file_options = []
             self.uncertain = uncertain
             if uncertain and name in {"computer_act", "computer_download"}:
                 self.diagnostic = ("computer_observe", {})
@@ -120,6 +264,7 @@ class TaskRecovery:
             if isinstance(path, str):
                 if name in {"read_file", "read_document"} and error.get("code") == "file_not_found":
                     self.diagnostic = ("list_files", {"path": str(Path(path).parent)})
+                    self.missing_file = path
                 if name in {"write_file", "edit_file"} and error.get("code") == "file_conflict":
                     self.diagnostic = ("read_file", {"path": path})
         else:
@@ -131,8 +276,16 @@ class TaskRecovery:
                 self.diagnostics_run.clear()
             self.problem = ""
             self.question = ""
+            self.file_check = ""
+            self.file_options = []
             self.reconsidered = False
             self.diagnostic = None
 
     def guidance(self):
-        return _NEXT_ACTION if self.problem else ""
+        if not self.problem:
+            return ""
+        if self.reconsidered:
+            return (_NEXT_ACTION + " Your previous reply left the tool failure unresolved. Choose the next specific tool "
+                    "and arguments using the observed result, or ask for the missing information. If neither "
+                    "can advance the task, describe the verified blocker.")
+        return _NEXT_ACTION

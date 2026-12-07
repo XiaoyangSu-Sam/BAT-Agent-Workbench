@@ -1,7 +1,10 @@
 "use strict";
 
 window.operationalBrowser = (() => {
- const browserTools = new Set(["computer_open", "computer_observe", "computer_act", "computer_wait", "computer_download"]);
+ const verbs = ["open", "observe", "act", "wait", "download"];
+ const browserTools = new Set(verbs.map(verb => "browser_use_" + verb));
+ const legacyNames = new Map(verbs.map(verb => ["computer_" + verb, "browser_use_" + verb]));
+ function publicToolName(name) { return legacyNames.get(name) || name; }
  const approvals = new Map();
  let controls = [], lastTool, revision = 0, changing = false;
 
@@ -14,6 +17,13 @@ window.operationalBrowser = (() => {
 
  function targets(detail, tool) {
   return [detail, tool].filter(Boolean);
+ }
+
+ function runtimeApprovalText(data) {
+  const args = data.arguments;
+  if (publicToolName(data.name) !== "browser_use_open" || !args?.browser_python) return "";
+  const action = args.install_dependency ? "Install " + args.install_dependency + " in " : "Run the browser with ";
+  return action + args.browser_python + " and open " + (args.url || args.app) + ".";
  }
 
  function approval(data, detail, tool) {
@@ -32,6 +42,8 @@ window.operationalBrowser = (() => {
    const actions = el("div", undefined, "computer-use-actions");
    actions.append(button("Decline", () => choose(false)), button("Approve once", () => choose(true), "primary"));
    form.append(el("p", "Approval required"));
+   const runtimeText = runtimeApprovalText(data);
+   if (runtimeText) form.append(el("p", runtimeText));
    if (host === tool && data.operation_preview) form.append(el("pre", JSON.stringify(data.operation_preview, null, 2)));
    form.append(actions);
    host.append(form);
@@ -41,7 +53,7 @@ window.operationalBrowser = (() => {
  }
 
  function path(id) {
-  return "/sessions/" + encodeURIComponent(id) + "/computer-use";
+  return "/sessions/" + encodeURIComponent(id) + "/browser-use";
  }
 
  function clearControls() {
@@ -138,13 +150,14 @@ window.operationalBrowser = (() => {
 
  function render(event, detail, tool, initial) {
   const data = event.data;
-  if (data.name && browserTools.has(data.name) && tool) lastTool = tool;
-  if (event.type === "approval_required" && browserTools.has(data.name)) approval(data, detail, tool);
+  const name = publicToolName(data.name);
+  if (browserTools.has(name) && tool) lastTool = tool;
+  if (event.type === "approval_required" && browserTools.has(name)) approval(data, detail, tool);
   if (event.type === "approval_resolved") {
    for (const panel of approvals.get(data.approval_id) || []) panel.remove();
    approvals.delete(data.approval_id);
   }
-  if (event.type === "tool_result" && data.name === "computer_open") {
+  if (event.type === "tool_result" && name === "browser_use_open") {
    if (data.ok) attachSession(data.result, detail, tool, initial);
    else if (!initial && tool) tool.open = true;
   } else if (event.type === "computer_state") {
@@ -164,5 +177,5 @@ window.operationalBrowser = (() => {
  }
 
  window.addEventListener("focus", () => refresh());
- return {render, reset};
+ return {render, reset, runtimeApprovalText, publicToolName};
 })();

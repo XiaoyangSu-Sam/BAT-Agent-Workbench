@@ -10,6 +10,61 @@ from jsonschema import Draft202012Validator
 from agent_harness.errors import HarnessError
 
 
+def test_browser_api_alias_and_separate_native_desktop_status(settings):
+    from agent_harness.tests.test_workbench import client_for
+
+    with client_for(settings.root) as client:
+        session = client.post("/api/sessions", json={}).json()["id"]
+        base = f"/api/sessions/{session}"
+        assert client.get(base + "/browser-use").json() == {"state": "closed"}
+        assert client.get(base + "/computer-use").json() == {"state": "closed"}
+        assert client.get(base + "/desktop-use").json() == {
+            "surface": "native_desktop", "available": False, "reason": "desktop_driver_unavailable"}
+        assert client.get("/api/sessions/nonexistent/desktop-use").status_code != 200
+
+
+def test_native_window_never_uses_an_unrelated_page_receipt():
+    from agent_harness.runtime.read_recovery import ReadRecovery
+
+    tools = {"computer_open", "computer_observe", "computer_act"}
+    url = "http://localhost:8894/"
+    for prompt in ("Click Save in the native Windows dialog.", "请点击系统文件对话框里的按钮。"):
+        native = ReadRecovery.for_request(prompt, tools, url)
+        assert native.kind == "native desktop" and not native.routes
+        with pytest.raises(HarnessError, match="native window"):
+            native.validate_target("computer_act", {}, url, {})
+        assert not native.confirmed and "?" in native.failure()
+
+    mixed = ReadRecovery.for_request(f"Open {url} and then click OK in the Windows file dialog.", {"computer_open"})
+    assert mixed.followup() and mixed.read_fallback() == ("computer_open", {"url": url})
+    mixed.validate_target("computer_open", {"url": url}, "", {})
+    mixed.refresh(tools, url)
+    mixed.record("computer_observe", {"ok": True, "result": {"url": url, "text": "ok"}}, browser_url=url)
+    assert not mixed.confirmed and mixed.observed["computer_observe"] == "confirmed" and not mixed.read_fallback()
+    assert mixed.pending_request() == {"kind": "native desktop"}
+    def resume(answer):
+        messages = [{"role": "assistant", "_pending_read": mixed.pending_request()},
+                    {"role": "user", "content": answer, "_explicit_answer": True, "_input_answer": "previous-run"}]
+        return ReadRecovery.resume_after_input(messages, tools, url)
+    assert resume("continue").waiting_for_desktop
+    assert resume("The native dialog now shows three matches.") is None
+    with pytest.raises(HarnessError):
+        mixed.validate_target("computer_open", {"url": "http://localhost:4444/"}, "", {})
+    assert ReadRecovery.for_request(f"Read the page about native desktop applications at {url}", tools).kind == "browser result"
+    assert ReadRecovery.for_request("Open Notepad from the CLI.", tools) is None
+    assert ReadRecovery.for_request("Read notepad.txt in the workspace.", tools) is None
+
+
+def test_chat_waits_for_native_result_instead_of_dispatching_an_unrequested_page(settings, skills):
+    from agent_harness.tests.test_task_recovery import run_chat
+
+    run, reply, _ = run_chat(settings, skills, "Click OK in the Windows file dialog.", [
+        ("computer_open", {"url": "http://localhost:8901/"}), "Done.",
+    ])
+    assert run["status"] == "needs_input" and "native window" in reply and "?" in reply
+    assert not any(e["type"] == "tool_started" and e["data"]["name"] == "computer_open" for e in run["events"])
+
+
 def test_visible_browser_returns_fresh_results_and_saves_the_requested_file(tmp_path):
     pytest.importorskip("playwright.async_api")
     from agent_harness import operational_browser

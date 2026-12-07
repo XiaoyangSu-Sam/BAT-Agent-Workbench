@@ -2,21 +2,19 @@
 
 ## Update an existing checkout
 
-Place the downloaded migration ZIP and its checksum together outside the destination checkout. Give Copilot their local directory and paste the following instruction into VS Code.
+Extract the migration ZIP inside the destination repository and paste this instruction into Copilot.
 
 ```text
-Upgrade the destination Agent Lab repository to v0.13.2 offline using the local BAT-Agent-migration-v0.13.2.zip and its adjacent .sha256 file. Read the destination AGENTS.md, inspect Git status and verify the installed source version. Compare the archive SHA-256 before extracting it to a fresh sibling directory. Use the existing approved Python to run package_tools.py verify on the extracted directory. Read START-HERE.md and CHANGES.txt.
+Upgrade this checkout to Agent Lab v0.13.3. I already extracted BAT-Agent-migration-v0.13.3.zip inside the repository. Find its LOCAL-PACKAGE.json (version 0.13.3), including nested and Git-ignored folders. Read START-HERE.md, the destination instructions, Git status and the installed version.
 
-For v0.13.1, apply only stages/M15. For an older supported baseline, use the sequence in START-HERE.md. Work in a destination-owned development checkout. Use portable_update.py to preview each stage and review overlaps in a separate merge directory. Preview the resolved changes, then apply with a separate rollback backup for each stage. This is a source-only upgrade. Omit --database and leave production shutdown, runtime backups and restart to the operator.
+For v0.13.2, use stages/M16/UPDATE.json, including when Browser Hotfix 1 was applied in full or in part. For an older supported version, start at its matching stage in LOCAL-PACKAGE.json and work forward through M16. Use the listed patches and reference/ to merge the missing changes into the destination's own source, prompts, assets, dependency declarations and tests. Check each hunk against local behavior. Preserve the existing UI, company-specific edits, local configuration, credentials and runtime data. Keep all runtime paths independent of the extracted folder.
 
-Merge the shared source, prompts, agent and Skill definitions and resources, UI assets, configuration templates, dependency declarations and tests into tracked destination paths. Record this rule in the destination AGENTS.md and use its normal Git review and commit process. Preserve receiver-specific changes, config/model.yaml, credentials, private agents and Skills, workspaces, chats and runtime data in their usual stores. Use the installed approved environment for this upgrade.
+Work directly in the current checkout. Leave the Git index as found. Do not back up, stash, stage, commit, push or run portable_update.py. Check all affected files, including new ones, for unresolved conflicts, syntax and import errors. Use the approved environment for focused technical tests and any applicable frontend build. Start the app with disposable runtime data and verify /health reports 0.13.3. Fix migration errors and rerun affected checks. I will test the business workflows myself.
 
-Verify a fresh checkout of the destination commit with the ZIP, extraction, merge directory and source checkout unavailable. Use the approved Python, a disposable runtime root and a free loopback port. Run scripts/check_environment.py, confirm /health reports 0.13.2 and run the short current-tool and same-chat recovery checks in START-HERE.md. Leave the real application checks for the operator after the upgrade.
-
-Report the destination commit, applied stages, conflicts, health version, observed results, skips and remaining operator checks. Keep the rollback backups separately. The transfer files can be removed after acceptance.
+Report changes, reconciled overlaps, checks actually run and any remaining blocker. Ask only if a specific decision or missing input still blocks you after inspecting the local package and checkout.
 ```
 
-The package includes the local merge and rollback tools, stage inventories and verification steps. [v0.13.2 migration guide](docs/updates/v0.13.2.md)
+See the [v0.13.3 migration guide](docs/updates/v0.13.3.md) for the release inventory and technical checks.
 
 ## First setup
 

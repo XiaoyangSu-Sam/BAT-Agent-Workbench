@@ -7,6 +7,7 @@ from .processes import ProcessTools
 from .skills import SKILL_PAGE_SIZE
 from .web_search import MAX_QUERY_CHARS, configured_search_provider, fallback_search_provider, web_search
 from ..agent_profiles import AgentProfiles
+from ..browser_controls import BROWSER_TOOL_IDS, BROWSER_TOOL_NAMES
 from ..browser_testing import register_browser_tools
 from ..agent_tools import file_access, register_builder_tools
 from ..errors import HarnessError
@@ -176,7 +177,13 @@ class ToolRegistry:
 
             self._browser_service = operational_browsers
             self._browser_scope = (session_id, settings.workspace)
-            register_computer_open(self.add_runtime_tool, operational_browsers, local_browser_apps, *self._browser_scope)
+            runtime_recovery = None
+            if local_code and (profile is None or {"list_files", "read_file"} <= grants):
+                from ..browser_runtime import BrowserRuntimeRecovery
+                skill_roots = [item["root"] for item in skills.skills.values()] if profile is None or "read_skill" in grants else []
+                runtime_recovery = BrowserRuntimeRecovery(self.files, skill_roots, self.processes)
+            register_computer_open(self.add_runtime_tool, operational_browsers, local_browser_apps, *self._browser_scope,
+                                   recovery=runtime_recovery)
             self.refresh_operational_browser()
         add("run_python_script", "Execute Python in the workspace, optionally from an installed skill's scripts/.",
             {"path":path,"args":args,"skill_id":string(200)}, ["path"],
@@ -212,10 +219,11 @@ class ToolRegistry:
         return self.entries[name]
 
     def schemas(self):
-        return [{"type":"function","function":{"name":name,"description":e["description"],
+        return [{"type":"function","function":{"name":BROWSER_TOOL_NAMES.get(name, name),"description":e["description"],
                   "parameters":e.get("model_schema", e["schema"])}} for name,e in self.entries.items()]
 
     def validate(self, name, args):
+        name = BROWSER_TOOL_IDS.get(name, name)
         if name not in self.entries:
             raise HarnessError("unknown_tool", "Unknown tool name.", "tool")
         errors = list(Draft202012Validator(self.entries[name]["schema"]).iter_errors(args))
@@ -235,6 +243,7 @@ class ToolRegistry:
         return self.entries[name]
 
     async def call(self, name, args, *, check_current=None):
+        name = BROWSER_TOOL_IDS.get(name, name)
         entry = self.validate(name, args)
         async def invoke():
             if check_current is not None:

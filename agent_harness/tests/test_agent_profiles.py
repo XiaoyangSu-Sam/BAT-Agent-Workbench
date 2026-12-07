@@ -268,7 +268,7 @@ def test_narrow_role_preloads_skill_and_denies_unadvertised_write_in_both_protoc
             self.sent = False
 
         async def complete(self, messages, schemas, emit, tools=True):
-            assert {s["function"]["name"] for s in schemas} == {"read_file", "read_document"}
+            assert {s["function"]["name"] for s in schemas} == {"read_file", "read_document", "ask_user"}
             assert "Read, edit and verify." in messages[0]["content"]
             assert "Trace the flow" in messages[0]["content"]
             if self.sent:

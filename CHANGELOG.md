@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.13.3
+
+- When a model stops after a tool failure, the next attempt receives the observed failure and a request for a concrete next step. Activity records the recovery tool that actually started. A directory listing with multiple possible files can lead to a question with the observed choices and resume the original task after an answer.
+- Ask a clarifying question before acting, answer a waiting session and add information to work already in progress. Question choices, free-text answers and team task continuations stay linked to the original request.
+- Separate Browser Use from native Computer Use. Browser Use retains the existing Edge session, grants and legacy routes. Native desktop availability is reported separately. The release includes the v0.13.2 Browser Hotfix 1 runtime discovery and recovery changes.
+- Integrate the team overview, clarification cards and follow-up actions into the Workbench.
+- Scale the whole Workbench on larger screens so text, controls and panels grow together. Compact layouts retain their normal size.
+- From v0.13.2, apply M16 from the cumulative migration ZIP, including on installations with a partial or complete Browser Hotfix 1. [Migration and checks](docs/updates/v0.13.3.md)
+
 ## v0.13.2
 
 - Ordinary chat and explicit Skills can diagnose a failed tool call, try a permitted alternative and verify the requested result. When the operator needs to decide, the Workbench saves the question and marks the task **Needs your input**. After an uncertain browser action, the agent checks the effect before another change.

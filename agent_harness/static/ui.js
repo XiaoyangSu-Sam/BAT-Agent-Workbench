@@ -107,10 +107,10 @@ function workbenchIcon(name) {
 }
 function error(message){$("error").textContent=message;$("error").classList.toggle("hidden",!message);}
 function positionPopover(anchor, popup) {
- const rect = anchor.getBoundingClientRect(), gap = 5, margin = 8;
- const top = rect.bottom + gap;
- popup.style.left = Math.max(margin, Math.min(rect.right - popup.offsetWidth, innerWidth - popup.offsetWidth - margin)) + "px";
- popup.style.top = (top + popup.offsetHeight < innerHeight - margin ? top : Math.max(margin, rect.top - gap - popup.offsetHeight)) + "px";
+ const rect = anchor.getBoundingClientRect(), scale = workbenchScale(), gap = 5, margin = 8;
+ const top = rect.bottom / scale + gap;
+ popup.style.left = Math.max(margin, Math.min(rect.right / scale - popup.offsetWidth, innerWidth / scale - popup.offsetWidth - margin)) + "px";
+ popup.style.top = (top + popup.offsetHeight < innerHeight / scale - margin ? top : Math.max(margin, rect.top / scale - gap - popup.offsetHeight)) + "px";
 }
 function initPolicyHelp() {
  const button = $("policyHelp"), tip = $("executionPolicyLabel");
@@ -123,18 +123,29 @@ function initPolicyHelp() {
 function authorName(name, id) {
  return name || (id && (agentWorkbench.all().find(agent => agent.id === id)?.name || id)) || "Assistant";
 }
-function addMessage(role,content,reasoning,elapsedMs,author,downloads){
- if(!content&&!reasoning&&!Number.isFinite(elapsedMs))return;const box=el("article",undefined,"message "+role);
- box.append(el("div",role==="user"?"You":author || "Assistant","message-label"));const body=el("div",undefined,"message-body");
- content=(content||"").split("\n\n[Workspace context]\n")[0];
- if(role==="user")body.textContent=content;
- else {
-  BATMarkdown.render(body,content);
-  if(downloads?.length)requestWorkbench.bindDownloads(body,downloads,config.workspace);
+function addMessage(role,content,reasoning,elapsedMs,author,downloads,metadata={}){
+ if(role==="user" && metadata._input_answer){
+  questionCards.record(metadata._input_answer,(content||"").split("\n\n[Workspace context]\n")[0]);
+  scrollChat();return;
  }
- if(role==="assistant"&&Number.isFinite(elapsedMs))box.append(modelTimeElement(elapsedMs));
- if(reasoning)box.append(reasoningElement(reasoning));
- box.append(body);$("messages").append(box);$("welcome").classList.add("hidden");scrollChat();
+ const question=role==="assistant" && questionCards.details(metadata);
+ if(question)content=questionCards.context(content,question.question);
+ if(content||reasoning||Number.isFinite(elapsedMs)){
+  const box=el("article",undefined,"message "+role);
+  box.append(el("div",role==="user"?"You":author || "Assistant","message-label"));const body=el("div",undefined,"message-body");
+  content=(content||"").split("\n\n[Workspace context]\n")[0];
+  if(role==="user")body.textContent=content;
+  else {
+   BATMarkdown.render(body,content);
+   if(downloads?.length)requestWorkbench.bindDownloads(body,downloads,config.workspace);
+  }
+  if(role==="assistant"&&Number.isFinite(elapsedMs))box.append(modelTimeElement(elapsedMs));
+  if(reasoning)box.append(reasoningElement(reasoning));
+  box.append(body);$("messages").append(box);$("welcome").classList.add("hidden");
+ }
+ if(question)questionCards.show(question,author);
+ if(role==="assistant")questionCards.suggestions(metadata._suggestions||metadata.suggestions);
+ scrollChat();
 }
 let followChatEnd = true;
 function scrollChat(){
@@ -424,8 +435,10 @@ async function listSessions(){
 function createDraftSession(title){
  return api("/sessions",{title,approval_mode:draftApprovalMode,role_id:$("rolePicker").value||"general",project_id:chatProjects.draftProject(),workspace:config.workspace});
 }
-function resetRun(){$("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();window.operationalBrowser?.reset();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runMessageTiming").classList.add("hidden");$("runMessageTiming").value="steer";$("unsentRunMessages").classList.add("hidden");$("unsentRunMessages").replaceChildren();setRunStatus("ready");contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
-function clearMessages(){followChatEnd=true;$("messages").replaceChildren();$("welcome").classList.remove("hidden");}
+function resetRun(){
+ if(questionCards.current())questionCards.activate(null);
+ $("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();window.operationalBrowser?.reset();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runMessageTiming").classList.add("hidden");$("runMessageTiming").value="steer";$("unsentRunMessages").classList.add("hidden");$("unsentRunMessages").replaceChildren();setRunStatus("ready");contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
+function clearMessages(){followChatEnd=true;questionCards.reset();$("messages").replaceChildren();$("welcome").classList.remove("hidden");}
 async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged=false, keepTeam=false){if(submitting&&!workspaceChanged)return;$("workArea").classList.remove("history-open");const mine=++generation;
  if(!keepTeam)teamWorkbench.beforeConversation();
  openComposerDraft(id, draftRoleId || $("rolePicker").value || "general");
@@ -441,11 +454,12 @@ async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged
  if(mine!==generation)return;
  openedSession=session;agentWorkbench.showRole(session);
  if(session.team_id)expandedTeams.add(session.team_id);
+ questionCards.activate(session.pending_input,messages.at(-1),runs[0]?.model_id);
  renderTranscriptWithChanges(messages, runs);
  window.issueHandoff?.showOrigin(id);
  window.gitWorkflow?.showReceipts(session.git_receipts);
  await listSessions();
- if(mine===generation&&runs.length){runId=runs[0].id;await poll(++generation,true);}
+ if(mine===generation&&runs.length){runId=runs[0].id;await poll(mine,true);}
  scrollChat();}
 function searchSources(results) {
  const list = el("ol", undefined, "search-sources");
@@ -557,10 +571,13 @@ function showToolResult(id, output) {
  if (output.ok && card.dataset.tool === "save_request_checklist")
   requestWorkbench.addAuditActions(card, output.result, sessionId, config.workspace);
 }
+function queuedMessageLabel(delivery){
+ return {supplement:"Additional information queued for this task",steer:"Correction queued",after_success:"Message queued for after success"}[delivery] || "Message queued";
+}
 function renderEvent(event,initial,modelId){
  events.push(event);$("activityCount").textContent=events.length+" events";after=Math.max(after,event.seq);const d=event.data;
  const detail=el("details",undefined,"event");
- let title=d.name||event.type;
+ let title=window.operationalBrowser?.publicToolName(d.name)||d.name||event.type;
  if(event.type==="skill_model_input"){
   title="Skills in model input · Step "+d.step;
   if(d.provider_attempt)title+=" · Request "+d.provider_attempt;
@@ -569,10 +586,15 @@ function renderEvent(event,initial,modelId){
  if(event.type==="tool_result"&&["read_skill","read_skill_resource"].includes(d.name))
   title=d.ok?"Skill read · "+d.result.skill_id:"Skill read failed";
  if(event.type==="skill_catalog")title="Skill catalog metadata · "+d.count+" entries";
- if(event.type==="run_message_queued")title=d.delivery==="steer"?"Correction queued":"Message queued for after success";
- if(event.type==="run_message_applied")title="Correction applied";
+ if(event.type==="run_message_queued")
+  title=queuedMessageLabel(d.delivery);
+ if(event.type==="run_message_applied"){
+  const delivery=d.delivery || events.find(item=>item.type==="run_message_queued" && item.data.message_id===d.message_id)?.data.delivery;
+  title={supplement:"Additional information applied",steer:"Correction applied"}[delivery] || "Message applied";
+ }
  if(event.type==="search_recovery")title="Web search follow-up";
  if(event.type==="read_recovery")title="Follow-up for " + d.request_kind;
+ if(event.type==="task_recovery")title=d.message || "Task recovery";
  if(event.type==="read_evidence")title=(d.confirmed ? "Verified " : "Unverified ") + d.request_kind;
  if(event.type==="request_audit_handoff")title="Independent audit · Draft revision "+d.revision;
  if(["browser_report","browser_report_returned"].includes(event.type))title="Browser test · "+d.verdict.replaceAll("_", " ");
@@ -652,6 +674,8 @@ function renderEvent(event,initial,modelId){
   if (d.operation_preview) {
    $("approvalText").textContent = (toolLabels[d.name] || d.name) + "\n" + JSON.stringify(d.operation_preview, null, 2);
   }
+  const runtimeText = window.operationalBrowser?.runtimeApprovalText(d);
+  if (runtimeText) $("approvalText").textContent = hub.approvalTarget(d) + runtimeText;
   if (d.name === "web_search") {
    const primary = searchProviderNames[config.web_search_provider], fallback = searchProviderNames[config.web_search_fallback_provider];
    const providers = d.arguments.alternate ? fallback : [primary, fallback && fallback + " if needed"].filter(Boolean).join(", ");
@@ -670,11 +694,13 @@ function renderEvent(event,initial,modelId){
 async function poll(mine,initial=false){
  if(mine!==generation||!runId)return;
  try{const data=await api("/runs/"+runId+"?after="+after);if(mine!==generation)return;
+ let newQuestion;
  for(const event of data.events){
   renderEvent(event,initial,data.model_id);
-  if(!initial&&event.type==="assistant"){
+  if(event.type==="assistant" && (!initial || event.data.pending_input && !questionCards.forRun(runId))){
    const actor = events.find(entry => entry.type === "run_started")?.data;
-   addMessage("assistant",event.data.content,undefined,undefined,authorName(actor?.role_name, actor?.profile_id || actor?.role_id),event.data.request_downloads);
+   if(event.data.pending_input)newQuestion=event.data.pending_input;
+   addMessage("assistant",event.data.content,undefined,undefined,authorName(actor?.role_name, actor?.profile_id || actor?.role_id),event.data.request_downloads,event.data);
   }
  }
  if(!initial && sessionId && data.events.some(event=>event.type==="goal_round"||event.type==="goal_updated"))goalUI.load(sessionId);
@@ -686,6 +712,8 @@ async function poll(mine,initial=false){
   $("approvalCommand").hidden=true;$("approvalCommand").textContent="";
  }
  const active=["running","awaiting_approval","cancelling"].includes(data.status);
+ if(data.status==="needs_input" && !questionCards.current() && (newQuestion || !initial && questionCards.forRun(runId)))
+  questionCards.activate(questionCards.forRun(runId),null,data.model_id);
  const timing=$("runMessageTiming"), steering=Boolean(data.accepts_steering);
  timing.classList.toggle("hidden",!active);
  if(timing.options[0].disabled&&steering)timing.value="steer";

@@ -40,6 +40,8 @@ class StepBudget:
     def __init__(self, limit):
         self.limit, self.used = limit, 0
         self.goal_run, self.goal_policies = None, {}
+        self.historical_goal = None
+        self.resumed_delegates = set()
 
     def claim(self):
         if self.used >= self.limit:
@@ -120,6 +122,51 @@ class RunManager:
     def session(self, session_id):
         return self._check_session(self.store.session(session_id))
 
+    def pending_input(self, session, *, latest_run=None):
+        messages = session["messages"]
+        if not messages or messages[-1]["role"] != "assistant":
+            return None
+        last = messages[-1]
+        pending = last.get("_pending_input")
+        if not pending and not last.get("_pending_read"):
+            return None
+        latest = latest_run or self.store.latest_run(session["id"])
+        if not latest or latest["status"] != "needs_input":
+            return None
+        if pending:
+            # Bound team agents run under their workflow slot with a separate profile ID.
+            roles = (session["role_id"], session["profile_id"] or session["role_id"])
+            if pending["run_id"] != latest["id"] or pending.get("role_id", roles[0]) not in roles:
+                return None
+            return pending
+        # Earlier chats can already have a saved browser or Issue question.
+        objective = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+        return {"run_id": latest["id"], "objective": objective, "question": last["content"]}
+
+    def supplement(self, session_id, run_id, message_id, content):
+        session = self.session(session_id)
+        content = content.strip()
+        if not content:
+            raise HarnessError("invalid_run_message", "Enter the information to add to this chat.", "runtime")
+        if run_id is None:
+            self.store.add_session_note(session_id, message_id, content)
+            return {"message_id": message_id, "delivery": "note", "state": "saved"}
+        run = self.store.run(run_id, 2**63 - 1)
+        if run["session_id"] != session_id or run["chat_cleared"]:
+            raise KeyError(run_id)
+        prior = self.store.delivered_input(run_id, message_id)
+        if prior:
+            if prior["content"] != content or prior["delivery"] not in {"answer", "supplement"}:
+                raise HarnessError("invalid_run_message", "This message ID already has different input.", "runtime")
+            return {"message_id": message_id, "delivery": prior["delivery"], "state": prior["state"],
+                    "run_id": prior["next_run_id"] or run_id}
+        if run["status"] in {"running", "awaiting_approval"}:
+            return {**self.queue_run_message(run_id, message_id, content, "supplement"), "run_id": run_id}
+        if run["status"] != "needs_input":
+            raise HarnessError("run_input_closed", "This run is no longer waiting for this input.", "runtime")
+        resumed = self.start(session_id, content, run["model_id"], answer_to=run_id, input_id=message_id)
+        return {"message_id": message_id, "delivery": "answer", "state": "applied", "run_id": resumed}
+
     def run(self, run_id, after=0):
         run = self.store.run(run_id, after)
         self._check_session(self.store.session_scope(run["session_id"]))
@@ -135,16 +182,17 @@ class RunManager:
 
     def queue_run_message(self, key, message_id, content, delivery):
         self.run(key, 2**63 - 1)
-        if delivery not in {"steer", "after_success"} or not content.strip():
+        if delivery not in {"steer", "supplement", "after_success"} or not content.strip():
             raise HarnessError("invalid_run_message", "Enter a message and choose when to apply it.", "runtime")
         budget = self.budgets.get(key)
-        if delivery == "steer" and budget and budget.goal_run == key:
+        immediate = delivery in {"steer", "supplement"}
+        if immediate and budget and budget.goal_run == key:
             raise HarnessError("run_input_closed", "Use Stop or queue a message for after this goal finishes.", "runtime")
         message, added = self.store.queue_run_message(key, message_id, content.strip(), delivery)
         if added:
             self.store.event(key, "run_message_queued", {"message_id": message_id, "delivery": delivery})
         pending = self.approvals.get(key)
-        if added and delivery == "steer" and pending and not pending.future.done():
+        if added and immediate and pending and not pending.future.done():
             pending.future.set_result(None)
         return message
 
@@ -165,11 +213,21 @@ class RunManager:
         return row is not None
 
     def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=(), followup_parent=None,
-              browser_job=None, browser_binding=None, audit_handoff=None, issue_reference=None):
+              browser_job=None, browser_binding=None, audit_handoff=None, issue_reference=None, answer_to=None, input_id=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
         direct = handoff is None
+        pending = None
+        if direct and not (goal or browser_job or audit_handoff or followup_parent) and (answer_to or not prompt.lstrip().startswith("/")):
+            pending = self.pending_input(session)
+        if answer_to and (not pending or pending["run_id"] != answer_to):
+            raise HarnessError("run_input_closed", "This question has already been answered or superseded.", "runtime")
+        if pending:
+            if not model_id:
+                model_id = self.store.latest_run(session_id)["model_id"]
+            if not selected_skill_ids:
+                selected_skill_ids = pending.get("skill_ids", ())
         recovery = goal and goal["action"] == "recover"
         if session["team_id"] and direct and not recovery:
             handoff = self.teams.assignment(session["team_id"], session_id, prompt)
@@ -190,7 +248,7 @@ class RunManager:
                             f"{audit_handoff['revision']}. The runtime checks the supplied revision and source versions. "
                             "Stop and report if the selected revision or its sources changed.")
             profile = {**profile, "tools": sorted(allowed.intersection(profile["tools"])), "instructions": instructions}
-        elif direct and not goal and browser_job is None and chat_commands.begins(prompt.lstrip().casefold(), product_feedback.COMMAND):
+        elif direct and not goal and browser_job is None and not answer_to and chat_commands.begins(prompt.lstrip().casefold(), product_feedback.COMMAND):
             product_feedback.original_wording(prompt, session["messages"])
             command = {"command": product_feedback.COMMAND, "kind": "feedback"}
             profile = {**profile, "tools": [], "skills": [], "skill_names": [], "instructions": product_feedback.INSTRUCTIONS}
@@ -207,7 +265,7 @@ class RunManager:
                            "could apply to either, ask which the user means. Summarize the rule in everyday language. "
                            "Use save_agent only when a reusable update is authorized and the tool is available.")
             profile = {**profile, "instructions": profile["instructions"] + "\n\n" + instruction}
-        elif direct and not goal and browser_job is None:
+        elif direct and not goal and browser_job is None and not answer_to:
             if prompt.lstrip().startswith("/"):
                 command, requested_skill = chat_commands.select(prompt, self.profiles.scoped_skills(profile), profile)
             elif ("create_agent" in profile["tools"] and chat_commands.NATURAL_AGENT_CREATION.match(prompt.lstrip())):
@@ -262,6 +320,10 @@ class RunManager:
         messages = repair_incomplete(session["messages"])
         if not recovery:
             message = {"role": "user", "content": prompt}
+            if pending:
+                message["_input_answer"] = pending
+                if answer_to:
+                    message["_explicit_answer"] = True
             if goal and goal["action"] == "resume":
                 message["_goal_control"] = "resume"
             messages.append(message)
@@ -269,16 +331,25 @@ class RunManager:
         if session["approval_mode"] is not None:
             execution.approval_mode = session["approval_mode"]
         budget = self.budgets[parent] if parent else StepBudget(execution.max_steps)
-        if parent and budget.goal_run:
-            # A delegated goal run can apply its own stricter policy. Its parent never grants authority.
+        previous_goal = self.store.delegated_goal_for_answer(pending["run_id"]) if pending and session["team_id"] else None
+        inherited_mode = budget.goal_policies.get(parent)
+        if previous_goal:
+            root, inherited_mode, active = previous_goal
+            if active and root in self.budgets:
+                budget = self.budgets[root]
+            else:
+                # A historical goal no longer owns execution or cancellation, but its delegated authority still applies.
+                budget.historical_goal = root
+        if inherited_mode:
             modes = ("trusted", "execution", "all")
-            execution.approval_mode = max((execution.approval_mode, budget.goal_policies[parent]), key=modes.index)
+            execution.approval_mode = max(execution.approval_mode, inherited_mode, key=modes.index)
         key = self.store.begin_run(session_id, model_id, messages, handoff,
                                    bind_goal=(lambda db, rid, model: self.goals.bind(db, goal, rid, model)) if goal else None,
-                                   recover_run=goal["run_id"] if recovery else None, followup_parent=followup_parent)
+                                   recover_run=goal["run_id"] if recovery else None, followup_parent=followup_parent,
+                                   input_parent=pending["run_id"] if pending else None, input_id=input_id)
         if goal:
             budget.goal_run = key
-        if budget.goal_run:
+        if budget.goal_run or budget.historical_goal:
             budget.goal_policies[key] = execution.approval_mode
         self.budgets[key] = budget
         if audit_handoff:
@@ -287,6 +358,9 @@ class RunManager:
             key, session, messages, config, secrets, execution, execution.approval_mode == "all", profile, budget,
             command, requested_skill, goal, model_id, teaching, tuple(selected_skills.values()), browser_job, browser_binding,
             audit_handoff, issue_reference))
+        if previous_goal and budget.goal_run:
+            # The initiating delegate already returned its question. The root no longer awaits this new task.
+            budget.resumed_delegates.add(key)
         return key
 
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
@@ -366,11 +440,15 @@ class RunManager:
                 self.approvals.pop(key, None)
         try:
             self.settings.workspace.mkdir(parents=True, exist_ok=True)
+            origin = budget.goal_run or budget.historical_goal
+            delegation = {}
+            if origin and key != origin:
+                delegation["delegated_goal"] = {"run_id": origin, "approval_mode": execution.approval_mode}
             await emit("run_started", {"provider":config.provider,"model":config.model,"role_id":profile["id"],
                        "role_name": profile.get("display_name") or profile["name"],
                        "profile_id": session["profile_id"], "profile_sha256": profile.get("sha256") or None,
                        "team_id":session["team_id"],"shared_step_limit":budget.limit,
-                       "tool_mode":config.tool_mode,"workspace":str(self.settings.workspace)})
+                       "tool_mode":config.tool_mode,"workspace":str(self.settings.workspace), **delegation})
             library = self.request_knowledge
             if session.get("request_trial"):
                 library = library.for_trial(session_id)
@@ -491,6 +569,11 @@ class RunManager:
             self.store.status(key, "failed", error)
             await emit("error", error)
         finally:
+            if budget.goal_run == key and budget.resumed_delegates:
+                # The root has terminated. Stop detached answer runs locally, including any not yet started.
+                budget.goal_run = None
+                await asyncio.gather(*(self.cancel(delegate) for delegate in tuple(budget.resumed_delegates)))
+            budget.resumed_delegates.discard(key)
             if browser_test is not None:
                 state = self.store.run(key, 2**63 - 1)
                 error = (state["error"] or {}).get("message")
@@ -546,6 +629,7 @@ class RunManager:
             self.budgets.pop(key, None)
             if budget:
                 budget.goal_policies.pop(key, None)
+                budget.resumed_delegates.discard(key)
             if root == key and self.closing:
                 self.goals.interrupted(key)
                 self.store.status(key, "interrupted")

@@ -21,6 +21,10 @@ A standalone Product Manager can use the same workflow to send work directly to 
 
 The workbench header shows current team activity across the selected workspace. Open its indicator to see the team that needs attention. In the board, **Team progress** shows the actual agent handling each active run, including a custom profile assigned to a seat. **Open chat** takes you to that member’s conversation for output or approval. Choose another team using **Current team**.
 
+Open **Teams** or **Team queue** to inspect assignments in **Map** or **List** view. Select an assignment for its timeline, or use **Manage team** for membership, delegation, plans and release actions. **Recent activity** includes operator answers alongside team handoffs and results.
+
+A member's open question offers **Answer in chat**. Sending an answer starts a new run for the same assignment and keeps the original sender, plan and task ID. The earlier run remains in the member's chat history. An execution or plan approval still requires its own approval action.
+
 The bar counts successfully completed tasks out of all tasks recorded for that team. New assignments can increase the total. Failed, stopped and interrupted tasks are reported separately. A pending plan decision appears alongside the task status. You can keep writing a team message or inspecting a run while the board refreshes.
 
 ## Projects, changes and interruption

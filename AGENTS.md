@@ -20,7 +20,7 @@ Use English for Agent Lab UI, agent instructions and replies, Skills, fixtures, 
 | Conversational context, role instructions or slash commands | `agent_harness/prompts/`, `runtime/context.py` inside `agent_harness/`, `agent_harness/chat_commands.py`, and [the context audit](docs/context-audit.md). |
 | Delegation, approvals, review and release evidence | `agent_harness/teams.py`, `team_tools.py`, `team_revision.py` and [agent teams](docs/agent-teams.md). |
 | Git review and GitHub issue intake | `agent_harness/git_workflow.py`, `source_control.py` and `issue_handoff.py`. Document the workspace, branch, exact reviewed commit and readback for a remote change. |
-| Computer Use | `agent_harness/operational_browser.py` and `browser_apps.py`. The operator authorizes a visible page in a specific conversation. Keep the Testing Agent's synthetic workflow separate. |
+| Browser Use and native Computer Use availability | `agent_harness/operational_browser.py` and `browser_apps.py`. The built-in driver operates an authorized Edge page in one conversation. The desktop status endpoint reports native driver availability. Keep the Testing Agent's synthetic workflow separate. |
 | Persistent delivery goals and context handoff | [Goals](docs/goals.md), [release configuration and receipts](docs/goal-delivery.md), and [context compaction](docs/context-compaction.md). |
 | Document extraction, learned sources and request audits | `agent_harness/runtime/documents.py`, `agent_harness/request_knowledge.py`, `request_tools.py` and `request_routes.py` in that package. [Document and checklist contract](docs/request-checklists.md). |
 | Coding evaluation | `scripts/evaluation/offline_eval.py` and [offline evaluation](docs/offline-evaluation.md). |
@@ -43,11 +43,11 @@ Use English for Agent Lab UI, agent instructions and replies, Skills, fixtures, 
 
 ## Porting Agent Lab to another repository
 
-Use the migration archive and its extracted files only to transfer changes. Merge required code, prompts, agent profiles, Skills and their resources, UI assets, configuration templates, dependency declarations and tests into tracked paths in the destination repository. Resolve imports, launch commands and asset paths from that checkout. Keep secrets and runtime data in the destination's usual stores. Record this rule in the receiving project's instructions and use its normal commit and review process.
+For a source migration, locate the extracted package in the destination repository by its `LOCAL-PACKAGE.json`. Use its ordered stages and numbered patches to merge the applicable changes into the current working tree. Include all required code, prompts, shared definitions and Skill resources, UI assets, templates, dependency declarations and tests. Resolve imports, launch commands and resource paths from the destination checkout. Preserve existing edits, local configuration, secrets and runtime data.
 
 Ship the profile framework, shared defaults and fictional test fixtures. Treat each operator's own agent files, prompt overrides and private Skills as local data. Exercise automatic workspace discovery and in-place editing with disposable files. The operator decides which definitions to commit and share.
 
-Verify the destination commit from a fresh checkout where the archive, extracted files, merge directory and source checkout are unavailable. Use the destination's approved dependencies and configuration. Build if required, start Agent Lab, run the tests and exercise the transferred feature. The operator can then delete the transfer materials and retain rollback backups separately.
+Leave the merged files unstaged for the operator's review. Do not commit, stash or create a backup. Check the affected files for conflicts and syntax errors, repair them, then run focused technical checks and verify startup and health from the current checkout. The operator handles live application and business acceptance. Follow the [offline migration instructions](COPILOT_SETUP.md#update-an-existing-checkout).
 
 ## Publishing code and prompts
 

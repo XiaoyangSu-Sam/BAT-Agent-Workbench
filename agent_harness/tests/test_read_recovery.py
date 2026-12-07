@@ -16,7 +16,7 @@ def test_issue_and_browser_export_use_observed_results():
     url = "https://github.example/teams/workbench/issues/42"
     issue = ReadRecovery.for_request(f"Read this GitHub issue {url}", {"read_github_issue", "computer_observe"}, url)
     issue.record("read_github_issue", {"ok": False, "error": {"code": "issue_read_failed", "message": "Sign-in is required."}})
-    assert "computer_observe" in issue.followup()
+    assert "browser_use_observe" in issue.followup()
     issue.record("computer_observe", {"ok": True, "result": {"url": url, "title": "Check totals", "text": "Use the subtotal."}})
     assert issue.confirmed
 
@@ -111,12 +111,12 @@ def test_issue_question_recovers_and_returns_the_observed_source(settings, monke
 
         async def complete(self, messages, schemas, emit, tools=True):
             names = {schema["function"]["name"] for schema in schemas}
-            assert {"read_github_issue", "computer_open"} <= names
+            assert {"read_github_issue", "browser_use_open"} <= names
             assert url in messages[0]["content"]
             observed = requirement in messages[-1]["content"]
             if mode == "json" and observed:
-                assert "computer_observe" in names
-                assert '"name": "computer_observe"' in messages[0]["content"]
+                assert "browser_use_observe" in names
+                assert '"name": "browser_use_observe"' in messages[0]["content"]
             content = requirement if observed else "I cannot read external websites."
             if mode == "json":
                 content = json.dumps({"action": "final", "content": content})

@@ -3,6 +3,9 @@ from urllib.parse import urlsplit
 
 
 CONTROL_SELECTOR = 'button,a[href],input:not([type=file]),textarea,select,[role=button],[contenteditable=true]'
+# Persisted grants, approvals and run receipts use the v0.13.2 IDs.
+BROWSER_TOOL_NAMES = {f"computer_{verb}": f"browser_use_{verb}" for verb in ("open", "observe", "act", "wait", "download")}
+BROWSER_TOOL_IDS = {name: legacy for legacy, name in BROWSER_TOOL_NAMES.items()}
 
 
 def _origin(url):

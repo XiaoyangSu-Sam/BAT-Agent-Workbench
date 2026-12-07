@@ -11,6 +11,7 @@ const goalUI = (() => {
 
   function render(value, notice = "") {
     goal = value;
+    questionCards.goalChanged(value);
     panel.hidden = !value && !notice;
     $("goalObjective").textContent = value?.objective || notice;
     $("goalState").textContent = value ? [value.status, value.phase !== value.status ? value.phase : "", value.rounds > 0 ? "round " + value.rounds : ""].filter(Boolean).join(" · ") : "";

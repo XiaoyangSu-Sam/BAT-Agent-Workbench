@@ -13,6 +13,38 @@ from agent_harness.errors import HarnessError
 from agent_harness.operational_browser import OperationalBrowser, OperationalBrowsers
 
 
+def test_uv_launcher_reads_explicit_project_without_running_it(tmp_path):
+    from agent_harness.browser_runtime import discover_browser_runtimes
+    from agent_harness.runtime.files import FileTools
+
+    runtime = tmp_path / "web project" / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    runtime.parent.mkdir(parents=True)
+    runtime.touch()
+    launcher = tmp_path / "start.cmd"
+    launcher.write_text(f'uv run --project "{runtime.parents[2]}" python start.py\n', encoding="utf-8")
+    found, inspected = discover_browser_runtimes(FileTools(tmp_path, tmp_path), [], None)
+    assert found == {runtime: str(launcher)}
+    assert inspected == ["start.cmd"]
+
+
+def test_stop_interrupts_a_dependency_repair_before_browser_open():
+    async def scenario():
+        service = OperationalBrowsers()
+        started = asyncio.Event()
+        async def install(python):
+            started.set()
+            await asyncio.Event().wait()
+        task = asyncio.create_task(service.install_for_page("chat", 0, SimpleNamespace(install=install), "python"))
+        await started.wait()
+        await service.stop("chat")
+        with pytest.raises(HarnessError) as err:
+            await task
+        assert err.value.code == "computer_use_stopped"
+        with pytest.raises(HarnessError):
+            await service.install_for_page("chat", 0, SimpleNamespace(install=install), "python")
+    asyncio.run(scenario())
+
+
 def hide_server_driver(monkeypatch):
     original = builtins.__import__
 

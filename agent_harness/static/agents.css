@@ -9,7 +9,7 @@
 .agent-actions, .team-chats { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; }
 .team-add-member { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; flex-basis: 100%; }
 .team-add-member .agent-field { margin: .35rem 0 0; }
-.agents-dialog { max-height: 85vh; overflow: auto; width: min(42rem, 92vw); }
+.agents-dialog { max-height: 85%; overflow: auto; width: min(42rem, 92vw); }
 .agents-dialog h2 { margin: 0; font-size: 1.2rem; }
 .agents-dialog h3, .agents-dialog summary { font-size: .9rem; }
 .agents-dialog summary { cursor: pointer; }

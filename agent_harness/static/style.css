@@ -1,4 +1,6 @@
 :root {
+  --workbench-scale: 1;
+  zoom: var(--workbench-scale);
   color-scheme: light;
   --bg: #ffffff;
   --sidebar: #f6f6f8;
@@ -53,8 +55,18 @@
   --shadow: 0 12px 36px rgb(0 0 0 / 32%);
   --backdrop: rgb(10 9 15 / 64%);
 }
+/* Use available CSS pixels so display scaling and compact layouts still work. */
+@media (min-width: 1600px) and (min-height: 850px) {
+  :root { --workbench-scale: 1.125; }
+}
+@media (min-width: 2048px) and (min-height: 1080px) {
+  :root { --workbench-scale: 1.25; }
+}
+@media (min-width: 2800px) and (min-height: 1400px) {
+  :root { --workbench-scale: 1.5; }
+}
 * { box-sizing: border-box; }
-body { margin: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); }
+body { margin: 0; height: calc(100dvh / var(--workbench-scale)); display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); }
 button, input, textarea, select { font: inherit; }
 button { color: inherit; cursor: pointer; background: transparent; border: 0; }
 button:disabled, select:disabled { cursor: default; opacity: .48; }
@@ -85,7 +97,7 @@ small, .muted { color: var(--muted); }
 .text-btn { font-size: 12px; padding: 5px 8px; }
 .rail-spacer { flex: 1; }
 kbd { padding: 1px 4px; border-radius: 4px; background: var(--subtle); border: 1px solid var(--border); font-size: 10px; }
-#boot { display: grid; place-items: center; height: 100dvh; color: var(--muted); }
+#boot { display: grid; place-items: center; height: 100%; color: var(--muted); }
 body:has(#boot:not(.hidden)) .titlebar,
 body:has(#connectionScreen:not(.hidden)) .workspace-only,
 body:has(#connectionScreen.hidden) .connection-only,
@@ -158,7 +170,7 @@ body:has(#connectionScreen.hidden) .connection-only,
 .capability-panel .advanced { margin-top: 12px; }
 
 /* Shared panels and dialogs */
-dialog { width: min(510px, 92vw); max-width: 92vw; max-height: 88dvh; overflow: auto; padding: 24px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+dialog { width: min(510px, 92vw); max-width: 92%; max-height: 88%; overflow: auto; padding: 24px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
 dialog::backdrop { background: var(--backdrop); }
 .dialog-head, .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dialog-head h3 { font-size: 18px; margin: 0; letter-spacing: -.02em; }

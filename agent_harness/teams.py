@@ -123,13 +123,37 @@ class Teams:
                     teams[member["team_id"]]["members"].append(dict(member))
         return list(teams.values())
 
+    def _pending_questions(self, db, workspace, team_id=None):
+        query = """SELECT s.id AS session_id,s.team_id,s.role_id,s.profile_id,r.id AS run_id,
+                r.status,a.id AS task_id,json_extract(s.messages,'$[#-1]') AS last_message,
+                COALESCE((SELECT time FROM events WHERE run_id=r.id AND type='input_requested'
+                    ORDER BY seq DESC LIMIT 1),r.created) AS created
+            FROM teams t JOIN sessions s ON s.team_id=t.id
+            JOIN runs r ON r.id=(SELECT id FROM runs WHERE session_id=s.id AND chat_cleared=0
+                ORDER BY created DESC,rowid DESC LIMIT 1)
+            LEFT JOIN team_tasks a ON a.run_id=r.id
+            WHERE t.workspace=? AND s.history_hidden=0 AND r.status='needs_input'"""
+        params = [workspace]
+        if team_id is not None:
+            query += " AND t.id=?"
+            params.append(team_id)
+        for row in db.execute(query + " ORDER BY created DESC,s.id", params):
+            record = dict(row)
+            last = json.loads(record.pop("last_message") or "null")
+            if not last:
+                continue
+            latest = {"id": record["run_id"], "status": record.pop("status")}
+            request = self.manager.pending_input({**record, "messages": [last]}, latest_run=latest)
+            if request:
+                yield {**record, "question": request["question"]}
+
     def activity(self, expected_workspace=None):
         workspace = str(self.workspace)
         if expected_workspace and expected_workspace != workspace:
             fail("team_workspace", "The selected workspace changed. Reopen its team board.")
         with self.store.connect() as db:
             db.execute("BEGIN")
-            teams = {row["id"]: {**dict(row), "counts": {}, "active": []} for row in db.execute("""
+            teams = {row["id"]: {**dict(row), "counts": {}, "active": [], "question_count": 0} for row in db.execute("""
                 SELECT t.id,t.name,(SELECT status FROM team_plans WHERE team_id=t.id
                     ORDER BY rowid DESC LIMIT 1) AS plan_status
                 FROM teams t WHERE t.workspace=? ORDER BY t.created DESC""", (workspace,))}
@@ -154,6 +178,8 @@ class Teams:
                 ORDER BY team_id,role_id,run_id""", (workspace, *ACTIVE, workspace, *ACTIVE))
             for actor in actors:
                 teams[actor["team_id"]]["active"].append(dict(actor))
+            for question in self._pending_questions(db, workspace):
+                teams[question["team_id"]]["question_count"] += 1
         return {"workspace": workspace, "teams": list(teams.values())}
 
     def access(self, team_id):
@@ -229,6 +255,7 @@ class Teams:
     def board(self, team_id, selected_task=None):
         team = self.access(team_id)
         with self.store.connect() as db:
+            questions = list(self._pending_questions(db, team["workspace"], team_id))
             members = db.execute("""SELECT s.id,s.role_id,s.profile_id,s.title,
                 (SELECT id FROM runs r WHERE r.session_id=s.id AND r.chat_cleared=0 ORDER BY r.created DESC LIMIT 1) AS latest_run_id
                 FROM sessions s WHERE s.team_id=? ORDER BY s.rowid""", (team_id,)).fetchall()
@@ -261,6 +288,14 @@ class Teams:
                 parents = {row["run_id"]: row["id"] for row in db.execute(
                     f"SELECT id,run_id FROM team_tasks WHERE team_id=? AND run_id IN ({slots})",
                     (team_id, *parent_runs))}
+                # An assignment can now be on a later run than the one that delegated its child.
+                missing = parent_runs - parents.keys()
+                if missing:
+                    placeholders = ",".join("?" for _ in missing)
+                    parents.update((row["run_id"], row["task_id"]) for row in db.execute(
+                        f"""SELECT DISTINCT m.run_id,m.task_id FROM team_messages m
+                            JOIN team_tasks t ON t.id=m.task_id JOIN runs r ON r.id=m.run_id AND r.session_id=t.to_session
+                            WHERE m.team_id=? AND m.run_id IN ({placeholders})""", (team_id, *missing)))
             if task_runs:
                 slots = ",".join("?" for _ in task_runs)
                 for event in db.execute(f"""SELECT r.id,e.type,e.data FROM runs r JOIN events e ON e.seq=(
@@ -283,7 +318,7 @@ class Teams:
             superseded = plan["id"] != candidate["plan_id"] or newer_revision or rejected
             receipt = {**dict(candidate), "status": "superseded" if superseded else "local_draft"}
         return {**team, "members": [dict(row) for row in members],
-                "participants": participants,
+                "participants": participants, "pending_questions": questions,
                 "role_profiles": {row["role_id"]: row["profile_id"] for row in members if row["profile_id"]},
                 "tasks": tasks,
                 "messages": [dict(row) for row in reversed(messages)], "reviews": [dict(row) for row in reviews],

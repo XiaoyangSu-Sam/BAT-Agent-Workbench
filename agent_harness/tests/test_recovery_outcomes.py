@@ -33,7 +33,8 @@ def test_skill_can_use_the_roles_browser_while_planning_stays_scoped(settings, s
         run = manager.start(session, prompt)
         await manager.tasks[run]
         assert store.run(run)["status"] == "completed"
-        assert ("computer_open" in advertised) is browser_available
+        assert ("browser_use_open" in advertised) is browser_available
+        assert "computer_open" not in advertised
 
     asyncio.run(scenario())
 

@@ -110,7 +110,7 @@ def test_each_native_definition_routes_its_own_prompt_tools_and_named_skills(set
             assert instructions in system
             assert all(other not in system for other, _ in expected.values() if other != instructions)
             assert system.count(SKILL_TEXT) == (1 if path == CLAUDE else 0)
-            assert {item["function"]["name"] for item in wire.get("tools", [])} == tool_names
+            assert {item["function"]["name"] for item in wire.get("tools", [])} == tool_names | {"ask_user"}
             context, = events(report, "context_prepared")
             assert session["role_id"] == context["role_id"] == role_ids[path]
             assert context["preloaded_skill_ids"] == (["reference-cards"] if path == CLAUDE else [])
@@ -156,7 +156,7 @@ def test_reopened_copilot_chat_uses_current_file_and_denies_a_write_tool(setting
         system = wire["messages"][0]["content"]
         assert "Group the ledger by transaction date." in system and "Group the ledger by category." not in system
         assert {"role": "user", "content": "Review the initial ledger."} in wire["messages"]
-        assert {item["function"]["name"] for item in wire["tools"]} == {"read_document", "read_file"}
+        assert {item["function"]["name"] for item in wire["tools"]} == {"read_document", "read_file", "ask_user"}
         result, = events(report, "tool_result")
         assert result["name"] == "write_file" and result["error"]["code"] == "unknown_tool"
         assert json.loads(wire["messages"][-1]["content"])["ok"] is False

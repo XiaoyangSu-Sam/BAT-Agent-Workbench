@@ -37,15 +37,16 @@ const slashCommands = (() => {
   function positionPalette() {
     if (palette.hidden) return;
     const anchor = $("composer").getBoundingClientRect(), viewport = window.visualViewport;
-    const left = viewport?.offsetLeft || 0, top = viewport?.offsetTop || 0;
-    const width = viewport?.width || innerWidth, height = viewport?.height || innerHeight;
-    const above = anchor.top - top - 12, below = top + height - anchor.bottom - 12;
-    palette.style.width = Math.min(anchor.width, width - 16) + "px";
+    const scale = workbenchScale();
+    const left = (viewport?.offsetLeft || 0) / scale, top = (viewport?.offsetTop || 0) / scale;
+    const width = (viewport?.width || innerWidth) / scale, height = (viewport?.height || innerHeight) / scale;
+    const above = anchor.top / scale - top - 12, below = top + height - anchor.bottom / scale - 12;
+    palette.style.width = Math.min(anchor.width / scale, width - 16) + "px";
     palette.style.maxHeight = Math.max(44, above, below) + "px";
     const h = palette.offsetHeight;
-    const y = above >= h || above >= below ? anchor.top - h - 4 : anchor.bottom + 4;
+    const y = above >= h || above >= below ? anchor.top / scale - h - 4 : anchor.bottom / scale + 4;
     palette.style.top = Math.max(top + 4, Math.min(y, top + height - h - 4)) + "px";
-    palette.style.left = Math.max(left + 4, Math.min(anchor.left, left + width - palette.offsetWidth - 4)) + "px";
+    palette.style.left = Math.max(left + 4, Math.min(anchor.left / scale, left + width - palette.offsetWidth - 4)) + "px";
   }
 
   function openPalette(hasOptions) {
@@ -63,8 +64,8 @@ const slashCommands = (() => {
     item.setAttribute("aria-selected", "true");
     input.setAttribute("aria-activedescendant", item.id);
     const row = item.getBoundingClientRect(), bounds = list.getBoundingClientRect();
-    if (row.top < bounds.top) list.scrollTop -= bounds.top - row.top;
-    else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
+    if (row.top < bounds.top) list.scrollTop -= (bounds.top - row.top) / workbenchScale();
+    else if (row.bottom > bounds.bottom) list.scrollTop += (row.bottom - bounds.bottom) / workbenchScale();
   }
 
   function insert(item) {

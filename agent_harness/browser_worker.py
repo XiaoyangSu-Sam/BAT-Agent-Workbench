@@ -22,8 +22,9 @@ def _line(value):
 class WorkerBrowser(OperationalBrowser):
     """Host-side session. Only one scoped browser operation can be in flight."""
 
-    def __init__(self, session_id, workspace, url, python, missing_module):
+    def __init__(self, session_id, workspace, url, python, missing_module, *, source="configured_execution_python"):
         super().__init__(session_id, workspace, url)
+        self.runtime_source = source
         self.python, self.missing_module = python, missing_module
         self.process = self.receiver = self.pending = None
         self._target = url
@@ -35,7 +36,7 @@ class WorkerBrowser(OperationalBrowser):
 
     def status(self):
         result = dict(self._status)
-        result["runtime"] = {"source": "configured_execution_python", "interpreter": self.python,
+        result["runtime"] = {"source": self.runtime_source, "interpreter": self.python,
                              "server_missing_module": self.missing_module}
         if self.closed or (self.process and self.process.returncode is not None):
             result["state"] = "closed"
@@ -53,7 +54,8 @@ class WorkerBrowser(OperationalBrowser):
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                 limit=1024 * 1024, **options)
         except (OSError, ValueError) as exc:
-            raise _blocked(context + "The configured Python could not start. Which approved interpreter should be used?") from exc
+            raise HarnessError("computer_use_blocked", context + "The configured Python could not start. Which approved interpreter should be used?",
+                               "browser", reason="browser_worker_start_failed", interpreter=self.python) from exc
         self.receiver = asyncio.create_task(self.receive())
         try:
             await self.call("open", {"session_id": self.session_id, "workspace": str(self.workspace),
@@ -87,6 +89,9 @@ class WorkerBrowser(OperationalBrowser):
                 self.pending.set_result(None)
 
     def interrupted(self, method):
+        if method == "open":
+            return HarnessError("computer_use_blocked", f"The browser worker in {self.python} stopped before opening the page.",
+                                "browser", reason="browser_worker_start_failed", interpreter=self.python)
         if method in {"act", "download"}:
             return HarnessError("computer_outcome_unknown",
                 "The browser worker stopped responding during an action. Check the page or workspace result before retrying.",

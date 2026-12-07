@@ -1,0 +1,79 @@
+.team-nav-actions, .team-title-row, .team-section-heading, .assignment-mode,
+.assignment-source, .team-input-kind {
+  display: flex;
+  align-items: center;
+}
+.team-nav-actions { flex-wrap: wrap; gap: 6px; min-width: 0; }
+.team-nav-actions select { width: auto; max-width: min(19ch, 100%); }
+.team-title-row { gap: 12px; margin-bottom: 14px; }
+.team-title-row h1 { overflow-wrap: anywhere; min-width: 0; line-height: 1.16; }
+.team-emblem { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 10px; color: var(--accent); background: var(--accent-subtle); }
+.team-emblem .icon { width: 23px; height: 23px; }
+.team-title-row .team-member-count { margin-left: auto; white-space: nowrap; padding: 4px 9px; font-size: 12px; }
+.team-overview { display: grid; gap: 22px; }
+.team-overview-grid { display: grid; gap: 14px; align-items: start; min-width: 0; }
+.team-assignments-card, .team-input-card { min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.team-section-heading { justify-content: space-between; gap: 9px; }
+.team-workspace .team-section-heading h2 { margin: 0; font-size: 16px; }
+.team-assignments-card > .team-section-heading { padding: 12px 14px; }
+.assignment-mode { padding: 2px; gap: 1px; background: var(--subtle); border: 1px solid var(--border); border-radius: 7px; }
+.assignment-mode button { min-width: 40px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--muted); padding: 3px 7px; font-size: 12px; }
+.assignment-mode button[aria-pressed="true"] { background: var(--surface); color: var(--accent); border-color: var(--accent-border); font-weight: 650; }
+.assignment-drawing { min-width: 0; }
+.assignment-drawing .assignment-list { padding: 12px; border-top: 1px solid var(--border); }
+.team-overview .team-progress { border: 0; border-top: 1px solid var(--border); border-radius: 0 0 10px 10px; padding: 9px 14px; margin: 0; background: var(--surface); }
+.team-overview .team-progress progress { max-width: none; }
+.team-overview .team-outcomes { color: var(--secondary-text); }
+.team-assignment-map {
+  --wire-space: 24px;
+  --wire: var(--accent-border);
+  padding: 18px 14px; overflow: auto; max-height: min(56vh, 500px);
+  border-top: 1px solid var(--border);
+  background-color: var(--subtle);
+  background-image: radial-gradient(var(--border) .85px, transparent 1px);
+  background-size: 12px 12px;
+}
+.assignment-forest { width: max-content; margin-inline: auto; }
+.assignment-tree { display: flex; width: max-content; align-items: center; }
+.assignment-tree + .assignment-tree { margin-top: 16px; }
+.assignment-source { position: relative; flex-shrink: 0; gap: 7px; width: clamp(95px, 13cqw, 135px); padding: 8px 10px; border: 1px solid var(--accent-border); border-radius: 7px; background: var(--surface); color: var(--accent); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.assignment-source .icon, .assignment-node .icon { width: 16px; height: 16px; flex-shrink: 0; color: var(--accent); }
+.assignment-children { position: relative; display: grid; list-style: none; padding: 0 0 0 var(--wire-space); margin: 0; }
+.assignment-branch { display: flex; align-items: center; position: relative; padding: 5px 0; }
+.assignment-children::before, .assignment-branch::before, .assignment-branch::after { content: ""; position: absolute; pointer-events: none; }
+.assignment-children::before { top: 50%; left: 0; width: calc(var(--wire-space) / 2); border-top: 1px solid var(--wire); }
+.assignment-branch::before { left: calc(var(--wire-space) / -2); width: calc(var(--wire-space) / 2); top: 50%; border-top: 1px solid var(--wire); }
+.assignment-branch::after { top: 0; bottom: 0; left: calc(var(--wire-space) / -2); border-left: 1px solid var(--wire); }
+.assignment-branch:first-child::after { top: 50%; }
+.assignment-branch:last-child::after { bottom: 50%; }
+.assignment-branch:only-child::after { display: none; }
+.team-assignment-map .assignment-node { display: grid; align-content: center; grid-template-columns: minmax(0,1fr); min-height: 88px; width: clamp(140px, 20cqw, 188px); margin: 0; padding: 9px 10px; gap: 3px; border-radius: 8px; }
+.assignment-node .assignment-route { flex-wrap: nowrap; align-items: flex-start; color: var(--text); }
+.assignment-node .assignment-title, .assignment-node .assignment-from { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
+.assignment-node .assignment-from { color: var(--muted); font-size: 11px; }
+.assignment-node .assignment-status { margin-top: 2px; }
+.assignment-node[data-state="needs_input"], .assignment-node[data-state="awaiting_approval"] { border-color: var(--warning); }
+.assignment-node .assignment-status[data-state="needs_input"] { color: var(--warning); background: var(--warning-bg); }
+.team-pending { display: grid; gap: 8px; min-width: 0; }
+.team-input-card { padding: 15px; overflow-wrap: anywhere; }
+.team-input-kind { gap: 6px; color: var(--warning); font-size: 12px; font-weight: 650; }
+.team-input-kind .icon { width: 16px; height: 16px; }
+.team-input-card h3 { margin: 9px 0 4px; line-height: 1.35; font-size: 16px; }
+.team-input-card p { margin: 0 0 12px; font-size: 12px; color: var(--muted); white-space: pre-line; }
+.team-input-card button { font-size: 12px; }
+.team-overview .coordination-records { min-width: 0; }
+.team-workspace .coordination-records > .team-section-heading { margin-bottom: 9px; }
+.coordination-records > .team-section-heading button { color: var(--accent); padding: 3px 8px; border-color: transparent; background: transparent; font-size: 12px; }
+@container chat (min-width: 800px) {
+  .team-overview-grid:has(.team-pending) { grid-template-columns: minmax(0, 2.3fr) minmax(205px, 1fr); }
+}
+@container chat (max-width: 520px) {
+  .team-workspace-nav { align-items: center; }
+  .team-nav-actions select { max-width: 12ch; }
+  .team-workspace-nav button { font-size: 12px; }
+  .team-title-row { gap: 8px; }
+  .team-emblem { width: 32px; height: 32px; }
+  .team-overview-grid:has(.team-pending) .team-pending { grid-row: 1; }
+  .team-assignment-map { --wire-space: 15px; padding: 9px; }
+  .assignment-source { max-width: 90px; padding: 6px; }
+}

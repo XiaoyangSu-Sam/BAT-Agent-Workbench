@@ -17,21 +17,28 @@ function applyTheme(theme) {
  if (window.editorReady) editor.setTheme(theme);
 }
 
+// DOMRect and pointer coordinates are viewport pixels. Inline styles and panel
+// preferences use the workbench's local CSS pixels.
+function workbenchScale() {
+ return parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+}
+
 function initPanelResizing() {
  const root = document.documentElement, chat = $("chatPanel"), sidebar = $("sidebar"), editorPanel = $("editorPanel");
  const drawer = () => getComputedStyle(sidebar).position === "absolute";
  const splitHistory = () => drawer() ? 0 : sidebar.offsetWidth;
  const profiles = [
-  ["historyResize", "history-choice", sidebar, "width", () => 1, () => [156, Math.min(520, innerWidth * (drawer() ? .88 : .46))]],
-  ["editorResize", "editor-width", editorPanel, "width", () => -1, () => [310, Math.min(innerWidth * .68, innerWidth - splitHistory() - 320)]],
+  ["historyResize", "history-choice", sidebar, "width", () => 1, () => [156, Math.min(520, root.clientWidth * (drawer() ? .88 : .46))]],
+  ["editorResize", "editor-width", editorPanel, "width", () => -1, () => [310, Math.min(root.clientWidth * .68, root.clientWidth - splitHistory() - 320)]],
   ["explorerResize", "explorer-height", $("fileExplorer"), "height", () => 1, () => [75, editorPanel.clientHeight - 215]],
   ["composerWidthResize", "conversation-width", $("chatControls"), "width", () => 2, () => [Math.min(350, chat.clientWidth), chat.clientWidth]],
   ["composerHeightResize", "writing-height", $("prompt"), "height", () => -1, () => [24, Math.min(146, Math.max(24, chat.clientHeight / 4))]]
  ];
  for (const [id, variable, target, dimension, factor, bounds] of profiles) {
   const grip = $(id), key = "bat.layout." + variable, css = "--" + variable;
-  const measure = () => target.getBoundingClientRect()[dimension];
-  const horizontal = dimension === "width", coordinate = event => horizontal ? event.clientX : event.clientY;
+  const horizontal = dimension === "width";
+  const measure = () => horizontal ? target.offsetWidth : target.offsetHeight;
+  const coordinate = event => (horizontal ? event.clientX : event.clientY) / workbenchScale();
   let drag;
   try {
    const saved = Number(localStorage.getItem(key));

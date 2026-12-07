@@ -28,6 +28,8 @@ An unsent chat message stays with its conversation when you switch chats. Refres
 
 The composer starts at the bottom and grows upward as you type. **Team chats** groups member conversations under their teams. Expand a team to open a member, or select the team name to see **Coordination**. Open **Team queue** in the header for **Assignments**, select a task to see its timeline, and use **Back to conversation** to return to your draft.
 
+When an agent needs a decision, its reply shows the question and any answer choices it supplied. Select a choice or write your own answer, then choose **Send answer** to continue the task. **Decide later** keeps the question open. In a team, **Answer in chat** takes you back to the member who asked. The answered question stays in the conversation. **Send a correction** starts an editable follow-up. When an agent suggests another question, selecting it fills the composer so you can edit it before sending.
+
 ## Git and GitHub issues
 
 Open **Source control** from the workspace sidebar. **Repository** shows the current branch, changes under the selected folder, recent commits, local branches and remotes. Use **Diff** to switch between staged and working tree changes. Ahead and behind counts use the local tracking ref. Inspection uses local Git objects and disables external content filters.
@@ -40,13 +42,23 @@ Review selected paths before staging, committing or switching branches. **Fetch*
 
 Choose a workspace team in the issue detail and select **Hand off to Team** to save the task. Reopen the same issue to update the source on that task. From the team board, use the cited Planner draft, approve the plan and start Coding. Older tasks that were linked to a conversation can still be opened from it.
 
-## Computer Use
+<a id="computer-use"></a>
+
+## Browser Use
+
+The built-in Browser Use backend controls web content in a conversation's Edge session. The model receives `browser_use_open` and the applicable `browser_use_observe`, `browser_use_act`, `browser_use_wait` and `browser_use_download` tools. Its session API is `/api/sessions/{id}/browser-use`, with `/takeover`, `/resume` and `/stop` actions. The original `/computer-use` path and `computer_*` calls continue to reach the same browser backend. Stored grants and Activity receipt IDs retain their original names.
+
+Native Computer Use would control operating-system windows and dialogs. A client can query `GET /api/sessions/{id}/desktop-use` to check the built-in backend. It currently reports `available: false` with reason `desktop_driver_unavailable`. When a web workflow reaches a native window, complete that step manually and send its visible result in the same chat.
 
 In a local conversation, ask the agent to open a configured local app or provide the exact URL of an approved page. Approve the browser request in the tool card. Agent Lab opens or reuses the dedicated visible Edge session for this conversation. If the tool card asks you to sign in, complete sign-in and multi-factor authentication in Edge, then choose **Return to Agent** when the intended page is visible. The same task resumes in that browser. Use **Take control** for another manual step or **Stop browser** to close the session.
 
 Ask for a specific visible result. For a localhost query, identify the query or filter, the result to verify, and a new workspace-relative filename if you want an export. Approve the shown browser actions. The agent can observe a changed result and save the requested file in the initiating workspace. On an authorized HTTPS site, open the known item in Edge and ask for the visible title and link.
 
 Agent Lab uses the Playwright package in its existing Python environment and the installed Microsoft Edge browser. To let the agent open a local app by name, copy `config/browser_apps.yaml.example` to `config/browser_apps.yaml` and enter the app's name, existing working directory, loopback URL and Python launch arguments. Add `python` for an app-specific approved interpreter. Paths are absolute or relative to the Agent Lab checkout. Agent Lab uses the app's configured URL if it is already running and starts it from the preset when needed. The app keeps its own configuration and credentials.
+
+If Playwright fails to import in an ordinary local chat, an agent with workspace read and command permissions checks the app preset, readable launch scripts and accessible Skills for an existing Python interpreter. Review the executable and original page in the approval card. Approving runs the browser worker under that interpreter for this session. A Windows launcher can supply a quoted absolute Python path. A simple `uv run` launcher can identify an existing adjacent project environment. Launch scripts are read as text.
+
+When those candidates are exhausted and the service runs in a virtual environment, the chat can offer to install the browser extra's Playwright requirement there using that Python's pip configuration. The card identifies the package, interpreter and page. Approve once to install and retry the original task, or decline to stop. An environment managed outside Agent Lab can still supply its approved Python through `config/execution.yaml`. The operator completes any required browser sign-in in the dedicated window.
 
 ## Where chats are saved
 
@@ -75,6 +87,20 @@ Use the model dropdown for a saved, usable connection. Use New conversation to s
 When a tool fails during an ordinary chat task, Agent Lab can check a prerequisite or try another available tool within the current permissions. For example, if a file has moved, it can list the directory and read the file at its new path. **Needs your input** keeps the question in the conversation. Reply there with the missing information or approval details. Protected actions still use the normal approval prompt. **Blocked** records the unresolved problem. Messages queued for **After success** stay available as drafts in either case.
 
 In the Conversations sidebar, open the ▾ beside a standalone chat, choose **Delete** and confirm its title. This removes the conversation, its run activity, saved goal and context summary. Workspace files and deployment receipts are kept. For a team member, **Clear** removes its chat history from the sidebar. The member and shared board records stay available in Teams. Sending the member a new message starts fresh history. Stop related runs, pause an active goal and disconnect an attached JupyterHub kernel before clearing that chat.
+
+### Adding information to a session
+
+In ordinary chat, the agent can ask for a missing fact before taking action or after checking a failed operation. The question and original task are saved in the conversation. Reply in the same chat to continue. A reply can correct the task. A protected tool still uses its normal approval prompt.
+
+Workbench clients can read `pending_input` from `GET /api/sessions/{session_id}`. A waiting question includes its originating `run_id`, the `objective` and the `question`. An idle or active chat with no pending question returns null. To submit information, use the existing local API authentication and send `POST /api/sessions/{session_id}/input` with a stable `message_id` and `content`.
+
+| When the information arrives | What the client sends | Result |
+| --- | --- | --- |
+| Before starting an ordinary task | Omit `run_id`. | Saves a user note in this session. The next model request can use it. Saving alone starts no model call. |
+| During an ordinary run | Include the active `run_id`. | Queues the information for the next safe step of that run. A superseded tool approval must be requested again. |
+| While waiting for an answer | Include `pending_input.run_id`. | Saves the answer and starts a continuation in the same session. The response includes the continuation's `run_id`. A service restart preserves the pending question. |
+
+Retry a submission with the same target, message ID and content to obtain its receipt. Refresh the session after a conflict with a stale question. Follow `input_requested` and `needs_input` in run activity, and poll the returned continuation for its result. The regular chat composer also accepts an ordinary reply. Explicitly targeting a question lets a client submit arbitrary text such as a path beginning with a slash.
 
 ## Product feedback
 

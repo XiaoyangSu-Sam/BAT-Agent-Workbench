@@ -66,7 +66,7 @@ def test_switch_keeps_history_and_routes_new_turn_with_its_real_allowlist(settin
         turn = wire_requests[-1]
         assert "violet reading procedure" in turn["messages"][0]["content"]
         assert any(m["content"] == "Remember the violet notebook." for m in turn["messages"])
-        assert {t["function"]["name"] for t in turn["tools"]} == set(role["tools"])
+        assert {t["function"]["name"] for t in turn["tools"]} == set(role["tools"]) | {"ask_user"}
         assert command(client, sid, "/agent missing").status_code == 400
         assert command(client, sid, "/agent general extra words").status_code == 400
         assert len(wire_requests) == 2
@@ -122,7 +122,7 @@ def test_binding_updates_the_active_personal_profile_and_preserves_its_other_fie
         run = send(client, another, "Read the material.")
         context = next(e["data"] for e in run["events"] if e["type"] == "context_prepared")
         assert context["preloaded_skill_ids"] == ["local-coding"]
-        assert {t["function"]["name"] for t in wire_requests[-1]["tools"]} == {"read_file", "read_document"}
+        assert {t["function"]["name"] for t in wire_requests[-1]["tools"]} == {"read_file", "read_document", "ask_user"}
         assert command(client, sid, "/agent unbind local-coding").json()["agent"]["skills"] == ["code-review"]
         command(client, sid, "/agent general")
         blocked = command(client, sid, "/agent bind code-review")
