@@ -26,6 +26,34 @@ def test_file_save_claim_uses_evidence_for_the_named_file_only(settings):
     assert change_receipts.unconfirmed_file_claim("Explain the text in notes.txt.", reply, store, run) == []
 
 
+@pytest.mark.parametrize("saved_before_question", [False, True])
+def test_resumed_file_claim_uses_writes_from_the_same_task(settings, skills, saved_before_question):
+    from agent_harness.tests.test_goals import make_manager, tool
+
+    async def reply(messages, names, config):
+        if any(m["role"] == "user" and "User reply: CAD" in str(m.get("content")) for m in messages):
+            return {"role": "assistant", "content": "I saved report.md."}
+        if saved_before_question and not any(m["role"] == "tool" for m in messages):
+            return tool("write_file", path="report.md", content="Cost report")
+        return tool("ask_user", question="Which currency should I mention in the chat?")
+
+    async def scenario():
+        manager = make_manager(settings, skills, reply)
+        session = manager.create_session()["id"]
+        first = manager.start(session, "Save report.md and tell me the currency in this chat.")
+        await manager.tasks[first]
+        assert manager.run(first)["status"] == "needs_input"
+        resumed = manager.start(session, "CAD", answer_to=first)
+        await manager.tasks[resumed]
+        run = manager.run(resumed)
+        if saved_before_question:
+            assert run["status"] == "completed"
+        else:
+            assert run["error"]["code"] == "file_save_unconfirmed"
+
+    asyncio.run(scenario())
+
+
 def test_observed_command_uses_current_dirty_bytes_and_records_failure(settings):
     root = settings.workspace
     (root / "untouched.txt").write_text("existing dirty work")

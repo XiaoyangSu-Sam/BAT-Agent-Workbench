@@ -18,7 +18,7 @@ MODES = {
 }
 READ_TOOLS = {"list_files", "read_file", "read_document", "list_knowledge", "search_knowledge",
               "list_request_checklists", "get_request_checklist", "search_files", "read_diff", "list_skills", "read_skill",
-              "read_skill_resource", "team_board", "read_team_chat", "inspect_changes"}
+              "read_skill_resource", "team_board", "read_team_chat", "read_team_task", "inspect_changes"}
 AGENT_CREATION_TOOLS = BUILDER | SKILL_READ | REQUEST_GRANTS["knowledge-read"] | {
     "list_files", "read_file", "read_document", "search_files",
 }
@@ -39,8 +39,8 @@ NATURAL_AGENT_CREATION = re.compile(
     r"^(?:(?:please|(?:can|could|would) you|help me|i (?:want|need) you to)\s+)*"
     r"(?:create|build|make|set up)\s+(?:(?:me|us)\s+)?(?:(?:a|an|another|my|our)\s+)?"
     r"(?:(?!(?:for|with|using|to|from|about)\b)[\w-]+\s+){0,6}"
-    r"(?:agent|assistant|expert|helper|specialist)\b"
-    r"|^(?:请)?(?:帮我|给我)?(?:创建|建立|建|做)(?:一?个)?[^。！？\n]{0,24}(?:助手|助理|专家|智能体)", re.I
+    r"(?:agent|assistant|expert|helper|specialist)\b(?![ -]+team\b)"
+    r"|^(?:请)?(?:帮我|给我)?(?:创建|建立|建|做)(?:一?个)?[^。！？\n]{0,24}(?:助手|助理|专家|智能体)(?!团队|小组)", re.I
 )
 
 

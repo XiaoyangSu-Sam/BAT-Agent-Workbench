@@ -18,7 +18,7 @@ const {chromium} = require(path.resolve(process.argv[2]));
     const [port] = await Promise.race([once(readline.createInterface({input: server.stdout}), "line"),
       exited.then(([code]) => { throw new Error("Fixture exited before startup: " + code); })]);
     assert.match(port, /^\d+$/);
-    browser = await chromium.launch({headless: true});
+    browser = await chromium.launch({headless: true, executablePath: process.env.BAT_TEST_BROWSER_EXECUTABLE});
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", err => errors.push(err.message));
@@ -51,8 +51,30 @@ const {chromium} = require(path.resolve(process.argv[2]));
     const order = await page.locator("#messages > .message, #messages > .turn-files").evaluateAll(
       nodes => nodes.map(n => n.matches(".turn-files") ? "receipt" : n.matches(".user") ? "user" : "assistant"));
     assert.match(order.join(" "), /^user (?:assistant )+receipt user (?:assistant )+receipt$/);
+    await page.locator("#newSession").click();
+    await input.fill("Read the selected project notes.");
+    await input.press("Control+Enter");
+    const question = page.locator(".question-card.waiting");
+    await question.getByLabel("Your answer").fill("notes.txt");
+    await question.getByRole("button", {name: "Send answer"}).click();
+    await page.getByText("Project notes.", {exact: true}).waitFor();
+    for (const reopen of [false, true]) {
+      if (reopen) await page.reload();
+      await page.waitForFunction(() => document.querySelector("#runStatus").dataset.state === "completed");
+      const earlier = page.locator("#events .earlier-activity");
+      assert.equal(await earlier.count(), 1, "Activity links the run that asked the question.");
+      const current = () => page.evaluate(() => [runId, after, events.length, document.querySelector("#messages").childElementCount]);
+      const before = await current();
+      await page.getByRole("button", {name: "View earlier activity"}).click({timeout: 5000});
+      await earlier.locator("summary").filter({hasText: /Read file · Failed/}).waitFor();
+      assert.match(await earlier.innerText(), /Explore files · Returned/);
+      const latest = await page.locator("#events > .event:not(.earlier-activity)").allTextContents();
+      assert.match(latest.join(" "), /Read file · Returned · notes\.txt/);
+      assert.deepEqual(await current(), before, "Past events leave the active run, cursor and transcript intact.");
+      assert.equal(await page.locator(".message.assistant").getByText("Project notes.", {exact: true}).count(), 1);
+    }
     assert.deepEqual(errors, []);
-    console.log("Verified live and reopened turn receipts, file paths, diff, editor and transcript order.");
+    console.log("Verified live and reopened changes, linked recovery Activity, poll cursor and transcript order.");
   } finally {
     if (browser) await browser.close();
     if (server) { server.stdin.end(); await exited; }

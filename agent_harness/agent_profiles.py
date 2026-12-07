@@ -25,9 +25,9 @@ REQUEST_DRAFT = REQUEST_READ | {"learn_document", "save_request_checklist"}
 CODE = READ | {"write_file", "edit_file", "run_command", "run_python_script", "run_notebook",
                "run_jupyter_cell", "run_jupyter_script", "run_jupyter_notebook_cell", "web_search",
                "read_github_issue", "computer_open"}
-BOARD = {"team_board", "read_team_chat", "send_team_message", "inspect_changes"}
+BOARD = {"team_board", "read_team_chat", "read_team_task", "send_team_message", "inspect_changes"}
 BROWSER_TEAM_TOOLS = {"list_browser_scenarios", "test_browser_scenario"}
-LEAD = {"delegate_task", "submit_plan", "prepare_release"}
+LEAD = {"delegate_task", "submit_plan", "prepare_release", "answer_team_question"}
 BUILDER = {"create_agent", "list_agents", "preview_agent", "save_agent", "export_agent"}
 
 
@@ -42,7 +42,7 @@ def source_conflict():
 # Keep the full legacy tool surface available to the General role on its own.
 BUILTINS = {
     "general": ("General", "Help with questions, writing, analysis and tasks that call for tools or teammates.",
-                CODE | BOARD | LEAD | BUILDER | REQUEST_DRAFT | {"mcp_write", "approve_plan", "write_skill_file", "list_available_skills", "install_skills"}),
+                CODE | BOARD | LEAD | BUILDER | REQUEST_DRAFT | {"mcp_write", "assemble_team", "approve_plan", "write_skill_file", "list_available_skills", "install_skills"}),
     "agent-builder": ("Agent Builder", "Create reusable agents from a description or an existing native profile.",
                       READ | BOARD | BUILDER | REQUEST_GRANTS["knowledge-read"]),
     "product-manager": ("Product Manager", "Translate user intent into acceptance criteria, a plan and handoffs.",

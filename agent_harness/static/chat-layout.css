@@ -279,6 +279,7 @@
 .output, .changes, .events { overflow: auto; padding: 8px 12px; flex: 1; margin: 0; font-size: 12px; color: var(--secondary-text); }
 .event, .change { border-bottom: 1px solid var(--border); padding: 4px 0; }
 .event pre, .change pre { max-height: 300px; overflow: auto; }
+.earlier-activity > div { padding-inline-start: 12px; }
 .change pre { color: var(--success); }
 .skills-panel { position: absolute; inset: 0 0 0 auto; z-index: 12; width: min(340px, 94vw); overflow: auto; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow); }
 .count, .registered { font-size: 11px; }

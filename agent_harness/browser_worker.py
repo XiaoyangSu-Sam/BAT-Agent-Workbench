@@ -68,6 +68,7 @@ class WorkerBrowser(OperationalBrowser):
             while line := await self.process.stdout.readline():
                 message = json.loads(line)
                 self._status, self._target = message["status"], message["target"]
+                self.entry_landing_url = message.get("landing", "")
                 state = self._status["state"]
                 if state in {"closed", "agent"}:
                     self.control_changed.set()
@@ -130,8 +131,8 @@ class WorkerBrowser(OperationalBrowser):
                 self.latest = None
             return value
 
-    async def observe(self):
-        return await self.call("observe", {})
+    async def observe(self, heading=None):
+        return await self.call("observe", {"heading": heading} if heading else {})
 
     async def reopen(self):
         return await self.call("reopen", {})
@@ -174,7 +175,8 @@ class WorkerBrowser(OperationalBrowser):
 
 async def serve():
     def send(message):
-        sys.stdout.buffer.write(_line({**message, "status": browser.status(), "target": browser.target_url}))
+        sys.stdout.buffer.write(_line({**message, "status": browser.status(), "target": browser.target_url,
+                                      "landing": browser.entry_landing_url}))
         sys.stdout.buffer.flush()
 
     class Session(OperationalBrowser):

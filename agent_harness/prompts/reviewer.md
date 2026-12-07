@@ -1,1 +1,3 @@
 Inspect the approved plan, the implementation diff and the verification evidence available for the revision under review. Identify concrete defects, missing coverage and unmet acceptance criteria. Cite the file, location, behavior or observation that supports each finding. Give a verdict for that revision and request changes where the evidence falls short.
+
+When reviewing an assigned text deliverable, use read_team_task with the supplied assignment ID. Compare its saved result with the requested acceptance conditions. State whether it passes, quote or identify the relevant passage, and specify any required correction in your assignment result.

@@ -73,7 +73,7 @@ function setRunStatus(state) {
 const toolLabels={list_available_skills:"List importable Skills",install_skills:"Install Skills",write_skill_file:"Write Skill file",list_files:"Explore files",read_file:"Read file",search_files:"Search code",web_search:"Search the web",write_file:"Write file",edit_file:"Edit code",run_command:"Run command",run_python_script:"Run Python",run_notebook:"Run notebook",list_skills:"List Skills",read_skill:"Read Skill",read_skill_resource:"Read Skill resource",draft_product_feedback:"Product feedback draft",save_request_checklist:"Save request checklist"};
 Object.assign(toolLabels, {git_status:"Inspect Git", git_preview:"Prepare Git review", git_apply:"Apply reviewed Git operation",
  read_github_issue:"Read GitHub issue", computer_open:"Open browser", computer_observe:"Observe browser", computer_act:"Use browser control",
- computer_wait:"Wait for browser result", computer_download:"Save browser download"});
+ computer_wait:"Wait for browser result", computer_download:"Save browser download", assemble_team:"Assemble team"});
 const searchProviderNames = {searxng: "SearXNG", brave: "Brave Search"};
 async function api(path,body,method=body===undefined?"GET":"POST",signal){
  const upload=body instanceof File;
@@ -435,6 +435,12 @@ async function listSessions(){
 function createDraftSession(title){
  return api("/sessions",{title,approval_mode:draftApprovalMode,role_id:$("rolePicker").value||"general",project_id:chatProjects.draftProject(),workspace:config.workspace});
 }
+function showConversationTeam(team) {
+ const button = $("conversationTeam");
+ button.hidden = !team?.id;
+ button.title = team?.name || "";
+ button.onclick = team?.id ? () => teamWorkbench.open(team.id).catch(err => error(err.message)) : null;
+}
 function resetRun(){
  if(questionCards.current())questionCards.activate(null);
  $("activityCount").textContent="";stopModelTimer();events=[];after=0;runId=null;toolCards.clear();window.operationalBrowser?.reset();changedPaths.clear();$("changeCount").textContent="0";$("events").replaceChildren();$("changes").replaceChildren();$("output").textContent="Process output will appear here.";$("approval").classList.add("hidden");$("runMessageTiming").classList.add("hidden");$("runMessageTiming").value="steer";$("unsentRunMessages").classList.add("hidden");$("unsentRunMessages").replaceChildren();setRunStatus("ready");contextUsage={};lastCompaction=null;renderContext();communication("idle","Ready · No request in progress");}
@@ -443,6 +449,7 @@ async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged
  if(!keepTeam)teamWorkbench.beforeConversation();
  openComposerDraft(id, draftRoleId || $("rolePicker").value || "general");
  sessionId=id;openedSession=null;rememberSession(id);clearMessages();resetRun();setBusy(false);error("");
+ showConversationTeam(null);
  window.issueHandoff?.clearOrigin();
  hub.sessionChanged();goalUI.reset();if(id)goalUI.load(id);
  draftApprovalMode=null;
@@ -453,6 +460,7 @@ async function loadSession(id, draftRoleId, refreshRoles=false, workspaceChanged
  const {messages,runs,...session}=await api("/sessions/"+id);
  if(mine!==generation)return;
  openedSession=session;agentWorkbench.showRole(session);
+ showConversationTeam(session.delegation_team);
  if(session.team_id)expandedTeams.add(session.team_id);
  questionCards.activate(session.pending_input,messages.at(-1),runs[0]?.model_id);
  renderTranscriptWithChanges(messages, runs);
@@ -512,25 +520,29 @@ function addToolCard(id, name, args) {
  toolCards.set(id, card);
  $("messages").append(card);
 }
-function showToolResult(id, output) {
- const card = toolCards.get(id);
- if (!card || card.dataset.finished) return;
+function toolResultState(name, output) {
  const result = output.result, code = output.error?.code;
  const passed = output.ok && result?.ok !== false && !result?.timed_out &&
   (result?.exit_code == null || result.exit_code === 0) &&
-  (card.dataset.tool !== "git_apply" || result?.outcome === "applied");
+  (name !== "git_apply" || result?.outcome === "applied");
  let state = passed ? "Completed" : "Failed";
  if (code === "approval_denied") state = "Declined";
  else if (code === "run_steered") state = "Skipped after correction";
  else if (result?.timed_out) state = "Timed out";
- else if (card.dataset.tool === "read_github_issue" && passed) state = result?.number ? "Loaded #" + result.number : "Loaded";
- else if (card.dataset.tool === "git_status" && passed) state = result?.available === false ? "Repository unavailable" : "Status read";
- else if (card.dataset.tool === "git_preview" && passed) state = "Review prepared";
- else if (card.dataset.tool === "git_apply") {
+ else if (name === "read_github_issue" && passed) state = result?.number ? "Loaded #" + result.number : "Loaded";
+ else if (name === "git_status" && passed) state = result?.available === false ? "Repository unavailable" : "Status read";
+ else if (name === "git_preview" && passed) state = "Review prepared";
+ else if (name === "git_apply") {
   state = {rejected:"Rejected", cancelled:"Cancelled", uncertain:"Verification needed"}[result?.outcome] || state;
   if (result?.outcome === "applied") state = result.action === "push" && result.remote_sha ? "Push verified" :
    result.action === "commit" ? "Commit applied" : "Change applied";
  }
+ return {state, passed};
+}
+function showToolResult(id, output) {
+ const card = toolCards.get(id);
+ if (!card || card.dataset.finished) return;
+ const {state, passed} = toolResultState(card.dataset.tool, output);
  updateToolCard(card, state);
  card.dataset.finished = "true";
  card.classList.add(passed ? "done" : "failed");
@@ -574,10 +586,28 @@ function showToolResult(id, output) {
 function queuedMessageLabel(delivery){
  return {supplement:"Additional information queued for this task",steer:"Correction queued",after_success:"Message queued for after success"}[delivery] || "Message queued";
 }
-function renderEvent(event,initial,modelId){
- events.push(event);$("activityCount").textContent=events.length+" events";after=Math.max(after,event.seq);const d=event.data;
+function toolActivityTitle(type, data) {
+ const label = toolLabels[data.name] || data.name;
+ if (type === "tool_requested") return label + " · Requested";
+ if (type === "tool_started") return label + " · Started";
+ const {state, passed} = toolResultState(data.name, data);
+ const result = data.result || {};
+ let evidence = data.error?.message;
+ if (passed) {
+  if (Array.isArray(result.files)) evidence = result.files.length + " files listed";
+  else if (Array.isArray(result.matches)) evidence = result.matches.length + " matches returned";
+  else evidence = result.path || result.title || result.name;
+ } else if (!evidence && Number.isInteger(result.exit_code)) {
+  evidence = "Exit code " + result.exit_code;
+ }
+ return [label, state === "Completed" ? "Returned" : state, typeof evidence === "string" && evidence.slice(0, 180)]
+  .filter(Boolean).join(" · ");
+}
+function activityEntry(event, history){
+ const d=event.data;
  const detail=el("details",undefined,"event");
  let title=window.operationalBrowser?.publicToolName(d.name)||d.name||event.type;
+ if (["tool_requested","tool_started","tool_result"].includes(event.type)) title=toolActivityTitle(event.type,d);
  if(event.type==="skill_model_input"){
   title="Skills in model input · Step "+d.step;
   if(d.provider_attempt)title+=" · Request "+d.provider_attempt;
@@ -589,13 +619,17 @@ function renderEvent(event,initial,modelId){
  if(event.type==="run_message_queued")
   title=queuedMessageLabel(d.delivery);
  if(event.type==="run_message_applied"){
-  const delivery=d.delivery || events.find(item=>item.type==="run_message_queued" && item.data.message_id===d.message_id)?.data.delivery;
+  const delivery=d.delivery || history.find(item=>item.type==="run_message_queued" && item.data.message_id===d.message_id)?.data.delivery;
   title={supplement:"Additional information applied",steer:"Correction applied"}[delivery] || "Message applied";
  }
  if(event.type==="search_recovery")title="Web search follow-up";
- if(event.type==="read_recovery")title="Follow-up for " + d.request_kind;
- if(event.type==="task_recovery")title=d.message || "Task recovery";
+ if(event.type==="read_recovery")title="Next lookup · " + d.request_kind;
+ if(["task_recovery","task_recovery_result","task_recovery_blocked"].includes(event.type))title=d.message || "Task recovery";
  if(event.type==="read_evidence")title=(d.confirmed ? "Verified " : "Unverified ") + d.request_kind;
+ if(event.type==="input_requested")title="Waiting for your reply · " + d.question;
+ if(event.type==="approval_required")title="Awaiting approval · " + (toolLabels[d.name] || d.name);
+ if(event.type==="team_delegated")title="Assignment sent · " + d.role_id;
+ if(event.type==="team_result")title="Assignment returned · " + (statuses[d.status] || d.status);
  if(event.type==="request_audit_handoff")title="Independent audit · Draft revision "+d.revision;
  if(["browser_report","browser_report_returned"].includes(event.type))title="Browser test · "+d.verdict.replaceAll("_", " ");
  detail.append(el("summary",title+" · "+new Date(event.time*1000).toLocaleTimeString()));
@@ -617,9 +651,58 @@ function renderEvent(event,initial,modelId){
   original.onclick=()=>loadSession(d.origin_session_id).catch(err=>error(err.message));
   detail.append(original);
  }
- detail.append(el("pre",JSON.stringify(d,null,2)));$("events").append(detail);
+ detail.append(el("pre",JSON.stringify(d,null,2)));
+ return detail;
+}
+function earlierActivity(request, reveal=false){
+ const owner=sessionId, panel=$("events"), key="earlier-activity-"+request.run_id;
+ let section=document.getElementById(key);
+ if(!section){
+  section=el("details",undefined,"event earlier-activity");
+  section.id=key;
+  const summary=el("summary","Before your reply · "+request.question), list=el("div");
+  section.append(summary,list);
+  panel.prepend(section);
+  let loaded=false, loading=false;
+  section.ontoggle=async()=>{
+   if(!section.open || loaded || loading)return;
+   loading=true;list.textContent="Loading earlier activity…";
+   try {
+    const history=[];
+    let cursor=0;
+    while(section.isConnected && owner===sessionId){
+     const page=await api("/runs/"+encodeURIComponent(request.run_id)+"?after="+cursor);
+     if(!section.isConnected || owner!==sessionId || page.session_id!==owner)return;
+     history.push(...page.events);
+     if(page.events.length<200)break;
+     cursor=page.events.at(-1).seq;
+    }
+    if(!section.isConnected)return;
+    list.replaceChildren(...history.map(event=>activityEntry(event,history)));
+    if(!history.length)list.textContent="No activity was recorded for this run.";
+    loaded=true;
+   }catch(err){
+    list.textContent="Could not load earlier activity. "+err.message+" Reopen to retry.";
+   }finally{loading=false;}
+  };
+  const parent=request.parent_run_id && questionCards.forRun(request.parent_run_id);
+  if(parent)earlierActivity(parent);
+ }
+ if(reveal){
+  $("activityPanel").open=true;
+  document.querySelector('[data-panel="events"]').click();
+  section.open=true;section.querySelector("summary").focus();
+ }
+}
+function renderEvent(event,initial,modelId){
+ events.push(event);$("activityCount").textContent=events.length+" events";after=Math.max(after,event.seq);
+ const d=event.data, detail=activityEntry(event,events);
+ $("events").append(detail);
  if(event.type==="context_compacted"){lastCompaction=d;renderContext();}
- if(event.type==="team_delegated"||event.type==="team_approval_required")teamWorkbench.showHandoff(event.type,d);
+ if(event.type==="team_delegated"||event.type==="team_approval_required"){
+  teamWorkbench.showHandoff(event.type,d);
+  if(!openedSession?.team_id && d.team_id)showConversationTeam({id:d.team_id, name:openedSession?.delegation_team?.name});
+ }
  if(event.type==="model_wait_started")beginModelTimer(d,initial);
  if(event.type==="model_wait_finished")finishModelTimer(d,initial);
  if(event.type==="model_request")communication("sending","Sending request · "+d.model);
@@ -654,6 +737,10 @@ function renderEvent(event,initial,modelId){
  if(event.type==="tool_started")updateToolCard(toolCards.get(d.call_id),"Running");
  if(event.type==="tool_result"){
  showToolResult(d.call_id,d);
+ if(d.name==="assemble_team" && d.ok && d.result?.id && openedSession && !openedSession.team_id) {
+  openedSession.delegation_team = {id:d.result.id, name:d.result.name};
+  showConversationTeam(openedSession.delegation_team);
+ }
  const result=d.result||{};if("stdout" in result||"stderr" in result){
  const report=d.name.startsWith("run_jupyter_")&&Array.isArray(result.outputs) ? hub.cellOutput(result)
  : (result.stdout||"")+(result.stderr?"\n[stderr]\n"+result.stderr:"")+"\nExit code: "+result.exit_code+(result.timed_out?" · Timed out":"");
@@ -691,9 +778,13 @@ function renderEvent(event,initial,modelId){
  }
  window.operationalBrowser?.render(event,detail,toolCards.get(d.call_id),initial);
 }
-async function poll(mine,initial=false){
+async function poll(mine,initial=false,waitingForMember=false){
  if(mine!==generation||!runId)return;
+ if(waitingForMember && questionCards.current()?.run_id!==runId)return;
  try{const data=await api("/runs/"+runId+"?after="+after);if(mine!==generation)return;
+ if(waitingForMember && data.status==="needs_input" && !data.followup_run_id && !data.events.length){
+  setTimeout(()=>poll(mine,false,true),1500);return;
+ }
  let newQuestion;
  for(const event of data.events){
   renderEvent(event,initial,data.model_id);
@@ -737,7 +828,8 @@ async function poll(mine,initial=false){
  if(!active){$("approval").classList.add("hidden");if(data.events.length<200){showTurnChanges(data,true);scrollChat();}await refreshFiles();await syncOpenFiles();}
  if(data.error&&!["needs_input","blocked"].includes(data.status))error(data.error.message+(data.error.suggestions?" "+data.error.suggestions.join(" "):""));
  if(active||data.events.length===200)setTimeout(()=>poll(mine,initial&&data.events.length===200),data.events.length===200?20:700);
- }catch(e){if(mine===generation){error("Unable to read task status: "+e.message);setTimeout(()=>poll(mine,initial),2200);}}
+ else if(data.status==="needs_input" && questionCards.current()?.team_question)setTimeout(()=>poll(mine,false,true),1500);
+ }catch(e){if(mine===generation){error("Unable to read task status: "+e.message);setTimeout(()=>poll(mine,initial,waitingForMember),2200);}}
 }
 
 let contextUsage={},lastCompaction=null;

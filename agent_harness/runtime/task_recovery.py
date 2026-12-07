@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ..errors import HarnessError
 from .compaction import fit_text
+from .documents import SUPPORTED_EXTENSIONS
 
 
 _NEXT_ACTION = (
@@ -128,18 +129,46 @@ def missing_input_question(text):
     return f"Could you provide {fact}?"
 
 
-def continuation_content(messages, user, context_chars):
-    """Reconstruct this chain of accepted replies from the session, including after compaction."""
-    pending = user["_input_answer"]
+def replaces_task(text):
+    return re.match(r"\s*(?:new task\b|(?:forget|drop|cancel|ignore|stop) (?:working on )?(?:the |that |my )?"
+                    r"(?:previous |original |current )?task\b|(?:换个任务|取消(?:上个|之前的?|原来的?)任务))", text, re.I)
+
+
+def task_context(messages):
+    """A steering or supplement message belongs to the current user request."""
+    updates = []
+    for message in reversed(messages):
+        if message["role"] != "user":
+            continue
+        if message.get("_steering_id") and not replaces_task(message["content"]):
+            updates.append(message["content"])
+        else:
+            return message, list(reversed(updates))
+    return {}, []
+
+
+def answer_chain(messages, user):
+    """Follow accepted answers back to the original question, including after restart."""
     by_run = {m["_input_answer"]["run_id"]: m for m in messages if m.get("_input_answer")}
     answers = []
-    current = by_run.get(pending.get("parent_run_id"))
+    current = user
     while current:
         previous = current["_input_answer"]
         by_run.pop(previous["run_id"], None)
-        answers.append(f"Question: {previous['question']}\nUser reply: {current['content']}")
+        answers.append(current)
         current = by_run.get(previous.get("parent_run_id"))
-    previous_context = "\n\n".join(["Original task: " + pending["objective"], *reversed(answers),
+    return list(reversed(answers))
+
+
+def continuation_content(messages, user, context_chars):
+    pending = user["_input_answer"]
+    answers = []
+    for current in answer_chain(messages, user)[:-1]:
+        previous = current["_input_answer"]
+        answers.append("\n".join([*("User update: " + s for s in previous.get("updates", [])),
+                                  f"Question: {previous['question']}\nUser reply: {current['content']}"]))
+    previous_context = "\n\n".join(["Original task: " + pending["objective"], *answers,
+                                     *("User update: " + s for s in pending.get("updates", [])),
                                      "Question: " + pending["question"]])
     # The transcript retains exact earlier answers; leave room for the latest answer and effective schemas.
     return fit_text(previous_context, min(context_chars // 8, 10000)) + "\n\nUser reply: " + user["content"]
@@ -157,7 +186,8 @@ def requested_input(text):
 
 
 class TaskRecovery:
-    def __init__(self):
+    def __init__(self, wording=""):
+        self.wording = wording
         self.failed = {}
         self.problem = ""
         self.reconsidered = False
@@ -168,12 +198,85 @@ class TaskRecovery:
         self.question = ""
         self.failure_step = None
         self.failed_tool = ""
-        self.missing_file = ""
-        self.file_check = ""
-        self.file_options = []
+        self.failed_args = {}
+        self.source_check = ""
+        self.candidates = []
+        self.alternative = None
 
-    def file_question(self):
-        return f"Which workspace file should I use in place of {self.missing_file}?"
+    # Each catalog is read through the current role's registry. An entry is a possible source,
+    # and the requested read still needs its own result.
+    sources = {"read_file": ("path", "workspace file"), "read_document": ("path", "workspace file"),
+               "read_skill": ("skill_id", "installed Skill"), "get_request_checklist": ("checklist_id", "checklist")}
+
+    def source_question(self):
+        field, label = self.sources.get(self.failed_tool, ("", "source"))
+        return f"Which {label} should I use in place of {self.failed_args.get(field, '')}?"
+
+    def pending_source(self):
+        if self.failed_tool in self.sources and self.problem:
+            field, _ = self.sources[self.failed_tool]
+            if isinstance(self.failed_args.get(field), str):
+                return {"tool": self.failed_tool, "target": self.failed_args[field],
+                        "candidates": self.candidates[:32], "problem": self.problem}
+
+    def resume_source(self, source, reply):
+        if not source or source.get("tool") not in self.sources:
+            return
+        self.failed_tool = source["tool"]
+        field, _ = self.sources[self.failed_tool]
+        self.failed_args = {field: source["target"]}
+        self.problem = source["problem"]
+        self.candidates = list(source["candidates"])
+        answer = re.sub(r"^(?:please\s+)?(?:use|read|select|choose)\s+", "", reply.strip(), flags=re.I)
+        answer = answer.rstrip(".!。！").strip().strip("`'\"")
+        exact = next((value for value in self.candidates if value.casefold() == answer.casefold()), None)
+        mentioned = [value for value in self.candidates if value.casefold() in answer.casefold()]
+        if exact:
+            self.alternative = (self.failed_tool, {field: exact})
+        elif len(mentioned) == 1 and re.match(re.escape(mentioned[0]) + r"(?:[,;，。]|\s+please\b)", answer, re.I):
+            self.alternative = (self.failed_tool, {field: mentioned[0]})
+        elif not mentioned and field == "path" and re.fullmatch(r"[\w./\\ -]+\.\w{1,12}", answer):
+            self.alternative = (self.failed_tool, {field: answer})
+
+    def names_target(self, value):
+        return isinstance(value, str) and bool(re.search(
+            r"(?<![\w./\\-])" + re.escape(value) + r"(?![\w/\\-])", self.wording, re.I))
+
+    def related(self, name, args, result=None):
+        if self.alternative == (name, args):
+            return True
+        if self.failed_tool in self.sources:
+            field, _ = self.sources[self.failed_tool]
+            if name != self.failed_tool and not {name, self.failed_tool} <= {"read_file", "read_document"}:
+                return False
+            value = args.get(field)
+            if self.alternative:
+                return value == self.alternative[1].get(field)
+            if not isinstance(value, str) or not value:
+                return False
+            if value == self.failed_args.get(field):
+                return True
+            return self.names_target(value) or (self.candidates == [value] and not self.names_target(self.failed_args.get(field)))
+        if self.failed_tool == "run_command" and name in {"read_file", "read_document"}:
+            # A command does not identify the source of a read. Require the actual file or the requested
+            # subject to occur in the returned source before accepting it as an alternative.
+            subject = re.match(r"\s*(?:(?:could|can) you\s+)?(?:please\s+)?(?:find|read|get|check|show|look up)\s+"
+                               r"(?:(?:me|the|current|latest)\s+)*(.+?)(?:\s+(?:in|from|using)\s+|[?!。\n]|\.$|$)",
+                               self.wording, re.I)
+            if not subject or not isinstance(result, dict) or not result.get("path"):
+                return False
+            path = result["path"]
+            if self.names_target(path):
+                return True
+            content = result.get("content") or "\n".join(item["text"] for item in result.get("items", []))
+            topic = subject[1].casefold()
+            return len(topic) >= 3 and topic in (path + "\n" + content).casefold()
+        if name != self.failed_tool:
+            return False
+        identity = {key: value for key, value in self.failed_args.items()
+                    if key in {"path", "skill_id", "url", "reference", "checklist_id", "app", "server", "tool"}}
+        return (all(args.get(key) == value for key, value in identity.items()) if identity
+                else args == self.failed_args)
 
     @staticmethod
     def signature(name, args):
@@ -200,41 +303,46 @@ class TaskRecovery:
         self.failed[signature] = (revision, retryable, uncertain, True)
 
     def take_diagnostic(self, entries):
-        if not self.diagnostic:
-            return None
-        name, args = self.diagnostic
-        signature = self.signature(name, args)
-        if (signature in self.diagnostics_run or signature in self.failed
-                or entries.get(name, {}).get("kind") != "read"):
-            return None
-        return name, args
+        for route in (self.alternative, self.diagnostic):
+            if route:
+                name, args = route
+                signature = self.signature(name, args)
+                if (signature not in self.diagnostics_run and signature not in self.failed
+                        and entries.get(name, {}).get("kind") == "read"):
+                    return route
 
     def record(self, name, args, kind, output, *, step=None):
-        if self.diagnostic and self.diagnostic[0] == name and isinstance(args, dict):
+        args = args if isinstance(args, dict) else {}
+        if self.diagnostic and self.signature(*self.diagnostic) == self.signature(name, args):
             # Probing a prerequisite does not deliver the original task.
             signature = self.signature(name, args)
             self.diagnostics_run.add(signature)
-            if self.missing_file and signature == self.signature(*self.diagnostic) and output.get("ok"):
-                files = output["result"].get("files")
-                if isinstance(files, list):
-                    count = len(files)
-                    self.file_check = f"The folder check returned {count} visible file{'s' if count != 1 else ''}."
-                    self.file_options = short_replies(files) if count <= 4 else []
-                    if not self.question:
-                        self.question = self.file_question()
-            return
+            if not output.get("ok"):
+                self.source_check = f"{name}: {output['error']['message']}"
+                return "failed", self.source_check
+            result = output.get("result", {})
+            if name in {"list_files", "list_skills", "list_request_checklists"}:
+                if name == "list_files":
+                    self.candidates = result.get("files", [])
+                    count = len(self.candidates)
+                    self.source_check = f"The folder check returned {count} visible file{'s' if count != 1 else ''}."
+                else:
+                    key = "skills" if name == "list_skills" else "checklists"
+                    self.candidates = [entry["id"] for entry in result[key]]
+                    self.source_check = f"{name} returned {len(self.candidates)} entries."
+                choices = ", ".join(self.candidates[:4])
+                self.question = self.question or self.source_question()
+                return "diagnostic", (self.source_check + " " + choices).strip()
+            return "diagnostic", f"{name} returned a readback. The original operation still needs verification."
         if self.uncertain:
             # A changed control token, file version or ticket is not a receipt for the original effect.
-            return
+            return "diagnostic", f"{name} returned a result. The effect of {self.failed_tool} remains uncertain."
         result = output.get("result")
         error = output.get("error")
         if error and error["code"] in {"run_steered", "recovery_already_attempted"}:
             return
         if error and error.get("stage") == "team":
             # Scope approval, revision inspection and delegation are resolved by the team workflow.
-            self.problem = self.question = ""
-            self.diagnostic = None
-            self.reconsidered = False
             return
         uncertain = bool(error and error.get("code", "").endswith("_outcome_unknown"))
         if isinstance(result, dict) and result.get("timed_out") and "exit_code" in result:
@@ -249,12 +357,17 @@ class TaskRecovery:
             key = self.signature(name, args)
             retried = key in self.failed
             self.failed[key] = (self.revision, kind == "read" and error.get("retryable") is True, uncertain, retried)
-            self.problem = f"{name}: {error['message']}"
+            if self.problem and not uncertain and not self.related(name, args):
+                return "failed", f"{name}: {error['message']} The {self.failed_tool} failure remains unresolved."
+            field, _ = self.sources.get(name, ("", ""))
+            target = args.get(field)
+            label = f"{name} ({target})" if isinstance(target, str) else name
+            self.problem = f"{label}: {error['message']}"
             self.failure_step, self.failed_tool = step, name
-            self.diagnostic = None
-            self.missing_file = ""
-            self.file_check = ""
-            self.file_options = []
+            self.failed_args = args.copy()
+            self.diagnostic = self.alternative = None
+            self.source_check = self.question = ""
+            self.candidates = []
             self.uncertain = uncertain
             if uncertain and name in {"computer_act", "computer_download"}:
                 self.diagnostic = ("computer_observe", {})
@@ -264,22 +377,32 @@ class TaskRecovery:
             if isinstance(path, str):
                 if name in {"read_file", "read_document"} and error.get("code") == "file_not_found":
                     self.diagnostic = ("list_files", {"path": str(Path(path).parent)})
-                    self.missing_file = path
+                if name == "read_file" and error.get("code") == "not_text" and Path(path).suffix.lower() in SUPPORTED_EXTENSIONS:
+                    self.alternative = ("read_document", {"path": path})
                 if name in {"write_file", "edit_file"} and error.get("code") == "file_conflict":
                     self.diagnostic = ("read_file", {"path": path})
+            if name == "read_skill" and error.get("code") == "unknown_skill":
+                self.diagnostic = ("list_skills", {})
+            if name == "get_request_checklist" and error.get("code") == "checklist_not_found":
+                self.diagnostic = ("list_request_checklists", {})
+            return "failed", self.problem
         else:
-            if step is not None and step == self.failure_step and name != self.failed_tool:
-                # An unrelated call in the same batch was chosen before its sibling failed.
-                return
             if kind in {"write", "execute", "git_write", "mcp_write", "browser_action"}:
                 self.revision += 1
                 self.diagnostics_run.clear()
+            if not self.problem:
+                return
+            if not self.related(name, args, result):
+                return "unrelated", f"{name} returned a result. The {self.failed_tool} failure remains unresolved."
+            target = next((args[key] for key in ("path", "skill_id", "checklist_id", "reference", "url") if args.get(key)), "")
+            receipt = f"{name} returned a result" + (f" for {target}." if target else ".")
             self.problem = ""
             self.question = ""
-            self.file_check = ""
-            self.file_options = []
+            self.source_check = ""
+            self.candidates = []
             self.reconsidered = False
-            self.diagnostic = None
+            self.diagnostic = self.alternative = None
+            return "recovered", receipt
 
     def guidance(self):
         if not self.problem:

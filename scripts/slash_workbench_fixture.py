@@ -57,6 +57,13 @@ def main(root):
             reply = {"role": "assistant", "content": "Fixture reply."}
             if latest.startswith(("/draft-request", "/audit-request")):
                 reply = request_reply(messages, latest)
+            elif "Read the selected project notes." in latest:
+                if latest.startswith("Original task:"):
+                    if messages[-1]["role"] == "tool":
+                        reply["content"] = json.loads(messages[-1]["content"])["result"]["content"]
+                elif messages[-1]["role"] == "user":
+                    reply = {"role": "assistant", "content": None, "tool_calls": [{"id": "missing-notes", "type": "function",
+                             "function": {"name": "read_file", "arguments": json.dumps({"path": "missing.txt"})}}]}
             elif latest.startswith("/feedback ") and messages[-1]["role"] != "tool":
                 args = {"category": "missing_capability", "title": "Handover reminder",
                         "expected": "Finishing the handover sends Riley a review reminder.",

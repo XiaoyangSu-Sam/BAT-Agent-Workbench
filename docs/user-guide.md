@@ -54,6 +54,8 @@ In a local conversation, ask the agent to open a configured local app or provide
 
 Ask for a specific visible result. For a localhost query, identify the query or filter, the result to verify, and a new workspace-relative filename if you want an export. Approve the shown browser actions. The agent can observe a changed result and save the requested file in the initiating workspace. On an authorized HTTPS site, open the known item in Edge and ask for the visible title and link.
 
+For Jira, paste the issue URL and ask for its key, title and status. For Confluence, paste the page URL and name the heading whose passage you need. The answer links to the observed source. If the site asks you to sign in, finish that step in the conversation’s Edge window and select **Return to Agent**. If access is denied or the item is missing, the agent reports the message it observed.
+
 Agent Lab uses the Playwright package in its existing Python environment and the installed Microsoft Edge browser. To let the agent open a local app by name, copy `config/browser_apps.yaml.example` to `config/browser_apps.yaml` and enter the app's name, existing working directory, loopback URL and Python launch arguments. Add `python` for an app-specific approved interpreter. Paths are absolute or relative to the Agent Lab checkout. Agent Lab uses the app's configured URL if it is already running and starts it from the preset when needed. The app keeps its own configuration and credentials.
 
 If Playwright fails to import in an ordinary local chat, an agent with workspace read and command permissions checks the app preset, readable launch scripts and accessible Skills for an existing Python interpreter. Review the executable and original page in the approval card. Approving runs the browser worker under that interpreter for this session. A Windows launcher can supply a quoted absolute Python path. A simple `uv run` launcher can identify an existing adjacent project environment. Launch scripts are read as text.
@@ -92,6 +94,8 @@ In the Conversations sidebar, open the ▾ beside a standalone chat, choose **De
 
 In ordinary chat, the agent can ask for a missing fact before taking action or after checking a failed operation. The question and original task are saved in the conversation. Reply in the same chat to continue. A reply can correct the task. A protected tool still uses its normal approval prompt.
 
+Select **View earlier activity** on an answered question to inspect the tool calls and results that led to it. The **Activity** tab groups these records under **Before your reply** and shows the resumed run's events below. You can reopen the saved chat and inspect the same records.
+
 Workbench clients can read `pending_input` from `GET /api/sessions/{session_id}`. A waiting question includes its originating `run_id`, the `objective` and the `question`. An idle or active chat with no pending question returns null. To submit information, use the existing local API authentication and send `POST /api/sessions/{session_id}/input` with a stable `message_id` and `content`.
 
 | When the information arrives | What the client sends | Result |
@@ -109,6 +113,8 @@ Send `/feedback` in the chat where the problem occurred to use the preceding tas
 The draft records the original wording, category, expected behavior, observed evidence and a retry prompt. Use **Download issue draft** to save the English Markdown for review. After an upgrade, reopen the same chat with its original agent and choose **Use retry prompt** to edit or send the example again. The draft stays in your local chat until you share it.
 
 ## Team activity
+
+To start a team in General, type your request in the ordinary composer or dictate it there with your operating system. For example, enter “Create a team to draft a one-page field guide from the workspace README. Have a second member review it, revise it if needed, and return the final text here.” Include the outcome you want the reviewer to check. Use **Open team** in the original chat to inspect its assignments and reviews, including after reopening the chat.
 
 While a team works, the header shows who is running or waiting for approval, even when you are in another conversation. Select the indicator to open the team board. The progress bar counts completed tasks against all recorded team tasks. Open an active member’s chat to read its output or act on an approval. [Work with teams](agent-teams.md)
 
@@ -132,6 +138,8 @@ Each model call shows **Thinking · seconds** while pending and **Model time · 
 - Ready / Failed / Stopped: the current task’s outcome.
 
 Fast transitions may appear together in one polling batch. Activity retains their ordered record. The header shows the selected connection's last check. Green means a valid model reply arrived. Red means the last request or check failed. Click the status to check again. The visible idle workbench rechecks roughly every two minutes.
+
+In **Task output & changes → Activity**, a tool request, its start and its returned result have separate entries. Expand one for its recorded details. When a tool fails, the following entries show the actual next attempt and its outcome. If a fact is missing, answer the question in the same chat to continue the interrupted task.
 
 ## Context circle
 

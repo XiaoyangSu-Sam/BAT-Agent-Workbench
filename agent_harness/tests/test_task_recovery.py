@@ -7,6 +7,7 @@ import pytest
 from agent_harness.browser_controls import BROWSER_TOOL_NAMES
 from agent_harness.errors import HarnessError
 from agent_harness.operational_browser import OperationalBrowsers
+from agent_harness.runtime.compaction import WorkingContext
 from agent_harness.runtime.manager import RunManager
 from agent_harness.runtime.task_recovery import TaskRecovery
 from agent_harness.store import Store
@@ -43,17 +44,20 @@ def run_chat(settings, skills, prompt, steps, *, mode="native", approve=lambda a
         store = Store(settings.state_dir / "runs.sqlite3")
         manager = RunManager(settings, store, skills, Model)
         session = store.create_session(approval_mode="trusted")["id"]
-        run = manager.start(session, prompt)
-        task = manager.tasks[run]
-        while not task.done():
-            pending = manager.approvals.get(run)
-            if pending and not pending.future.done():
-                request = next(e["data"] for e in reversed(store.run(run)["events"])
-                               if e["type"] == "approval_required" and e["data"]["approval_id"] == pending.id)
-                manager.decide(run, pending.id, approve(request["arguments"]))
-            await asyncio.wait({task}, timeout=0.01)
-        await task
-        return store.run(run), store.session(session)["messages"][-1]["content"]
+        try:
+            run = manager.start(session, prompt)
+            task = manager.tasks[run]
+            while not task.done():
+                pending = manager.approvals.get(run)
+                if pending and not pending.future.done():
+                    request = next(e["data"] for e in reversed(store.run(run)["events"])
+                                   if e["type"] == "approval_required" and e["data"]["approval_id"] == pending.id)
+                    manager.decide(run, pending.id, approve(request["arguments"]))
+                await asyncio.wait({task}, timeout=0.01)
+            await task
+            return store.run(run), store.session(session)["messages"][-1]["content"]
+        finally:
+            await manager.close()
 
     run, reply = asyncio.run(asyncio.wait_for(scenario(), 45))
     return run, reply, calls
@@ -109,7 +113,7 @@ def test_identical_failed_attempt_is_not_dispatched_again(settings, skills):
 
 def test_nonzero_process_result_can_recover(settings, skills):
     command = ("run_command", {"argv": [sys.executable, "-c", "raise SystemExit(3)"]})
-    (settings.workspace / "result.txt").write_text("July", encoding="utf-8")
+    (settings.workspace / "result.txt").write_text("Approval month: July", encoding="utf-8")
     run, reply, calls = run_chat(settings, skills, "Find the current approval month in this workspace.", [
         command, "That command failed.", ("read_file", {"path": "result.txt"}), "July",
     ])
@@ -259,6 +263,8 @@ def test_unrelated_parallel_result_does_not_resolve_a_failed_action():
     recovery.record("git_status", {}, "read", {"ok": True, "result": {"branch": "main"}}, step=1)
     assert "Missing source" in recovery.problem
     recovery.record("read_file", {"path": "active.txt"}, "read", {"ok": True, "result": {"content": "40"}}, step=1)
+    assert "Missing source" in recovery.problem
+    recovery.record("read_file", {"path": "old.txt"}, "read", {"ok": True, "result": {"content": "40"}}, step=2)
     assert not recovery.problem
 
 
@@ -275,6 +281,213 @@ def test_unknown_action_requires_readback_and_cannot_replay_with_new_control_ids
     assert recovery.problem
     with pytest.raises(HarnessError, match="uncertain"):
         recovery.check_retry("computer_act", {**args, "observation": 3}, "browser_action")
+
+
+def test_failed_skill_read_checks_the_catalog_and_reports_actual_results(settings, skills):
+    run, reply, _ = run_chat(settings, skills, "Read the instructions for the installed coding Skill.", [
+        ("read_skill", {"skill_id": "coding-typo"}), "Done.",
+        ("read_skill", {"skill_id": "local-coding"}), "I read the coding instructions.",
+    ])
+    assert run["status"] == "completed", run["error"]
+    dispatched = [e["data"] for e in run["events"] if e["type"] == "tool_started"]
+    # The unknown ID is rejected by registry validation before dispatch.
+    assert [e["name"] for e in dispatched] == ["list_skills", "read_skill"]
+    outcomes = [e["data"] for e in run["events"] if e["type"] == "task_recovery_result"]
+    assert [(e["call_id"], e["status"]) for e in outcomes] == list(zip(
+        [e["call_id"] for e in dispatched], ["diagnostic", "recovered"]))
+    assert "local-coding" in outcomes[0]["message"] and "local-coding" in outcomes[1]["message"]
+
+
+def test_unrelated_success_in_a_later_step_cannot_complete_the_original_read(settings, skills):
+    (settings.workspace / "first.txt").write_text("11", encoding="utf-8")
+    (settings.workspace / "second.txt").write_text("22", encoding="utf-8")
+    run, reply, _ = run_chat(settings, skills, "Read the current balance.", [
+        ("read_file", {"path": "missing.txt"}), ("list_skills", {}), "The balance is 74.",
+    ])
+    assert run["status"] == "needs_input" and "74" not in reply
+    assert any(e["type"] == "task_recovery_blocked" and "missing.txt" in e["data"]["message"] for e in run["events"])
+
+
+def test_model_cannot_choose_between_ambiguous_sources(settings, skills):
+    for name in ["actual.txt", "estimate.txt"]:
+        (settings.workspace / name).write_text("75", encoding="utf-8")
+    run, reply, _ = run_chat(settings, skills, "Read the current balance.", [
+        ("read_file", {"path": "missing.txt"}), ("list_files", {}),
+        ("read_file", {"path": "estimate.txt"}), "The balance is 75.",
+    ])
+    assert run["status"] == "needs_input" and "75" not in reply
+    pending, = [e["data"] for e in run["events"] if e["type"] == "input_requested"]
+    assert set(pending["options"]) == {"actual.txt", "estimate.txt"}
+
+
+def test_malformed_followup_arguments_do_not_erase_an_earlier_failure():
+    state = TaskRecovery()
+    state.record("read_file", {"path": "missing.txt"}, "read", {"ok": False, "error": {
+        "code": "file_not_found", "message": "Missing source."}})
+    for invalid in (None, {"path": 12}):
+        state.record("read_file", invalid, None, {"ok": False, "error": {
+            "code": "invalid_tool_arguments", "message": "Invalid path."}})
+    assert "Missing source." in state.problem
+
+
+def test_binary_workspace_file_retries_the_document_reader_on_the_same_file(settings, skills):
+    from .test_documents import office_file, workbook_parts
+
+    office_file(settings.workspace / "approval.xlsx", workbook_parts())
+    run, _, _ = run_chat(settings, skills, "Read the approval workbook.", [
+        ("read_file", {"path": "approval.xlsx"}), "I cannot open the workbook.", "I read the workbook.",
+    ])
+    assert run["status"] == "completed", run["error"]
+    assert [(e["data"]["name"], e["data"]["ok"]) for e in run["events"] if e["type"] == "tool_result"] == [
+        ("read_file", False), ("read_document", True)]
+
+
+def test_reading_unrelated_project_notes_cannot_recover_a_failed_command(settings, skills):
+    (settings.workspace / "README.md").write_text("Developer notes", encoding="utf-8")
+    command = ("run_command", {"argv": [sys.executable, "-c", "raise SystemExit(3)"]})
+    run, reply, _ = run_chat(settings, skills, "Find the current approval month in this workspace.", [
+        command, ("read_file", {"path": "README.md"}), "The approval month is July.",
+    ])
+    assert run["status"] == "blocked" and "exit code 3" in reply
+
+
+def test_corrected_task_and_selected_source_survive_a_question_and_restart(settings, skills):
+    objective = "Read the balance from the current file."
+    correction = "Report it in CAD."
+    for name, value in [("first.txt", "CAD 11"), ("second.txt", "CAD 22")]:
+        (settings.workspace / name).write_text(value, encoding="utf-8")
+    requests = []
+
+    async def scenario():
+        entered, proceed = asyncio.Event(), asyncio.Event()
+
+        async def reply(messages, names, config):
+            if not any(m["role"] == "tool" for m in messages):
+                return tool("read_file", path="missing.txt")
+            if not entered.is_set():
+                entered.set()
+                await proceed.wait()
+                return {"role": "assistant", "content": "Obsolete"}
+            return {"role": "assistant", "content": "Done."}
+
+        manager = make_manager(settings, skills, reply)
+        sid = manager.create_session()["id"]
+        rid = manager.start(sid, objective)
+        await asyncio.wait_for(entered.wait(), 10)
+        manager.queue_run_message(rid, "currency", correction, "steer")
+        proceed.set()
+        await manager.tasks[rid]
+        pending = manager.pending_input(manager.store.session(sid))
+        assert pending["objective"] == objective and set(pending["options"]) == {"first.txt", "second.txt"}
+
+        async def resumed_reply(messages, names, config):
+            requests.append(messages)
+            answer = "CAD 22" if any(m["role"] == "tool" and "CAD 22" in m["content"] for m in messages) else "Invented."
+            return {"role": "assistant", "content": answer}
+
+        restarted = make_manager(settings, skills, resumed_reply)
+        resumed = restarted.start(sid, "second.txt", answer_to=rid)
+        await restarted.tasks[resumed]
+        result = restarted.run(resumed)
+        assert result["status"] == "completed", result["error"]
+        assert [e["data"]["arguments"] for e in result["events"] if e["type"] == "tool_requested"] == [
+            {"path": "second.txt"}]
+        assert restarted.store.session(sid)["messages"][-1]["content"] == "CAD 22"
+        continuation = requests[0][-1]["content"]
+        assert all(fact in continuation for fact in [objective, correction, "second.txt"])
+
+    asyncio.run(scenario())
+
+
+def test_explicit_replacement_can_finish_after_the_previous_task_failed(settings, skills):
+    replacement = "New task: explain what a purchase order is."
+    async def scenario():
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def model(messages, names, config):
+            if messages[-1]["content"] == replacement:
+                return {"role": "assistant", "content": "A purchase order records a request to buy goods."}
+            if not any(m["role"] == "tool" for m in messages):
+                return tool("read_file", path="absent.txt")
+            entered.set()
+            await release.wait()
+            return {"role": "assistant", "content": "Obsolete"}
+        manager = make_manager(settings, skills, model)
+        sid = manager.create_session()["id"]
+        rid = manager.start(sid, "Read the monthly report.")
+        await asyncio.wait_for(entered.wait(), 10)
+        manager.queue_run_message(rid, "replacement", replacement, "steer")
+        release.set()
+        await manager.tasks[rid]
+        assert manager.run(rid)["status"] == "completed"
+        assert manager.store.session(sid)["messages"][-1]["content"].startswith("A purchase order")
+    asyncio.run(scenario())
+
+
+def test_inflight_source_correction_dispatches_only_the_new_issue(settings, skills, monkeypatch):
+    from .test_runtime import wait_approval
+
+    previous = "https://site.example/browse/OPS-17"
+    selected = "https://site.example/browse/OPS-18"
+    visited = []
+
+    async def observed_denial(self, session_id, workspace, target, **kwargs):
+        visited.append(target)
+        raise HarnessError("browser_access_denied", "The selected issue requires access.", "browser")
+    monkeypatch.setattr(OperationalBrowsers, "open", observed_denial)
+
+    async def scenario():
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def model(messages, names, config):
+            entered.set()
+            await release.wait()
+            return {"role": "assistant", "content": "Done."}
+        manager = make_manager(settings, skills, model)
+        sid = manager.create_session()["id"]
+        rid = manager.start(sid, f"Read the Jira issue at {previous}.")
+        await asyncio.wait_for(entered.wait(), 10)
+        manager.queue_run_message(rid, "correct-issue", f"Actually, use {selected} instead.", "steer")
+        release.set()
+        approval = await wait_approval(manager, rid)
+        manager.decide(rid, approval, True)
+        await manager.tasks[rid]
+        assert visited == [selected]
+        assert manager.run(rid)["status"] == "blocked"
+        await manager.close()
+    asyncio.run(scenario())
+
+
+def test_heading_correction_keeps_the_page_and_rejects_the_old_section():
+    from agent_harness.runtime.read_recovery import ReadRecovery
+
+    url = "https://site.example/wiki/spaces/OPS/pages/218/Guide"
+    tools = {"computer_open", "computer_observe"}
+    original = ReadRecovery.for_request(f'Read the Confluence section "Approval" at {url}.', tools, url)
+    corrected = original.corrected_target('Actually, use the heading "Recovery" instead.', tools, url)
+    assert corrected.expected_url == url and corrected.heading == "Recovery"
+    corrected.record("computer_observe", {"ok": True, "result": {
+        "url": url, "section": {"title": "Guide", "heading": "Approval", "passage": "Old section."}}},
+        {"heading": "Approval"}, browser_url=url)
+    assert not corrected.confirmed
+
+
+def test_compaction_keeps_the_active_task_and_all_its_steering_messages(settings):
+    store = Store(settings.state_dir / "runs.sqlite3")
+    sid = store.create_session()["id"]
+    task = "Prepare the balance summary."
+    currency = "Use CAD amounts."
+    month = "Use July only."
+    messages = [{"role": "user", "content": task},
+                {"role": "assistant", "content": "Some previous observations. " * 800},
+                {"role": "user", "_steering_id": "currency", "content": currency},
+                {"role": "assistant", "content": "Some more observations. " * 800},
+                {"role": "user", "_steering_id": "month", "content": month}]
+    settings.execution.max_context_chars = 5000
+    context = WorkingContext(store, sid, messages, settings.models["demo"], settings.execution, None, settings.root)
+    async def emit(*args):
+        pass
+    view = asyncio.run(context.prepare(messages, "Answer the request.", [], emit))
+    assert view.characters <= 5000
+    assert [m["content"] for m in view.wire if m["role"] == "user"][-3:] == [task, currency, month]
 
 
 def test_goal_pauses_on_concrete_question_after_a_failed_tool(settings, skills):

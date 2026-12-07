@@ -138,6 +138,7 @@ def create_app(root=None, model_factory=None):
             try:
                 store.recover_interrupted()
                 await manager.goals.recover()
+                manager.resume_member_answers()
                 yield
             finally:
                 await manager.close()
@@ -421,7 +422,9 @@ def create_app(root=None, model_factory=None):
                     # The new workspace is already committed and all old clients have been detached.
                     result["hub_cleanup_warning"] = error.message
                 await manager.operational_browsers.close()
-            return result
+        if settings.workspace != previous:
+            manager.resume_member_answers()
+        return result
 
     @app.post("/api/models")
     async def model(value: ModelInput):
@@ -506,6 +509,7 @@ def create_app(root=None, model_factory=None):
     async def session(session_id: str):
         chat = manager.session(session_id)
         return {**chat, "runs":store.runs(session_id), "pending_input": manager.pending_input(chat),
+                "delegation_team": manager.teams.origin_team(session_id),
                 "git_receipts": manager.git_workflow.receipts(session_id)}
 
     @app.post("/api/sessions/{session_id}/input")

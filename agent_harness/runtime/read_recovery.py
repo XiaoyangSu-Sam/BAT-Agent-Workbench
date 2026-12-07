@@ -4,6 +4,7 @@ import re
 from urllib.parse import urlsplit
 
 from ..errors import HarnessError
+from ..browser_atlassian import confluence_id, confluence_landing, is_confluence, jira_key, page_parts
 from ..browser_controls import BROWSER_TOOL_NAMES
 from .change_receipts import workspace_export_targets
 
@@ -28,10 +29,20 @@ _SELECTED_ISSUE = re.compile(_COURTESY + r"(?:what(?:'s|\s+is)|open|read|check|s
                              r"(?:this|that|the selected|the current)\s+(?:github\s+)?issue(?:\s+about)?[.!?]?\s*$", re.I)
 _ZH_SELECTED_ISSUE = re.compile(r"(?:这个|这条|当前|刚打开的|所选的)\s*(?:github\s*)?(?:issue|工单|问题)\s*"
                                 r"(?:大概|具体)?(?:是什么|讲的什么|什么内容)[。！？?!]?\s*$", re.I)
-_BROWSER = re.compile(r"\b(?:browser|web ?page|website|attached page|visible page|current page|querybench|jira|alation)\b"
+_BROWSER = re.compile(r"\b(?:browser|web ?page|website|attached page|visible page|current page|querybench|jira|confluence|alation)\b"
                       r"|https?://", re.I)
 _QUERYBENCH = re.compile(r"(?<![a-z0-9_-])query[- ]?bench(?![a-z0-9_-])", re.I)
-_PAGE_URL = re.compile(r"""https?://[^\s<>()'"]+""", re.I)
+_PAGE_URL = re.compile(r"""https?://[^\s<>()'"，。；！？、）「」『』“”]+""", re.I)
+_CURRENT_ITEM = re.compile(r"\b(?:this|the current|the open|the visible)\s+(?:(?:jira|confluence)\s+)?(?:issue|page)\b"
+                           r"|(?:当前|这个|这条|这张|刚打开的)\s*(?:jira|confluence)?\s*(?:页面|工单|问题|issue)", re.I)
+_ITEM_READ = re.compile(_COURTESY + r"(?:get|give me|quote|return|list|extract|tell me)\b|读取|阅读|查阅|引用|摘录|请给出", re.I)
+_SECTION = re.compile(r"""\b(?:heading|section|passage|paragraph|under)\b|标题|章节|段落|[”’」』"]\s*(?:下|部分|一节)""", re.I)
+_QUOTED = r"""["“‘'「『`]([^"”’'」』`\n]{1,240})["”’'」』`]"""
+_NAMED_HEADING = re.compile(r"(?:\b(?:heading|section|under)\s*|(?:标题|章节)\s*(?:改成|改为|为)?\s*)" + _QUOTED, re.I)
+_BEFORE_HEADING = re.compile(_QUOTED + r"\s*(?:heading\b|section\b|标题|章节|一节|部分|下)", re.I)
+_PLAIN_HEADING = re.compile(r"\b(?:under\s+(?:the\s+)?(?:(?:heading|section)\s+)?|(?:heading|section)\s+(?!under\b)(?:called\s+|named\s+)?)"
+                            r"([^.!?\n]{1,240}?)(?=\s+(?:at|on|from|in)\s+(?:https?://|(?:this|the(?: current)?) "
+                            r"(?:Confluence )?page)|\s+and\s+|[.!?\n]|$)", re.I)
 _BROWSER_ACTION = re.compile(
     _COURTESY + r"(?:open|read|inspect|check|find|look up|use|run|rerun|execute|apply|change|select|"
                 r"show|export|download|save|verify|what)\b", re.I,
@@ -88,7 +99,7 @@ def _same_page(expected, observed):
 
 class ReadRecovery:
     def __init__(self, kind, *, expected_url="", issue_number=None, app=None, requires_fresh=False, paths=(),
-                 requires_desktop=False):
+                 requires_desktop=False, heading="", heading_wording="", needs_heading=False):
         self.kind, self.routes = kind, ()
         self.expected_url, self.issue_number = expected_url, issue_number
         self.app = app
@@ -104,6 +115,8 @@ class ReadRecovery:
         self.correction = ""
         self.issue_source = None
         self.search_query = None
+        self.heading, self.browser_source = heading, None
+        self.heading_wording, self.needs_heading = heading_wording, needs_heading
 
     @classmethod
     def for_request(cls, prompt, tools, browser_url="", *, issue_reference=None, app_urls=None):
@@ -138,7 +151,15 @@ class ReadRecovery:
         issue_numbers = {match.group(1) for match in _ISSUE_NUMBER.finditer(prompt)}
         if linked:
             issue_numbers.add(linked.group(1))
-        if request is None and len(issue_refs) < 2 and len(issue_numbers) < 2 and (
+        page = _PAGE_URL.search(prompt)
+        url = page.group().rstrip(".,;!?。！？") if page else ""
+        if not url and browser_url and _CURRENT_ITEM.search(prompt) and not (linked or github_issue or issue_numbers):
+            wording = prompt.casefold()
+            if ((jira_key(browser_url) and "confluence" not in wording and ("jira" in wording or not _issue_url(issue_reference)))
+                    or (is_confluence(browser_url) and "jira" not in wording and _SECTION.search(prompt))):
+                url = browser_url
+        atlassian = bool(jira_key(url) or is_confluence(url))
+        if request is None and not atlassian and len(issue_refs) < 2 and len(issue_numbers) < 2 and (
                 _issue_url(prompt) or issue_question or issue_lookup or selection):
             number = linked or numbered
             url = linked.group() if linked else ""
@@ -149,17 +170,25 @@ class ReadRecovery:
         apps = {name: url for name, url in (app_urls or {}).items()
                 if re.search(r"(?<![a-z0-9_-])" + re.escape(name).replace(r"\-", r"[- ]?") + r"(?![a-z0-9_-])",
                              prompt, re.I)}
-        if request is None and (_BROWSER_ACTION.match(prompt) or _ZH_READ.search(prompt) or _RESULT_CHANGE.search(prompt)) and (
-                _BROWSER.search(prompt) or _QUERYBENCH.search(prompt) or apps):
+        if request is None and (_BROWSER_ACTION.match(prompt) or _ZH_READ.search(prompt) or _RESULT_CHANGE.search(prompt)
+                                or (_ISSUE_QUESTION.match(prompt) and url) or (atlassian and _ITEM_READ.search(prompt))) and (
+                atlassian or _BROWSER.search(prompt) or _QUERYBENCH.search(prompt) or apps):
             fresh = bool(_RESULT_CHANGE.search(prompt))
-            page = _PAGE_URL.search(prompt)
-            url = page.group().rstrip(".,;!。！？") if page else ""
             export = _EXPORT.search(prompt)
             if page or fresh or export or "computer_observe" in tools or not _ISSUE_QUESTION.match(prompt):
                 app = next(iter(apps)) if not url and len(apps) == 1 else None
                 paths = workspace_export_targets("export " + prompt[export.end():]) if export else ()
                 request = cls("browser export" if export else "browser result", expected_url=url or apps.get(app, ""),
                               app=app, requires_fresh=fresh, paths=paths)
+                if url and not fresh and not export:
+                    if jira_key(url):
+                        request.kind = "browser Jira issue"
+                    elif (is_confluence(url) or "confluence" in prompt.casefold()) and _SECTION.search(prompt):
+                        request.kind = "browser Confluence section"
+                        match = _NAMED_HEADING.search(prompt) or _BEFORE_HEADING.search(prompt) or _PLAIN_HEADING.search(prompt)
+                        request.heading_wording = prompt
+                        if match and "://" not in match.group(1):
+                            request.heading = match.group(1).strip()
                 if not request.expected_url and _QUERYBENCH.search(prompt):
                     request.app = "querybench"
                     request.problem = "What is the URL of the running QueryBench instance? You can also select its existing local app preset."
@@ -180,7 +209,42 @@ class ReadRecovery:
             return {"kind": "native desktop"}
         return {"kind": self.kind, "expected_url": self.expected_url, "issue_number": self.issue_number,
                 "app": self.app, "requires_fresh": self.requires_fresh, "paths": sorted(self.expected_paths),
-                "requires_desktop": self.requires_desktop}
+                "requires_desktop": self.requires_desktop, "heading": self.heading,
+                "heading_wording": self.heading_wording, "needs_heading": self.needs_heading}
+
+    def corrected_target(self, text, tools, browser_url):
+        """Bind an explicit source or heading correction to the same requested read."""
+        if not self.kind.startswith("browser") and self.kind != "GitHub issue":
+            return None
+        text = text.split("\n\n[Workspace context]\n", 1)[0].strip()
+        directive = re.sub(r"^(?:actually|correction|instead)[,:]?\s*", "", text, flags=re.I)
+        urls = _PAGE_URL.findall(directive)
+        url = urls[0].rstrip(".,;!?。！？") if len(urls) == 1 else ""
+        new_url = url and re.fullmatch(r"(?:(?:please\s+)?(?:use|open|read|switch to)\s+(?:this (?:URL|link)\s*)?|"
+                                       r"(?:the )?(?:correct |new )?(?:URL|link) is\s+|"
+                                       r"(?:请)?(?:改用|改成|换成|使用|打开)(?:这个链接|此链接)?[：:\s]*)?"
+                                       + re.escape(url) + r"(?:\s+instead)?[.!?。！？]*", directive, re.I)
+        heading = (_NAMED_HEADING.search(directive) or _BEFORE_HEADING.search(directive) or _PLAIN_HEADING.search(directive)
+                   if self.kind == "browser Confluence section" and _SECTION.search(directive) else None)
+        if not (new_url or heading):
+            return None
+        target = self.pending_request()
+        if new_url:
+            target.update(expected_url=url, app=None)
+            if self.kind in {"browser Jira issue", "browser Confluence section", "GitHub issue", "browser result"}:
+                issue = _ISSUE_URL.fullmatch(url)
+                if issue:
+                    target.update(kind="GitHub issue", issue_number=int(issue.group(1)))
+                elif jira_key(url):
+                    target.update(kind="browser Jira issue", issue_number=None)
+                elif self.kind != "browser Confluence section" or not is_confluence(url):
+                    target.update(kind="browser result", issue_number=None)
+        if heading and "://" not in heading[1]:
+            target.update(heading=re.sub(r"\s+instead$", "", heading[1].strip(), flags=re.I),
+                          heading_wording=text, needs_heading=False)
+        request = ReadRecovery(**target)
+        request.refresh(tools, browser_url)
+        return request
 
     @classmethod
     def resume_after_input(cls, messages, tools, browser_url):
@@ -192,12 +256,16 @@ class ReadRecovery:
         answer = messages[-1]["content"].split("\n\n[Workspace context]\n", 1)[0].strip()
         request = cls(**pending)
         explicit = messages[-1].get("_explicit_answer") and messages[-1].get("_input_answer")
+        if messages[-1].get("_input_answer") and (corrected := request.corrected_target(answer, tools, browser_url)):
+            return corrected
         if request.kind == "native desktop":
             # A user may report an observation from an application with no installed driver.
             return request if _RESUME_REPLY.fullmatch(answer) else None
         urls = _PAGE_URL.findall(answer)
         if request.kind.startswith("browser") and not request.expected_url and len(urls) == 1:
             request.expected_url = urls[0].rstrip(".,;!。！？")
+        elif request.needs_heading and explicit and 0 < len(answer) <= 240 and not urls and not _RESUME_REPLY.fullmatch(answer):
+            request.heading, request.heading_wording, request.needs_heading = answer.strip(' "“”'), answer, False
         elif request.kind == "GitHub issue" and not request.reference and re.fullmatch(r"#?[1-9]\d{0,9}", answer):
             request.issue_number = int(answer.lstrip("#"))
         elif not explicit and not _RESUME_REPLY.fullmatch(answer):
@@ -230,6 +298,13 @@ class ReadRecovery:
     def matches_browser(self, url):
         if not self.expected_url:
             return not self.app
+        if self.kind in {"browser Jira issue", "browser Confluence section"}:
+            expected, actual = page_parts(self.expected_url), page_parts(url)
+            if (expected.scheme, expected.netloc.casefold()) != (actual.scheme, actual.netloc.casefold()):
+                return False
+            identity = jira_key if self.kind == "browser Jira issue" else confluence_id
+            if wanted := identity(self.expected_url):
+                return wanted == identity(url)
         if not self.app:
             return _same_page(self.expected_url, url)
         # A configured app may redirect within its own site after login or startup.
@@ -275,12 +350,15 @@ class ReadRecovery:
             return
         if route == "web_search":
             self.search_query = args.get("query")
+        if self.kind in {"browser Jira issue", "browser Confluence section"}:
+            self.confirmed, self.browser_source = False, None
         self.correction = ""
         if not output["ok"]:
             error = output["error"]
             if error["code"] not in {"issue_target_mismatch", "browser_target_mismatch"}:
                 self.observed[route] = error["code"]
-            self.blocked |= error["code"] in _STOP_ERRORS
+            self.blocked |= error["code"] in _STOP_ERRORS or error["code"] in {
+                "browser_access_denied", "browser_item_not_found", "browser_item_unavailable"}
             if error["code"] not in {"search_already_attempted", "issue_already_attempted", "recovery_already_attempted"}:
                 self.problem = error["message"]
             return
@@ -302,6 +380,46 @@ class ReadRecovery:
         elif self.kind == "GitHub issue":
             useful = _same_page(self.expected_url.casefold(), (result.get("url") or "").casefold()) and bool(result.get("title"))
             useful &= bool(result.get("text")) and not result.get("needs_login", False)
+        elif self.kind in {"browser Jira issue", "browser Confluence section"}:
+            url = result.get("url", "")
+            useful = bool(url and self.matches_browser(browser_url or url) and not result.get("busy"))
+            requested, actual = page_parts(self.expected_url), page_parts(url)
+            same_site = (requested.scheme, requested.netloc.casefold()) == (actual.scheme, actual.netloc.casefold())
+            if self.kind == "browser Jira issue":
+                item = result.get("jira_issue") or {}
+                key = jira_key(self.expected_url)
+                item_landing = same_site and jira_key(url) == key
+                useful &= str(item.get("key", "")).upper() == key and bool(item.get("title") and item.get("status"))
+                self.problem = "The approved page did not show the requested Jira key, title and status together."
+            else:
+                item = result.get("section") or {}
+                item_landing = same_site and confluence_landing(self.expected_url, url)
+                useful &= bool(item.get("title") and item.get("heading") and item.get("passage"))
+                heading = item.get("heading", "").casefold()
+                path = item.get("path", "").casefold()
+                useful &= (heading == self.heading.casefold() or (" > " + path).endswith(" > " + self.heading.casefold())
+                           if self.heading else bool(heading and heading in self.heading_wording.casefold()))
+                self.problem = "A passage under the requested Confluence heading could not be verified on the approved page."
+                if item_landing and self.heading and not args.get("heading") and not item:
+                    self.observed[route] = "missing_heading_argument"
+                    return
+                if result.get("section_matches") == 0 and args.get("heading"):
+                    self.problem = f'The visible page has no matching heading "{args["heading"]}".'
+                if result.get("section_matches", 0) > 1:
+                    self.problem = "The visible page contains multiple headings with that name."
+                if not useful and (result.get("section_matches") != 1 or not self.heading):
+                    choices = result.get("heading_choices", [])
+                    self.needs_heading = True
+                    self.problem += " Which exact heading or heading path should I read?"
+                    if choices:
+                        self.problem += "\n" + "\n".join(f"- {choice}" for choice in choices)
+            if not item_landing:
+                self.needs_heading = False
+                self.problem = "The browser landing URL did not identify the requested item. Check the item link in Edge."
+            useful &= item_landing
+            if useful:
+                self.problem = ""
+                self.browser_source = {**item, "url": url}
         else:
             if name == "computer_download":
                 if self.page_seen and result.get("path") and result.get("size", 0) > 0 and (self.fresh or not self.requires_fresh):
@@ -331,6 +449,8 @@ class ReadRecovery:
             if self.app:
                 return f"Open the requested configured app {self.app} with browser_use_open and verify the page result."
             return "Start the requested browser task with browser_use_open and then verify the page result."
+        if self.kind == "browser Confluence section":
+            return "Use browser_use_observe with the operator's exact heading and cite the observed section and source link."
         return ""
 
     def next_route(self):
@@ -349,6 +469,8 @@ class ReadRecovery:
             return "Use web_search for the requested lookup before answering and cite the matching source."
         if self.kind == "GitHub issue":
             return f"Use {BROWSER_TOOL_NAMES.get(route, route)} to read {self.reference} and verify the issue at its source before answering."
+        if self.kind == "browser Confluence section" and route == "computer_observe":
+            return "Use browser_use_observe with the exact requested heading to read the passage and its source."
         return (f"Use {BROWSER_TOOL_NAMES.get(route, route)} to continue the requested browser task. Observe current controls, confirm a fresh result "
                 "after the query, and use a verified download receipt for a requested export.")
 
@@ -357,8 +479,11 @@ class ReadRecovery:
             return None
         if self.search_query and "web_search_alternate" in self.routes and "web_search_alternate" not in self.observed:
             return "web_search", {"query": self.search_query, "alternate": True}
+        if ("computer_observe" in self.routes and self.heading
+                and self.observed.get("computer_observe") == "missing_heading_argument"):
+            return "computer_observe", {"heading": self.heading}
         for name in self.routes:
-            if name not in self.guided or name in self.observed:
+            if (not self.observed and name not in self.guided) or name in self.observed:
                 continue
             if name == "read_github_issue" and self.reference:
                 return name, {"reference": self.reference}
@@ -367,10 +492,21 @@ class ReadRecovery:
             if name == "computer_open" and self.expected_url:
                 return name, {"url": self.expected_url}
             if name == "computer_observe":
-                return name, {}
+                return name, {"heading": self.heading} if self.heading else {}
         return None
 
     def answer_with_source(self, text):
+        if self.browser_source:
+            item = self.browser_source
+            if self.kind == "browser Jira issue":
+                observed = f"{item['key']} · {item['title']}\n\nStatus: {item['status']}"
+                label, required = "Open Jira issue", ("key", "title", "status")
+            else:
+                observed = f"{item['title']} · {item['heading']}\n\n{item['passage']}"
+                label, required = "Open Confluence page", ("title", "heading", "passage")
+            if not text or not all(item[field].casefold() in text.casefold() for field in required):
+                text = observed
+            return text if item["url"] in text else f"{text}\n\n[{label}]({item['url']})"
         if self.issue_source is None:
             return text
         source = self.issue_source

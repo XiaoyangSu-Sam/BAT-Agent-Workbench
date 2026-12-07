@@ -7,7 +7,8 @@ const withWorkbenchFixture = require("./with-workbench-fixture.cjs");
 withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
   const browser = await chromium.launch({executablePath: process.env.BAT_TEST_BROWSER_EXECUTABLE});
   try {
-    const page = await browser.newPage({viewport: {width: 1920, height: 1080}, deviceScaleFactor: 1.5});
+    const context = await browser.newContext({viewport: {width: 1920, height: 1080}, deviceScaleFactor: 1.5});
+    const page = await context.newPage();
     const errors = [];
     page.on("pageerror", err => errors.push(err.message));
     await page.goto(origin);
@@ -19,6 +20,35 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
       return response.json();
     }
     await api("/models", {id: "default", endpoint: modelOrigin + "/v1", model: "qa-model", auth_mode: "none", tool_mode: "native"});
+    await page.reload();
+    const originTeam = page.locator("#conversationTeam");
+    assert.equal(await originTeam.count(), 1, "The conversation header offers a link for its own team.");
+    assert.ok(await originTeam.isHidden());
+    // Exercise committed text from an input service, including revision of an interim transcript.
+    const dictated = "Create a team to review the field guide.";
+    const submitted = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && /\/api\/sessions\/[^/]+\/runs$/.test(new URL(request.url()).pathname))
+        submitted.push(request.postDataJSON().prompt);
+    });
+    const inputService = await page.context().newCDPSession(page);
+    await page.locator("#prompt").focus();
+    await inputService.send("Input.imeSetComposition", {text:"Create a team", selectionStart:13, selectionEnd:13});
+    await inputService.send("Input.insertText", {text:dictated});
+    await inputService.detach();
+    assert.equal(await page.locator("#prompt").inputValue(), dictated);
+    assert.deepEqual(submitted, []);
+    await page.locator("#send").click();
+    await originTeam.waitFor();
+    await page.waitForFunction(() => document.querySelector("#runStatus").dataset.state === "completed");
+    assert.deepEqual(submitted, [dictated]);
+    assert.match(await page.locator("#events").textContent(), /Assemble team · Returned · Field guide/);
+    await page.reload();
+    await originTeam.click();
+    await page.locator("#teamWorkspace").getByRole("heading", {name: "Field guide"}).waitFor();
+    await page.getByRole("button", {name: /Back to conversation/}).click();
+    await page.locator("#newSession").click();
+    await originTeam.waitFor({state: "hidden"});
     const team = await api("/teams", {name: "Export team", role_ids: ["coding"]});
     const lead = team.members.find(member => member.role_id === "general").id;
     const coding = team.members.find(member => member.role_id === "coding").id;
@@ -86,8 +116,31 @@ withWorkbenchFixture(process.argv[3], async ({origin, modelOrigin}) => {
     assert.equal(result.tasks[0].from_session, lead);
     assert.equal(result.tasks[0].status, "completed");
     assert.deepEqual(result.messages.filter(m => m.kind === "operator_answer").map(m => m.content), ["Filtered rows"]);
+    await page.setViewportSize({width: 1440, height: 900});
+    const originChat = await api("/sessions", {role_id:"general", title:"Export coordination"});
+    await page.reload();
+    await page.locator('.session-item[data-session-id="' + originChat.id + '"]').click();
+    await prompt.fill("Ask a planner to confirm the export scope.");
+    await page.locator("#send").click();
+    await card.getByText("Which rows should the CSV include?", {exact: true}).waitFor();
+    const originId = await page.locator(".session-item.active").getAttribute("data-session-id");
+    const memberTab = await context.newPage();
+    memberTab.on("pageerror", err => errors.push(err.message));
+    await memberTab.goto(origin);
+    await memberTab.locator("#teamActivityButton").filter({hasText: /1 question/}).click();
+    await memberTab.locator("#teamWorkspace").getByRole("button", {name:"Answer in chat"}).click();
+    const memberCard = memberTab.locator(".question-card.waiting");
+    await memberCard.getByLabel("Filtered rows", {exact:true}).check();
+    await memberCard.getByRole("button", {name:"Send answer"}).click();
+    await memberTab.getByText("The team will export the filtered rows.", {exact:true}).waitFor();
+    const delivery = "The planner confirmed that only filtered rows will be exported.";
+    await page.locator("#messages").getByText(delivery, {exact:true}).waitFor();
+    assert.equal(await page.locator(".session-item.active").getAttribute("data-session-id"), originId);
+    const chat = await api("/sessions/" + originId);
+    assert.equal(chat.messages.filter(m => m.role === "assistant" && m.content === delivery).length, 1);
+    await memberTab.close();
     assert.deepEqual(errors, []);
-    console.log("Team question, deferral, answer, reloaded suggestion and original assignment verified.");
+    console.log("Composer input, team creation and reopening, Activity, and automatic cross-tab delivery verified.");
   } finally {
     await browser.close();
   }

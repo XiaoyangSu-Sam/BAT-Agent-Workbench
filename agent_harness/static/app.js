@@ -69,7 +69,7 @@ async function sendQuestionAnswer(request, content, fromComposer=false){
    $("prompt").value="";$("prompt").dispatchEvent(new Event("input",{bubbles:true}));
   }
   questionCards.record(request,content);
-  resetRun();runId=result.run_id;resumed=++generation;setBusy(true);setRunStatus("running");
+  resetRun();earlierActivity(request);runId=result.run_id;resumed=++generation;setBusy(true);setRunStatus("running");
   scrollChat();
  }catch(err){
   if(current()){

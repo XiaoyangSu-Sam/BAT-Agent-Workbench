@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import NamedTuple
 from .context import repair_incomplete
 from .model import ModelClient
+from .task_recovery import TaskRecovery, replaces_task, task_context
 from .turn import RunSteered, deliver_writer_outcome, run_turn
 from .change_receipts import TurnChanges
 from .tools import MUTATIONS, ToolRegistry
@@ -213,7 +214,8 @@ class RunManager:
         return row is not None
 
     def start(self, session_id, prompt, model_id=None, *, handoff=None, goal=None, selected_skill_ids=(), followup_parent=None,
-              browser_job=None, browser_binding=None, audit_handoff=None, issue_reference=None, answer_to=None, input_id=None):
+              browser_job=None, browser_binding=None, audit_handoff=None, issue_reference=None, answer_to=None, input_id=None,
+              answer_parent_run=None, member_budget=None):
         if self.hubs.changing or self.imports.ui_busy:
             raise HarnessError("workspace_busy", "Wait for the active workspace operation to finish.", "runtime")
         session = self.session(session_id)
@@ -223,6 +225,10 @@ class RunManager:
             pending = self.pending_input(session)
         if answer_to and (not pending or pending["run_id"] != answer_to):
             raise HarnessError("run_input_closed", "This question has already been answered or superseded.", "runtime")
+        input_parent = pending["run_id"] if pending else None
+        if pending and replaces_task(prompt):
+            # Keep the delivery ID for retries. The new task has no answer to relay to the previous worker.
+            pending = None
         if pending:
             if not model_id:
                 model_id = self.store.latest_run(session_id)["model_id"]
@@ -231,6 +237,8 @@ class RunManager:
         recovery = goal and goal["action"] == "recover"
         if session["team_id"] and direct and not recovery:
             handoff = self.teams.assignment(session["team_id"], session_id, prompt)
+            if answer_parent_run:
+                handoff["answer_parent_run"] = answer_parent_run
         profile = self.session_profile(session)
         if (profile["id"] == "testing") != (browser_job is not None):
             raise HarnessError("browser_job_required", "Start a browser test with its local target and expectations.", "browser")
@@ -288,7 +296,7 @@ class RunManager:
                                                        if entry["id"] not in selected_skills]
             if sum(len(entry["instructions"]) for entry in bodies) > 30000:
                 raise HarnessError("skill_too_large", "Combined Skill instructions exceed 30,000 characters for the turn.", "command")
-        parent = handoff and handoff["parent_run_id"]
+        parent = answer_parent_run or (handoff and handoff["parent_run_id"])
         if not model_id and not profile.get("model_id") and parent:
             with self.store.connect() as db:
                 model_id = db.execute("SELECT model_id FROM runs WHERE id=?", (parent,)).fetchone()["model_id"]
@@ -296,6 +304,9 @@ class RunManager:
             raise HarnessError("goal_model", "Restore the agent's original model connection before resuming.", "goal")
         model_id = profile.get("model_id") or model_id or self.settings.default_model
         config = self.settings.model(model_id)
+        if pending and pending.get("team_question") and (config.tool_mode == "disabled" or
+                (config.tool_mode == "native" and not config.supports_native_tools())):
+            raise HarnessError("tools_disabled", "Choose a tool-enabled connection to resume the member's assignment.", "team")
         if browser_job is not None and (config.tool_mode == "disabled" or
                                         (config.tool_mode == "native" and not config.supports_native_tools())):
             raise HarnessError("tools_disabled", "Choose a tool-enabled connection to run a browser test.", "browser")
@@ -322,6 +333,10 @@ class RunManager:
             message = {"role": "user", "content": prompt}
             if pending:
                 message["_input_answer"] = pending
+                if member_budget is not None:
+                    message["_collected_member_result"] = True
+                if session["team_id"] and not answer_parent_run:
+                    message["_direct_member_answer"] = True
                 if answer_to:
                     message["_explicit_answer"] = True
             if goal and goal["action"] == "resume":
@@ -330,7 +345,7 @@ class RunManager:
         execution = self.settings.execution.model_copy()
         if session["approval_mode"] is not None:
             execution.approval_mode = session["approval_mode"]
-        budget = self.budgets[parent] if parent else StepBudget(execution.max_steps)
+        budget = self.budgets[parent] if parent else member_budget or StepBudget(execution.max_steps)
         previous_goal = self.store.delegated_goal_for_answer(pending["run_id"]) if pending and session["team_id"] else None
         inherited_mode = budget.goal_policies.get(parent)
         if previous_goal:
@@ -346,7 +361,7 @@ class RunManager:
         key = self.store.begin_run(session_id, model_id, messages, handoff,
                                    bind_goal=(lambda db, rid, model: self.goals.bind(db, goal, rid, model)) if goal else None,
                                    recover_run=goal["run_id"] if recovery else None, followup_parent=followup_parent,
-                                   input_parent=pending["run_id"] if pending else None, input_id=input_id)
+                                   input_parent=input_parent, input_id=input_id, member_result=member_budget is not None)
         if goal:
             budget.goal_run = key
         if budget.goal_run or budget.historical_goal:
@@ -363,6 +378,22 @@ class RunManager:
             budget.resumed_delegates.add(key)
         return key
 
+    def resume_member_answers(self, run_id=None):
+        if self.closing:
+            return
+        for row in self.teams.ready_member_answers(run_id):
+            receipt = json.loads(row["data"])
+            budget = self.budgets.get(row["run_id"])
+            if budget is None:
+                budget = StepBudget(min(receipt["limit"], self.settings.execution.max_steps))
+                budget.used = receipt["used"]
+            try:
+                self.start(row["session_id"], row["content"], answer_to=row["parent_run_id"],
+                           input_id="member-result-" + row["run_id"], member_budget=budget)
+            except HarnessError as exc:
+                if exc.code != "run_input_closed":
+                    self.store.event(row["parent_run_id"], "team_return_waiting", {"message": exc.message})
+
     async def _run(self, key, session, messages, config, secrets, execution, always_ask, profile, budget,
                    command, requested_skill, goal, model_id, teaching, selected_skills, browser_job, browser_binding,
                    audit_handoff, issue_reference=None):
@@ -377,6 +408,14 @@ class RunManager:
                     raise RunSteered()
             elif self.store.steer_pending(key):
                 raise RunSteered()
+
+        def record_member_answer():
+            user, _ = task_context(messages)
+            if not user.get("_direct_member_answer") or budget.goal_run or budget.historical_goal:
+                return False
+            self.store.event(key, "team_answer_ready", {"question_run": user["_input_answer"]["run_id"],
+                                                      "limit": budget.limit, "used": budget.used})
+            return True
 
         async def emit(kind, data):
             safe = clean(data, secrets)
@@ -457,7 +496,8 @@ class RunManager:
                 await emit("command_selected", {"command": command["command"], "kind": command["kind"],
                            "skill_id": command.get("skill_id"), "skill_sha256": (requested_skill or {}).get("sha256")})
             coordinates = profile["id"] in ("general", "product-manager")
-            team_tools = TeamTools(self, session, key) if session["team_id"] or coordinates else None
+            collecting_result = bool(messages[-1].get("_collected_member_result"))
+            team_tools = TeamTools(self, session, key, collecting_result=collecting_result) if session["team_id"] or coordinates else None
             feedback = command and command["kind"] == "feedback"
             authoring = bool(teaching or (command and command["kind"] == "authoring")
                              or (requested_skill and requested_skill["id"] == "create-agent"))
@@ -491,6 +531,7 @@ class RunManager:
             async def run_round(*, claim_step=budget.claim, **options):
                 nonlocal tools, preview_only, teaching, issue_reference
                 options.setdefault("seen_calls", set())
+                options["task_failures"] = TaskRecovery()
                 while True:
                     try:
                         await run_turn(key, session_id, messages, config, tools, self.skills,
@@ -506,7 +547,11 @@ class RunManager:
                             await deliver_writer_outcome(tools.writer, messages, self.store, key, session_id, emit)
                         messages[:] = repair_incomplete(messages)
                         corrections = self.store.apply_steering(key, session_id, messages)
-                        issue_reference = None
+                        if any(replaces_task(item["content"]) for item in corrections):
+                            options["task_failures"] = TaskRecovery()
+                            issue_reference = None
+                        else:
+                            options["task_failures"].failure_step = None
                         if authoring:
                             for correction in corrections:
                                 preview_only = chat_commands.agent_preview_only(correction["content"], preview_only)
@@ -526,8 +571,11 @@ class RunManager:
                 await run_round()
             result = messages[-1].get("content") if messages[-1]["role"] == "assistant" else None
             await self.teams.finish(key, "completed", clean(result, secrets))
+            direct_answer = record_member_answer()
             self.store.status(key, "completed")
             await emit("completed", {})
+            if direct_answer:
+                self.resume_member_answers(key)
             followups = self.store.queued_run_messages(key, "after_success")
             if followups and not self.closing:
                 prompt = "\n\n".join(item["content"] for item in followups)
@@ -559,8 +607,11 @@ class RunManager:
                 paused = exc.code in STOP_ERRORS or task_status == "needs_input"
                 self.goals.stop(key, error["message"], "paused" if paused else "blocked")
             await self.teams.finish(key, task_status or "failed", None, error)
+            direct_answer = task_status == "needs_input" and record_member_answer()
             self.store.status(key, task_status or "failed", error)
             await emit(task_status or "error", error)
+            if direct_answer or (task_status == "needs_input" and messages[-1].get("_pending_input", {}).get("team_question")):
+                self.resume_member_answers(key)
         except Exception:
             error = {"code":"internal_error","stage":"runtime","message":"Unexpected runtime error.","retryable":False}
             if goal:
@@ -603,6 +654,17 @@ class RunManager:
 
     async def cancel(self, key):
         task = self.tasks.get(key)
+        if not self.closing and (task is None or task.done()):
+            try:
+                run = self.store.run(key, 2**63 - 1)
+            except KeyError:
+                return
+            if run["status"] == "needs_input":
+                session = self.session(run["session_id"])
+                pending = self.pending_input(session)
+                if pending and pending["run_id"] == key and pending.get("team_question"):
+                    self.store.status(key, "cancelled")
+                    self.store.event(key, "cancelled", {"message": "Stopped while waiting for a team answer."})
         if task is None:
             return
         budget = self.budgets.get(key)

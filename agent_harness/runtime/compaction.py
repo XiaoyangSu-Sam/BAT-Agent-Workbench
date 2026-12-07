@@ -278,6 +278,12 @@ class WorkingContext:
         native_chars = len(json.dumps(schemas)) if schemas and self.config.tool_mode == "native" else 0
         user_indexes = [i for i, message in enumerate(messages) if message["role"] == "user"]
         pins = user_indexes[-1:]
+        if pins and messages[pins[0]].get("_steering_id"):
+            # Each correction belongs to the same active request, including across a checkpoint.
+            for index in reversed(user_indexes[:-1]):
+                pins.insert(0, index)
+                if not messages[index].get("_steering_id"):
+                    break
         if pins and not human_request(messages, pins[0]):
             human = next((i for i in reversed(user_indexes) if human_request(messages, i)), None)
             if human is not None:

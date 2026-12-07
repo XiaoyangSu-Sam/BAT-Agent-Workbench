@@ -35,15 +35,18 @@ def _file_paths(matches):
             for match in matches}
 
 
-def observed_file_writes(store, run_id):
-    receipt = store.receipt(run_id) or {}
-    changed = {os.path.normcase(os.path.normpath(row["path"])): row["status"] for row in receipt.get("files", [])}
-    confirmed = {path for path, status in changed.items() if status in {"added", "modified"}}
-    for event in store.tool_results(run_id):
-        if event["ok"] and event["name"] in {"write_file", "edit_file", "computer_download"} and event["result"].get("path"):
-            path = os.path.normcase(os.path.normpath(event["result"]["path"]))
-            if changed.get(path) not in {"deleted", "changed"}:
-                confirmed.add(path)
+def observed_file_writes(store, run_id, previous_runs=()):
+    confirmed = set()
+    for step_run in (*previous_runs, run_id):
+        receipt = store.receipt(step_run) or {}
+        changed = {os.path.normcase(os.path.normpath(row["path"])): row["status"] for row in receipt.get("files", [])}
+        confirmed.difference_update(changed)
+        confirmed.update(path for path, status in changed.items() if status in {"added", "modified"})
+        for event in store.tool_results(step_run):
+            if event["ok"] and event["name"] in {"write_file", "edit_file", "computer_download"} and event["result"].get("path"):
+                path = os.path.normcase(os.path.normpath(event["result"]["path"]))
+                if changed.get(path) not in {"deleted", "changed"}:
+                    confirmed.add(path)
     return confirmed
 
 
@@ -53,9 +56,12 @@ def workspace_export_targets(prompt):
     return _file_paths(match for match in _FILE_NAME.finditer(prompt) if _EXPORT_TARGET.search(prompt[:match.start()]))
 
 
-def unconfirmed_file_claim(prompt, reply, store, run_id):
-    """Check explicit workspace file claims against this run's observed paths."""
-    if not isinstance(prompt, str) or not isinstance(reply, str) or not _SAVE_REQUEST.match(prompt.lstrip()):
+def unconfirmed_file_claim(prompt, reply, store, run_id, *, updates=(), previous_runs=()):
+    """Check a save claim against the operator's task and its connected runs."""
+    if not isinstance(prompt, str) or not isinstance(reply, str):
+        return []
+    requests = [text.partition("\n\n[Workspace context]\n")[0] for text in (prompt, *updates)]
+    if not any(_SAVE_REQUEST.match(text.lstrip()) for text in requests):
         return []
 
     # Only evaluate assertions in the reply's prose, outside quoted examples and code.
@@ -64,8 +70,8 @@ def unconfirmed_file_claim(prompt, reply, store, run_id):
         for line in prose.splitlines():
             if _SAVE_CLAIM.match(line.lstrip()):
                 claimed.update(_file_paths(_FILE_NAME.finditer(line)))
-    targets = _file_paths(_FILE_NAME.finditer(prompt.partition("\n\n[Workspace context]\n")[0])) & claimed
-    return sorted(targets - observed_file_writes(store, run_id)) if targets else []
+    targets = _file_paths(_FILE_NAME.finditer("\n".join(requests))) & claimed
+    return sorted(targets - observed_file_writes(store, run_id, previous_runs)) if targets else []
 
 
 @dataclass(frozen=True)

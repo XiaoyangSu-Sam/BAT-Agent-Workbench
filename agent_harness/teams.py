@@ -35,17 +35,21 @@ class Teams:
     def workspace(self):
         return self.manager.settings.workspace
 
-    def create(self, name, role_ids, role_profiles=None):
+    def _roster(self, name, role_ids, role_profiles):
         name = name.strip()
         if not name or len(name) > 100:
             fail("invalid_team", "Give the team a name of up to 100 characters.")
         roles = [self.manager.profiles.get(role_id) for role_id in dict.fromkeys(["general", *role_ids])]
-        role_profiles = role_profiles or {}
         for role_id, profile_id in role_profiles.items():
             if role_id not in CONFIGURABLE_ROLES or role_id not in role_ids:
                 fail("invalid_team_profile", "Choose an included Product Manager, Planner, Coding, Reviewer or Challenger slot.")
             if self.manager.profiles.get(profile_id)["builtin"]:
                 fail("invalid_team_profile", "Choose a registered custom profile for the team slot.")
+        return name, roles
+
+    def create(self, name, role_ids, role_profiles=None):
+        role_profiles = role_profiles or {}
+        name, roles = self._roster(name, role_ids, role_profiles)
         now, team_id = time.time(), uuid.uuid4().hex
         with self.store.connect() as db:
             db.execute("INSERT INTO teams VALUES (?,?,?,?)", (team_id, name, str(self.workspace), now))
@@ -79,26 +83,66 @@ class Teams:
             key = row["id"] if row else self._insert_member(db, team_id, team["name"], role)
         return self.member(team_id, key)
 
-    def private_team(self, origin_session, create=False):
+    def private_team(self, origin_session, create=False, *, name=None, role_ids=(), role_profiles=None):
         workspace = str(self.workspace)
+        role_profiles = role_profiles or {}
+        if name is not None:
+            name, roles = self._roster(name, role_ids, role_profiles)
+        else:
+            roles = []
         with self.store.connect() as db:
             if create:
                 db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT team_id FROM delegation_teams WHERE origin_session=? AND workspace=?",
                              (origin_session, workspace)).fetchone()
-            if row or not create:
+            if not create or (row and not roles):
                 return row["team_id"] if row else None
             owner = db.execute("SELECT role_id FROM sessions WHERE id=? AND team_id IS NULL", (origin_session,)).fetchone()
             if not owner or owner["role_id"] not in ("general", "product-manager"):
                 fail("delegation_denied", "Open a General or Product Manager conversation to start a delegation team.")
-            team_id = uuid.uuid4().hex
-            name = f"Delegated work {team_id[:6]}"
-            db.execute("INSERT INTO teams VALUES (?,?,?,?)", (team_id, name, workspace, time.time()))
-            self._insert_member(db, team_id, name, self.manager.profiles.get("general"))
-            if owner["role_id"] != "general":
-                self._insert_member(db, team_id, name, self.manager.profiles.get(owner["role_id"]))
-            db.execute("INSERT INTO delegation_teams VALUES (?,?,?)", (origin_session, workspace, team_id))
+            if row:
+                team_id = row["team_id"]
+                name = db.execute("SELECT name FROM teams WHERE id=?", (team_id,)).fetchone()["name"]
+            else:
+                team_id = uuid.uuid4().hex
+                name = name or f"Delegated work {team_id[:6]}"
+                db.execute("INSERT INTO teams VALUES (?,?,?,?)", (team_id, name, workspace, time.time()))
+                db.execute("INSERT INTO delegation_teams VALUES (?,?,?)", (origin_session, workspace, team_id))
+                if not roles:
+                    roles = [self.manager.profiles.get(role) for role in dict.fromkeys(("general", owner["role_id"]))]
+            existing = {r["role_id"]: r["profile_id"] for r in db.execute(
+                "SELECT role_id,profile_id FROM sessions WHERE team_id=?", (team_id,))}
+            for role in roles:
+                role_id = role["id"]
+                if role_id not in existing:
+                    self._insert_member(db, team_id, name, role, role_profiles.get(role_id))
+                elif role_id in role_profiles and role_profiles[role_id] != existing[role_id]:
+                    fail("team_slot_in_use", "This team slot already has a different member. Keep its existing assignment.")
         return team_id
+
+    def origin_team(self, session_id):
+        with self.store.connect() as db:
+            row = db.execute("""SELECT t.id,t.name FROM teams t JOIN delegation_teams d ON d.team_id=t.id
+                WHERE d.origin_session=? AND d.workspace=? AND t.workspace=d.workspace""",
+                             (session_id, str(self.workspace))).fetchone()
+        return dict(row) if row else None
+
+    def ready_member_answers(self, run_id=None):
+        query = """SELECT t.id AS task_id,t.team_id,t.run_id,t.parent_run_id,p.session_id,m.content,e.data
+            FROM team_tasks t JOIN teams team ON team.id=t.team_id JOIN runs c ON c.id=t.run_id
+            JOIN runs p ON p.id=t.parent_run_id JOIN sessions s ON s.id=p.session_id
+            JOIN team_messages m ON m.run_id=c.id AND m.task_id=t.id AND m.kind='operator_answer'
+            JOIN events e ON e.run_id=c.id AND e.type='team_answer_ready'
+            WHERE team.workspace=? AND p.status='needs_input' AND p.chat_cleared=0 AND s.history_hidden=0
+              AND c.status IN ('completed','needs_input') AND c.chat_cleared=0
+              AND json_extract(s.messages,'$[#-1]._pending_input.team_question.task_id')=t.id
+              AND json_extract(s.messages,'$[#-1]._pending_input.team_question.run_id')=json_extract(e.data,'$.question_run')"""
+        params = [str(self.workspace)]
+        if run_id:
+            query += " AND (c.id=? OR p.id=?)"
+            params.extend((run_id, run_id))
+        with self.store.connect() as db:
+            return [dict(row) for row in db.execute(query, params)]
 
     def is_private_team(self, team_id):
         with self.store.connect() as db:

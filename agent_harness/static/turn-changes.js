@@ -67,6 +67,7 @@ function renderTranscriptWithChanges(messages, runs) {
     if (message.role === "user") {
       if (current) showTurnChanges(current);
       current = byTurn.get(++number);
+      if(message._input_answer && current && current.id===runs[0]?.id)earlierActivity(message._input_answer);
       toolCards.clear();
     }
     if (["user", "assistant"].includes(message.role)) {

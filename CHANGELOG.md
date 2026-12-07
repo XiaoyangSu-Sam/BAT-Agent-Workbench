@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.13.4
+
+- Resume a task after a failed tool call or a clarification. Reopen the earlier Activity from the answered question, including after reloading the chat, to inspect the attempts and their results. A correction can change the file, browser target or requested section.
+- Read a Jira issue's key, title and status or a named passage from Confluence in the conversation's authorized Edge session. Answers link to the observed item. Sign-in, permission and missing-item responses have distinct outcomes where the site provides that information.
+- Assemble a team from General and follow independent review, corrections and delivery from the initiating chat. Answer a question there or in the member's chat. The waiting conversation resumes automatically when the member returns its result. Typed text and text entered with operating-system dictation use the same composer.
+- The cumulative migration package includes M17 for v0.13.3 installations and the development preview. [Upgrade guide](docs/updates/v0.13.4.md)
+
 ## v0.13.3
 
 - When a model stops after a tool failure, the next attempt receives the observed failure and a request for a concrete next step. Activity records the recovery tool that actually started. A directory listing with multiple possible files can lead to a question with the observed choices and resume the original task after an answer.

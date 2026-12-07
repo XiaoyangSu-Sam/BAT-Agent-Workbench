@@ -105,7 +105,8 @@ const questionCards = (() => {
     });
     card.node.className = "question-card answered";
     card.node.setAttribute("aria-label", "Answered question");
-    card.node.replaceChildren(el("span", "Answered", "question-state"), heading, answer, correction);
+    const activity = button("View earlier activity", "text-btn question-activity", () => earlierActivity(request, true));
+    card.node.replaceChildren(el("span", "Answered", "question-state"), heading, answer, correction, activity);
     suggestions(request.follow_up_suggestions, card.node);
     goalNote(card);
   }

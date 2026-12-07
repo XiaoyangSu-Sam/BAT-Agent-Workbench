@@ -28,6 +28,7 @@
 .question-card.answered .question-state { background: var(--success-bg); color: var(--success); }
 .question-answer-value { grid-column: 2 / -1; margin: 0; font-size: 14px; white-space: pre-wrap; }
 .question-correction { grid-column: 3; grid-row: 1; }
+.question-activity { grid-column: 2 / -1; justify-self: start; }
 .question-suggestions { margin: 8px 0 14px; grid-column: 1 / -1; }
 .question-chip { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 9px; color: var(--secondary-text); text-align: left; font-size: 12px; }
 .question-chip:hover { color: var(--accent); border-color: var(--accent-border); }

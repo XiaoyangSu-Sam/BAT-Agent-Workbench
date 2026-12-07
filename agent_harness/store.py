@@ -432,7 +432,7 @@ class Store:
         return key
 
     def begin_run(self, session_id, model_id, messages, handoff=None, *, bind_goal=None, recover_run=None,
-                  followup_parent=None, input_parent=None, input_id=None):
+                  followup_parent=None, input_parent=None, input_id=None, member_result=False):
         key = recover_run or uuid.uuid4().hex
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -443,8 +443,9 @@ class Store:
                     raise HarnessError("run_input_closed", "This question has already been answered or superseded.", "runtime")
                 if input_id is not None:
                     db.execute("""INSERT INTO run_messages(run_id,message_id,content,delivery,state,next_run_id)
-                                  VALUES(?,?,?,'answer','applied',?)""",
-                               (input_parent, input_id, messages[-1]["content"], key))
+                                  VALUES(?,?,?,?,'applied',?)""",
+                               (input_parent, input_id, messages[-1]["content"],
+                                "team_answer" if member_result else "answer", key))
             active = db.execute("SELECT 1 FROM runs WHERE session_id=? AND status IN (?,?,?)",
                                 (session_id, *ACTIVE)).fetchone()
             if active or (not bind_goal and db.execute(
@@ -471,15 +472,16 @@ class Store:
                 if not changed.rowcount:
                     raise HarnessError("run_input_closed", "There is no waiting follow-up for this task.", "runtime")
             if handoff and not recover_run:
-                if input_parent:
+                if input_parent and messages[-1].get("_input_answer"):
                     # A reply continues the same assignment, including its sender, issue and plan.
                     # Previous runs, events and board messages keep their original IDs.
                     resumed = db.execute("""SELECT id FROM team_tasks
                         WHERE team_id=? AND to_session=? AND run_id=?""",
                                          (handoff["team_id"], session_id, input_parent)).fetchone()
                     if resumed:
-                        db.execute("UPDATE team_tasks SET run_id=?,result=NULL,revision=NULL,changes=NULL WHERE id=?",
-                                   (key, resumed["id"]))
+                        db.execute("""UPDATE team_tasks SET run_id=?,parent_run_id=COALESCE(?,parent_run_id),
+                                   result=NULL,revision=NULL,changes=NULL WHERE id=?""",
+                                   (key, handoff.get("answer_parent_run"), resumed["id"]))
                         db.execute("""INSERT INTO team_messages(team_id,from_session,to_session,content,created,task_id,run_id,kind)
                             VALUES (?,?,?,?,?,?,?,'operator_answer')""",
                                    (handoff["team_id"], session_id, None, messages[-1]["content"],
@@ -572,7 +574,7 @@ class Store:
 
     def followup_run(self, key):
         with self.connect() as db:
-            row = db.execute("SELECT next_run_id FROM run_messages WHERE run_id=? AND delivery='after_success' AND next_run_id IS NOT NULL LIMIT 1",
+            row = db.execute("SELECT next_run_id FROM run_messages WHERE run_id=? AND delivery IN ('after_success','team_answer') AND next_run_id IS NOT NULL LIMIT 1",
                              (key,)).fetchone()
         return row[0] if row else None
 

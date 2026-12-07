@@ -10,8 +10,8 @@ from .change_receipts import observed_file_writes, unconfirmed_file_claim, works
 from .context import parse_json_reply, repair_incomplete, skill_catalog, skill_input_evidence, skill_prompt_inputs, system_prompt
 from .model import ModelClient
 from .read_recovery import ReadRecovery
-from .task_recovery import (ASK_USER, TaskRecovery, continuation_content, direct_question, missing_input_question,
-                            question_from_calls, requested_input, short_replies)
+from .task_recovery import (ASK_USER, TaskRecovery, answer_chain, continuation_content, direct_question, missing_input_question,
+                            question_from_calls, replaces_task, requested_input, short_replies, task_context)
 from ..agent_tools import AgentCreationTurn
 from ..browser_controls import BROWSER_TOOL_IDS, BROWSER_TOOL_NAMES
 from ..errors import HarnessError
@@ -50,7 +50,8 @@ async def deliver_writer_outcome(writer, messages, store, run_id, session_id, em
 async def run_turn(run_id, session_id, messages, config, tools, skills, execution,
                    store, emit, approve, model_factory=ModelClient, execution_allowed=None, *, profile=None,
                    claim_step=None, prompt_root=None, requested_skill=None, selected_skills=(), authoring_request=None,
-                   goal_context=None, seen_calls=None, check_current=None, history_start=0, issue_reference=None):
+                   goal_context=None, seen_calls=None, check_current=None, history_start=0, issue_reference=None,
+                   task_failures=None):
     check_current = check_current or (lambda **_: None)
     seen = set() if seen_calls is None else seen_calls
     if config.tool_mode == "native" and not config.supports_native_tools():
@@ -89,7 +90,20 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     file_correction = ""
     user_message = next((message for message in reversed(messages) if message["role"] == "user"), {})
     user_prompt = user_message.get("content", "")
-    answering = user_message.get("_input_answer")
+    task_user, updates = task_context(messages)
+    answering = task_user.get("_input_answer") if not replaces_task(task_user.get("content", "")) else None
+    objective = (answering["objective"] if answering else task_user.get("content", user_prompt)).split("\n\n[Workspace context]\n", 1)[0]
+    chain = answer_chain(messages, task_user) if answering else []
+    previous_runs = [item["_input_answer"]["run_id"] for item in chain]
+    file_updates = [objective]
+    for item in chain:
+        file_updates.extend(item["_input_answer"].get("updates", []))
+        file_updates.append(item["content"])
+    file_updates.extend(updates)
+
+    def unverified_saves(text):
+        return unconfirmed_file_claim(user_prompt, text, store, run_id, updates=file_updates, previous_runs=previous_runs)
+
     supplement_to = user_message.get("_supplement_to")
     if authoring_request == "skill" and requested_skill:
         skill_id = requested_skill["id"]
@@ -113,12 +127,31 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         schemas = [*schemas, ASK_USER]
         tool_names.append("ask_user")
     base_instruction = tool_instruction(tool_names)
-    if ordinary and recovery is None:
-        recovery = ReadRecovery.resume_after_input(messages, read_routes(), browser_location())
-        if recovery is None and supplement_to:
-            recovery = ReadRecovery.for_request(supplement_to, read_routes(), browser_location(),
-                                                issue_reference=issue_reference, app_urls=app_urls)
-    failures = TaskRecovery()
+    if ordinary and not replaces_task(user_prompt):
+        resumed = None
+        if answering:
+            anchor = max(i for i, message in enumerate(messages) if message is task_user)
+            resumed = ReadRecovery.resume_after_input(messages[:anchor + 1], read_routes(), browser_location())
+        if updates or supplement_to:
+            recovery = resumed or ReadRecovery.for_request(objective, read_routes(), browser_location(),
+                                                           issue_reference=issue_reference, app_urls=app_urls)
+            for update in updates:
+                changed = recovery and recovery.corrected_target(update, read_routes(), browser_location())
+                if changed:
+                    recovery = changed
+                else:
+                    requested = ReadRecovery.for_request(update, read_routes(), browser_location(),
+                                                         issue_reference=issue_reference, app_urls=app_urls)
+                    if requested and (recovery is None or requested.reference or requested.app):
+                        recovery = requested
+        elif resumed and (recovery is None or not recovery.reference or recovery.reference == resumed.reference):
+            recovery = resumed
+    failures = task_failures or TaskRecovery()
+    failures.wording = "\n".join([objective, *updates])
+    if ordinary and answering and not updates:
+        failures.resume_source(answering.get("source"), task_user["content"])
+    if ordinary and updates and (source := failures.pending_source()):
+        failures.resume_source(source, updates[-1])
     choice_question, choice_details = "", {}
     if writer and writer.clarification:
         check_current(final=True)
@@ -160,27 +193,36 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         wire_input = messages[history_start:]
         if ordinary and answering:
             # The user's clarification and original goal must survive compaction on a resumed run.
-            user_index = max(i for i, message in enumerate(wire_input) if message is user_message)
-            content = continuation_content(messages, user_message, execution.max_context_chars)
-            wire_input[user_index] = {**user_message, "content": content}
+            user_index = max(i for i, message in enumerate(wire_input) if message is task_user)
+            content = continuation_content(messages, task_user, execution.max_context_chars)
+            wire_input[user_index] = {**task_user, "content": content}
         if writer and writer.form_context:
             user_index = max(i for i, message in enumerate(wire_input) if message["role"] == "user")
             user = wire_input[user_index]
             wire_input[user_index] = {**user, "content": user["content"] + writer.form_context}
         return await context.prepare(wire_input, instruction, offered, emit, **retry)
 
-    async def pause_for_input(question, content, *, deferred=()):
+    async def pause_for_input(question, content, *, deferred=(), team_question=None):
         check_current(final=True)
-        objective = (answering["objective"] if answering else supplement_to or user_prompt).split("\n\n[Workspace context]\n", 1)[0]
         pending = {"run_id": run_id, "objective": objective, "question": question}
+        if updates:
+            pending["updates"] = updates
+        if team_question:
+            pending["team_question"] = team_question
+            pending["options"] = team_question["options"]
         if choice_question == question:
             pending.update(choice_details)
-        if content != question and unconfirmed_file_claim(user_prompt, content, store, run_id):
+        if content != question and unverified_saves(content):
             content = question
-        if failures.problem and failures.file_check:
-            content = failures.file_check + "\n\n" + content
-            if question == failures.file_question() and failures.file_options:
-                pending.setdefault("options", failures.file_options)
+        if failures.problem:
+            if failures.problem not in content:
+                content = failures.problem + "\n\n" + content
+            if failures.source_check:
+                content = failures.source_check + "\n\n" + content
+            if source := failures.pending_source():
+                pending["source"] = source
+                if question == failures.source_question() and 0 < len(failures.candidates) <= 4:
+                    pending.setdefault("options", short_replies(failures.candidates))
         if answering:
             pending["parent_run_id"] = answering["run_id"]
         if profile and profile.get("id"):
@@ -197,6 +239,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                                          "observed": recovery.observed})
         await emit("assistant", {"content": content, "pending_input": pending})
         await emit("input_requested", {**pending, "deferred_tools": list(deferred)})
+        if failures.problem or (recovery and not recovery.confirmed):
+            await emit("task_recovery_blocked", {"status": "needs_input", "message": content})
         raise HarnessError("task_input_required", content, "task_recovery")
 
     async def usage(view, budget):
@@ -234,25 +278,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                                                  "output_tokens": adjusted})
         return view, adjusted
 
-    for step in range(limit):
-        check_current()
-        if claim_step is not None:
-            claim_step()
-        if config.tool_mode != "disabled" and refresh_browser and refresh_browser():
-            schemas = tools.schemas()
-            if allow_ask:
-                schemas = [*schemas, ASK_USER]
-            tool_names = [schema["function"]["name"] for schema in schemas]
-            base_instruction = tool_instruction(tool_names)
-            await emit("tool_catalog_changed", {"tool_names": tool_names, "tool_mode": config.tool_mode})
-        if recovery is not None:
-            recovery.refresh(read_routes(), browser_location(recovery.expected_url))
-        offered = schemas
-        if writer and writer.correction and writer.fields and not writer.saved:
-            offered = [s for s in tools.schemas() if s["function"]["name"] == "save_request_checklist"]
-        if creation and creation.correction and not creation.attempted and config.tool_mode == "native":
-            offered = [s for s in schemas if s["function"]["name"] in {"create_agent", "preview_agent", "save_agent",
-                                                                     "read_file", "list_knowledge", "search_knowledge"}]
+    async def next_model_reply(step, offered):
         view = await prepare(offered)
         budget = budget_for(view)
         if step == 0:
@@ -320,15 +346,49 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         finally:
             elapsed_ms = max(0, round((time.monotonic()-started)*1000))
             await emit("model_wait_finished", {"step":step+1, "elapsed_ms":elapsed_ms, "outcome":outcome})
+        return reply, elapsed_ms
+
+    relay_answer = bool(ordinary and not updates and answering and answering.get("team_question")
+                        and "answer_team_question" in tool_names)
+    # An accepted answer belongs to the recorded assignment. Dispatch through the same approval and tool path.
+    for step in range(-1 if relay_answer else 0, limit):
+        forwarding_answer = step == -1
+        check_current()
+        if not forwarding_answer and claim_step is not None:
+            claim_step()
+        if config.tool_mode != "disabled" and refresh_browser and refresh_browser():
+            schemas = tools.schemas()
+            if allow_ask:
+                schemas = [*schemas, ASK_USER]
+            tool_names = [schema["function"]["name"] for schema in schemas]
+            base_instruction = tool_instruction(tool_names)
+            await emit("tool_catalog_changed", {"tool_names": tool_names, "tool_mode": config.tool_mode})
+        if recovery is not None:
+            recovery.refresh(read_routes(), browser_location(recovery.expected_url))
+        offered = schemas
+        if writer and writer.correction and writer.fields and not writer.saved:
+            offered = [s for s in tools.schemas() if s["function"]["name"] == "save_request_checklist"]
+        if creation and creation.correction and not creation.attempted and config.tool_mode == "native":
+            offered = [s for s in schemas if s["function"]["name"] in {"create_agent", "preview_agent", "save_agent",
+                                                                     "read_file", "list_knowledge", "search_knowledge"}]
+        if forwarding_answer:
+            reply = {"role": "assistant", "content": None, "tool_calls": [{
+                "id": uuid4().hex, "type": "function",
+                "function": {"name": "answer_team_question", "arguments": "{}"},
+            }]}
+            elapsed_ms = None
+        else:
+            reply, elapsed_ms = await next_model_reply(step, offered)
         check_current()
         if reply.get("_usage"):
             await emit("token_usage", {"model":config.model, "model_context_window":context.context_window, **reply["_usage"]})
         reasoning = reply.get("_reasoning")
-        await emit("reasoning", {"content":reasoning, "available":bool(reasoning)})
+        if not forwarding_answer:
+            await emit("reasoning", {"content":reasoning, "available":bool(reasoning)})
         calls = reply.get("tool_calls", [])
         text = reply.get("content")
         suggestions = reply.pop("_suggestions", None)
-        if config.tool_mode == "json":
+        if config.tool_mode == "json" and not forwarding_answer:
             try:
                 text, calls, suggestions = parse_json_reply(reply)
             except HarnessError as exc:
@@ -341,6 +401,9 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if config.tool_mode == "disabled" and calls:
             raise HarnessError("tools_disabled", "Provider returned tools while chat-only mode is enabled.", "model")
         browser_repair = getattr(tools, "entries", {}).get("computer_open", {}).get("runtime_recovery")
+        if (browser_repair and browser_repair.pending and recovery and recovery.expected_url
+                and not recovery.matches_browser(browser_repair.url)):
+            browser_repair = None
         question, details = question_from_calls(calls) if allow_ask else ("", {})
         if question:
             choice_question, choice_details = question, details
@@ -351,7 +414,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             deferred = [call["function"]["name"] for call in calls if call["function"]["name"] != "ask_user"]
             diagnostic = failures.take_diagnostic(getattr(tools, "entries", {}))
             browser_diagnostic = browser_repair and browser_repair.next_attempt([])
-            if deferred or not (diagnostic or browser_diagnostic) or step + 1 >= limit:
+            read_alternative = recovery and failures.problem and recovery.read_fallback()
+            if not (diagnostic or browser_diagnostic or read_alternative) or step + 1 >= limit:
                 content = (text or "").strip().removeprefix(question).lstrip()
                 if question not in content:
                     content = (content + "\n\n" + question).strip()
@@ -364,7 +428,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         unresolved = ""
         terminal = ""
         pending_question = ""
-        repair_args = browser_repair.next_attempt(calls) if ordinary and browser_repair else None
+        repair_args = browser_repair.next_attempt(calls) if ordinary and browser_repair and not forwarding_answer else None
         if repair_args and step + 1 < limit and not (recovery and recovery.blocked):
             calls = [{"id": uuid4().hex, "type": "function", "function": {
                 "name": BROWSER_TOOL_NAMES["computer_open"], "arguments": json.dumps(repair_args)}}]
@@ -372,10 +436,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             text = None
         if recovery and not recovery.confirmed and not calls:
             can_continue = step + 1 < limit
-            if failures.problem and (requested_input(text) or failures.question):
-                can_continue = False
+            # A known alternate route can supply the requested evidence even if the model asks too early.
             fallback = recovery.read_fallback() if can_continue else None
-            followup = recovery.followup() if can_continue and not fallback else ""
+            followup = recovery.followup() if can_continue and not fallback and not (
+                failures.problem and (requested_input(text) or failures.question)) else ""
             if fallback:
                 name, arguments = fallback
                 calls = [{"id": uuid4().hex, "type": "function", "function": {
@@ -483,7 +547,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             text = ("Product feedback draft saved in this chat." if load_draft(store, run_id) else
                     "\n\n".join(part for part in (text, "No feedback draft was saved in this turn.") if part))
             reply["content"] = text
-        unconfirmed = unconfirmed_file_claim(user_prompt, text, store, run_id) if not writer else []
+        unconfirmed = unverified_saves(text) if not writer else []
         if unconfirmed:
             if calls:
                 text = reply["content"] = None
@@ -508,7 +572,8 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if ordinary and not calls and not terminal and text:
             if prompts := short_replies(suggestions):
                 reply["_suggestions"] = prompts
-        reply["_model_elapsed_ms"] = elapsed_ms
+        if elapsed_ms is not None:
+            reply["_model_elapsed_ms"] = elapsed_ms
         for call in calls:
             if call["id"] in seen:
                 raise HarnessError("duplicate_tool_call", "Provider reused a tool call id; execution stopped to avoid replay.", "model")
@@ -524,6 +589,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             await emit("assistant", event)
         if not calls:
             if terminal:
+                await emit("task_recovery_blocked", {"status": "blocked", "message": text})
                 raise HarnessError(terminal, text, "task_recovery")
             return
         for call in calls:
@@ -532,6 +598,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             raw = call["function"]["arguments"]
             args = None
             kind = None
+            dispatched = False
             try:
                 check_current()
                 try:
@@ -558,6 +625,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                     await run_worker(entry["authorize_preconfigured"], args, run_id, call["id"])
                 # Persist the start event before touching the filesystem/process.
                 await emit("tool_started", {"call_id":call["id"],"name":name})
+                dispatched = True
                 if ordinary and failures.problem and failures.failure_step != step:
                     failed_tool = BROWSER_TOOL_NAMES.get(failures.failed_tool, failures.failed_tool)
                     next_tool = BROWSER_TOOL_NAMES.get(name, name)
@@ -576,10 +644,24 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                              "content":json.dumps(output, ensure_ascii=False)})
             store.save_messages(session_id, messages)
             await emit("tool_result", {"call_id":call["id"],"name":name,**output})
-            if ordinary or goal_context:
-                failures.record(name, args, kind, output, step=step)
+            read_was_unresolved = recovery and not recovery.confirmed and (failures.problem or recovery.problem)
             if recovery:
                 recovery.record(name, output, args, browser_url=browser_location(recovery.expected_url))
+            if ordinary or goal_context:
+                receipt = failures.record(name, args, kind, output, step=step)
+                if read_was_unresolved and output["ok"] and name in recovery.observed:
+                    observed = recovery.observed[name]
+                    prompt_name = BROWSER_TOOL_NAMES.get(name, name)
+                    if observed == "confirmed" and recovery.confirmed:
+                        receipt = "recovered", f"{prompt_name} returned matching {recovery.kind} evidence."
+                    elif observed in {"ready", "performed", "no_matching_evidence"}:
+                        receipt = "diagnostic", f"{prompt_name} returned {observed.replace('_', ' ')}. The requested {recovery.kind} still needs verification."
+                if ordinary and dispatched and receipt:
+                    status, message = receipt
+                    if recovery and status == "recovered" and not recovery.confirmed:
+                        status = "diagnostic"
+                    await emit("task_recovery_result", {"call_id": call["id"], "tool": BROWSER_TOOL_NAMES.get(name, name),
+                                                       "status": status, "message": message})
             if name in {"run_python_script", "run_notebook"} and isinstance(args, dict) and args.get("skill_id"):
                 await emit("skill_execution", {"skill_id": args["skill_id"], "path": args.get("path"), "tool": name,
                                                "call_id": call["id"], "ok": output["ok"]})
@@ -587,6 +669,17 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 creation.observe(name, output)
             if writer and name == "save_request_checklist":
                 writer.last_error = None if output["ok"] else output["error"]["message"]
+            access_blockers = {"search_access_denied", "browser_access_denied", "browser_item_unavailable", "browser_item_not_found"}
+            if ordinary and not output["ok"] and output["error"]["code"] in access_blockers | {
+                    "approval_denied", "approval_timeout", "computer_use_stopped"}:
+                await emit("task_recovery_blocked", {"call_id": call["id"], "status": "blocked",
+                                                     "message": output["error"]["message"]})
+                if output["error"]["code"] in access_blockers:
+                    problem = output["error"]["message"]
+                    messages.append({"role": "assistant", "content": problem})
+                    store.save_messages(session_id, messages)
+                    await emit("assistant", {"content": problem})
+                    raise HarnessError("task_blocked", problem, "task_recovery")
             if not output["ok"] and output["error"]["code"] == "approval_denied":
                 # A denial stops the run so the model cannot route around it using a different tool.
                 raise HarnessError("approval_denied", "Operation declined; run stopped.", "approval")
@@ -598,6 +691,18 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 raise HarnessError("mcp_outcome_unknown", output["error"]["message"], "mcp")
             if not output["ok"] and output["error"]["code"] in {"hub_execution_unknown", "hub_output_not_saved"}:
                 raise HarnessError(output["error"]["code"], output["error"]["message"], "jupyterhub")
+            team_tools = getattr(tools, "team_tools", None)
+            if ordinary and team_tools and team_tools.worker_question:
+                question = team_tools.worker_question
+                team_tools.worker_question = None
+                deferred = calls[calls.index(call) + 1:]
+                for sibling in deferred:
+                    messages.append({"role": "tool", "tool_call_id": sibling["id"],
+                                     "content": json.dumps({"ok": False, "error": {"code": "team_input_required",
+                                         "message": "This call was deferred while the member waits for an answer."}})})
+                content = f"{question['role_id']} asks (your reply goes to this member):\n\n{question['question']}"
+                await pause_for_input(question["question"], content, team_question=question,
+                                      deferred=[sibling["function"]["name"] for sibling in deferred])
             if name.startswith("computer_") and refresh_browser:
                 browser = tools.current_operational_browser()
                 if browser is not None and browser.status()["state"] == "manual":
@@ -625,6 +730,7 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         messages.append(reply)
         store.save_messages(session_id, messages)
         await emit("assistant", {"content": problem})
+        await emit("task_recovery_blocked", {"status": "blocked", "message": problem})
         if recovery:
             await emit("read_evidence", {"request_kind": recovery.kind, "confirmed": False, "observed": recovery.observed})
         raise HarnessError(status, problem, "task_recovery")

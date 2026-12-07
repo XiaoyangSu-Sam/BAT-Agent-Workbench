@@ -114,6 +114,23 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     return self.respond(400, {"error": "expected reasoning and matching tool call id"})
             prompt = messages[last_user]["content"]
+            if isinstance(prompt, str) and "Ask a planner to confirm the export scope." in prompt:
+                if tool_messages:
+                    receipt = json.loads(tool_messages[-1]["content"])
+                    if not receipt["ok"] or receipt["result"].get("result") != "The team will export the filtered rows.":
+                        return self.respond(400, {"error": "Expected the planner's completed assignment."})
+                    reply = {"role": "assistant", "content": "The planner confirmed that only filtered rows will be exported."}
+                else:
+                    reply = {"role": "assistant", "content": None, "tool_calls": [{
+                        "id": uuid.uuid4().hex, "type": "function", "function": {"name": "delegate_task",
+                        "arguments": json.dumps({"role_id": "planner", "prompt": "Confirm the export scope for the team smoke check."})}}]}
+                return self.respond(200, {"choices": [{"message": reply, "finish_reason": "tool_calls" if "tool_calls" in reply else "stop"}]})
+            if prompt == "Create a team to review the field guide.":
+                reply = {"role": "assistant", "content": "The team is ready."}
+                if not tool_messages:
+                    reply.update(content=None, tool_calls=[{"id": uuid.uuid4().hex, "type": "function", "function": {
+                        "name": "assemble_team", "arguments": json.dumps({"name": "Field guide", "role_ids": ["reviewer"]})}}])
+                return self.respond(200, {"choices": [{"message": reply, "finish_reason": "tool_calls" if not tool_messages else "stop"}]})
             if isinstance(prompt, str) and "Confirm the export scope for the team smoke check." in prompt:
                 if "User reply: Filtered rows" in prompt:
                     reply = {"role": "assistant", "content": "The team will export the filtered rows."}
