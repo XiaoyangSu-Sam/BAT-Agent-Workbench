@@ -163,10 +163,7 @@ def create_app(root=None, model_factory=None):
     register_browser_app_routes(app, manager.local_browser_apps)
     register_git_routes(app, manager)
     register_issue_handoff_routes(app, manager)
-    register_operational_browser_routes(
-        app, manager.operational_browsers,
-        lambda session_id: manager._check_session(store.session_scope(session_id)), lambda: settings.workspace,
-    )
+    register_operational_browser_routes(app, manager)
 
     def require_idle():
         if manager.busy():

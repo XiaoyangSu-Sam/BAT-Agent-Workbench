@@ -131,8 +131,8 @@ class WorkerBrowser(OperationalBrowser):
                 self.latest = None
             return value
 
-    async def observe(self, heading=None):
-        return await self.call("observe", {"heading": heading} if heading else {})
+    async def observe(self, heading=None, jira_fields=()):
+        return await self.call("observe", {"heading": heading, "jira_fields": jira_fields})
 
     async def reopen(self):
         return await self.call("reopen", {})
@@ -151,6 +151,12 @@ class WorkerBrowser(OperationalBrowser):
 
     async def resume(self):
         return await self.call("resume", {})
+
+    async def watch_sign_in(self):
+        return await self.call("watch_sign_in", {})
+
+    async def stop_sign_in_watch(self):
+        return await self.call("stop_sign_in_watch", {})
 
     async def close(self):
         if self.closed:
@@ -180,6 +186,9 @@ async def serve():
         sys.stdout.buffer.flush()
 
     class Session(OperationalBrowser):
+        def sign_in_changed(self):
+            send({"event": "sign_in"})
+
         def on_navigation(self, frame):
             super().on_navigation(frame)
             if frame == self.page.main_frame:
@@ -190,7 +199,8 @@ async def serve():
             send({"event": "closed"})
 
     browser = None
-    methods = {"observe", "act", "wait", "download", "reopen", "takeover", "resume"}
+    methods = {"observe", "act", "wait", "download", "reopen", "takeover", "resume",
+               "watch_sign_in", "stop_sign_in_watch"}
     try:
         while packet := await asyncio.to_thread(sys.stdin.buffer.readline):
             request = json.loads(packet)

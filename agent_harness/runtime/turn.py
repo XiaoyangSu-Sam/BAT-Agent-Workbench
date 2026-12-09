@@ -9,12 +9,15 @@ from .compaction import WorkingContext, available_output_tokens, estimated_promp
 from .change_receipts import observed_file_writes, unconfirmed_file_claim, workspace_export_targets
 from .context import parse_json_reply, repair_incomplete, skill_catalog, skill_input_evidence, skill_prompt_inputs, system_prompt
 from .model import ModelClient
-from .read_recovery import ReadRecovery
+from .read_recovery import ReadRecovery, browser_read_reply
+from .task_outcome import INSTRUCTIONS as OUTCOME_INSTRUCTIONS, PROPERTIES as OUTCOME_PROPERTIES
+from .task_outcome import TOOL as OUTCOME_TOOL, TaskOutcome, unverified_inability
 from .task_recovery import (ASK_USER, TaskRecovery, answer_chain, continuation_content, direct_question, missing_input_question,
                             question_from_calls, replaces_task, requested_input, short_replies, task_context)
 from ..agent_tools import AgentCreationTurn
 from ..browser_controls import BROWSER_TOOL_IDS, BROWSER_TOOL_NAMES
 from ..errors import HarnessError
+from ..operational_browser import _validate_url
 from ..product_feedback import TOOL as FEEDBACK_TOOL, load_draft
 from ..request_audits import observed_audit, report_url
 from ..skill_import_routes import run_worker
@@ -123,9 +126,22 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
     ordinary = not (writer or authoring_request not in (None, "skill") or goal_context or getattr(tools, "browser_test", None)
                     or getattr(tools, "audit_handoff", None) or FEEDBACK_TOOL in tool_names)
     allow_ask = ordinary and config.tool_mode != "disabled"
+    outcome = TaskOutcome(task_user.get("_task_outcome") or (answering or {}).get("task_outcome"), updates)
+
+    def report_outcome(**values):
+        problem = ""
+        if failures.uncertain or failures.requires_named_source():
+            problem = failures.problem
+        if recovery and not recovery.confirmed:
+            problem = recovery.failure(config.tool_mode)
+        return outcome.report(completion_problem=problem, **values)
+
     if allow_ask:
-        schemas = [*schemas, ASK_USER]
-        tool_names.append("ask_user")
+        tools.add_runtime_tool(OUTCOME_TOOL, "Share the user's expected result, observed evidence or an outstanding "
+                               "blocker with the harness. This does not grant any operational permission.",
+                               OUTCOME_PROPERTIES, ["status"], report_outcome)
+        schemas = [*tools.schemas(), ASK_USER]
+        tool_names = [schema["function"]["name"] for schema in schemas]
     base_instruction = tool_instruction(tool_names)
     if ordinary and not replaces_task(user_prompt):
         resumed = None
@@ -146,6 +162,9 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                         recovery = requested
         elif resumed and (recovery is None or not recovery.reference or recovery.reference == resumed.reference):
             recovery = resumed
+        if resumed and recovery and recovery.reference != messages[anchor - 1].get("_pending_read", {}).get(
+                "expected_url", recovery.reference):
+            outcome.receipts.clear()
     failures = task_failures or TaskRecovery()
     failures.wording = "\n".join([objective, *updates])
     if ordinary and answering and not updates:
@@ -172,6 +191,9 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                             "Use the user's answer or correction to continue. Use normal action approvals for operations.")
             if allow_ask:
                 instruction += " Call ask_user alone for required input. Supply options when the choices are known."
+                instruction += "\n\n" + OUTCOME_INSTRUCTIONS
+                if guidance := outcome.guidance(failures.wording):
+                    instruction += "\n\n" + guidance
             if config.tool_mode == "json":
                 instruction += (' When useful, return {"action":"final","content":"your answer",'
                                 '"suggestions":["a related question the user could ask"]}. '
@@ -202,14 +224,18 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             wire_input[user_index] = {**user, "content": user["content"] + writer.form_context}
         return await context.prepare(wire_input, instruction, offered, emit, **retry)
 
-    async def pause_for_input(question, content, *, deferred=(), team_question=None):
+    async def pause_for_input(question, content, *, deferred=(), team_question=None, browser_read=None):
         check_current(final=True)
         pending = {"run_id": run_id, "objective": objective, "question": question}
         if updates:
             pending["updates"] = updates
+        if checkpoint := outcome.checkpoint():
+            pending["task_outcome"] = checkpoint
         if team_question:
             pending["team_question"] = team_question
             pending["options"] = team_question["options"]
+        if browser_read:
+            pending["browser_read"] = browser_read
         if choice_question == question:
             pending.update(choice_details)
         if content != question and unverified_saves(content):
@@ -242,6 +268,73 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if failures.problem or (recovery and not recovery.confirmed):
             await emit("task_recovery_blocked", {"status": "needs_input", "message": content})
         raise HarnessError("task_input_required", content, "task_recovery")
+
+    def requested_browser_url():
+        return recovery.expected_url if recovery and recovery.kind.startswith("browser") else ""
+
+    async def pause_browser_read(action, *, url="", browser=None, previous_tab=False, deferred=()):
+        url = url or browser.entry_url
+        if action == "sign_in":
+            state = browser.status()
+            reason = state.get("reason")
+            if reason:
+                await browser.watch_sign_in()
+            if state.get("work_edge"):
+                lead = "Finish any sign-in and open the requested page in your work Edge window"
+            else:
+                lead = "Finish the required step in the open Edge tab"
+            question = f"{lead}, then reply 'proceed' or select Return to Agent. I’ll continue the original task here."
+        else:
+            prefix = "The previous Edge window is no longer available. " if previous_tab else ""
+            question = f"{prefix}Open the requested page in Edge?"
+        await pause_for_input(question, question, deferred=deferred,
+                              browser_read={"action": action, "url": url})
+
+    def browser_proposal(question, url=""):
+        if "computer_open" not in read_routes():
+            return ""
+        if not url and re.search(r"\bbrowser use\b|\b(?:use|open.*in) (?:the )?(?:managed )?edge\b", question, re.I):
+            url = requested_browser_url() if ("?" in question or "？" in question) else ""
+        if not url:
+            return ""
+        try:
+            _validate_url(url)
+            if recovery:
+                recovery.validate_target("computer_open", {"url": url}, browser_location(), app_urls)
+        except HarnessError:
+            return ""
+        return url
+
+    consented_url = ""
+    browser_continuation = False
+    if ordinary and "computer_open" in read_routes():
+        url = requested_browser_url()
+        browser = current_browser() if current_browser else None
+        action = (answering or {}).get("browser_read") or {}
+        action_url = action.get("url", "")
+        accepted = bool(action_url and (not url or recovery.matches_browser(action_url))
+                        and browser_read_reply(task_user.get("content", "")))
+        same_task = browser and ((url and recovery.matches_browser(browser.entry_url)) or
+                                 (accepted and browser.entry_url == action_url))
+        if accepted and action["action"] == "sign_in":
+            if not same_task:
+                await pause_browser_read("open", url=action_url, previous_tab=True)
+            if browser.status()["state"] == "manual":
+                try:
+                    await browser.resume()
+                except HarnessError:
+                    state = browser.status()
+                    if state["state"] == "closed":
+                        await pause_browser_read("open", url=action_url, previous_tab=True)
+                    if state["state"] != "manual" or not state.get("reason"):
+                        raise
+                    await pause_browser_read("sign_in", browser=browser)
+            browser_continuation = True
+        elif accepted and action["action"] == "open":
+            consented_url = action_url
+            browser_continuation = True
+        if same_task and browser.status()["state"] == "manual":
+            await pause_browser_read("sign_in", browser=browser)
 
     async def usage(view, budget):
         await emit("context_usage", {"model": config.model, "model_context_window": context.context_window,
@@ -371,10 +464,18 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if creation and creation.correction and not creation.attempted and config.tool_mode == "native":
             offered = [s for s in schemas if s["function"]["name"] in {"create_agent", "preview_agent", "save_agent",
                                                                      "read_file", "list_knowledge", "search_knowledge"}]
-        if forwarding_answer:
+        browser_call = None
+        if browser_continuation and not forwarding_answer:
+            if consented_url:
+                browser_call = ("computer_open", {"url": consented_url})
+            elif (not outcome.goal and recovery and not recovery.confirmed and not recovery.blocked
+                  and "computer_observe" in recovery.routes and "computer_observe" not in recovery.observed):
+                browser_call = ("computer_observe", {"heading": recovery.heading} if recovery.heading else {})
+        if forwarding_answer or browser_call:
+            name, arguments = browser_call or ("answer_team_question", {})
             reply = {"role": "assistant", "content": None, "tool_calls": [{
                 "id": uuid4().hex, "type": "function",
-                "function": {"name": "answer_team_question", "arguments": "{}"},
+                "function": {"name": BROWSER_TOOL_NAMES.get(name, name), "arguments": json.dumps(arguments)},
             }]}
             elapsed_ms = None
         else:
@@ -383,12 +484,12 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if reply.get("_usage"):
             await emit("token_usage", {"model":config.model, "model_context_window":context.context_window, **reply["_usage"]})
         reasoning = reply.get("_reasoning")
-        if not forwarding_answer:
+        if not forwarding_answer and not browser_call:
             await emit("reasoning", {"content":reasoning, "available":bool(reasoning)})
         calls = reply.get("tool_calls", [])
         text = reply.get("content")
         suggestions = reply.pop("_suggestions", None)
-        if config.tool_mode == "json" and not forwarding_answer:
+        if config.tool_mode == "json" and not forwarding_answer and not browser_call:
             try:
                 text, calls, suggestions = parse_json_reply(reply)
             except HarnessError as exc:
@@ -406,19 +507,22 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             browser_repair = None
         question, details = question_from_calls(calls) if allow_ask else ("", {})
         if question:
-            choice_question, choice_details = question, details
+            choice_question = question
+            choice_details = {key: value for key, value in details.items() if key != "browser_url"}
             identifiers = [call["id"] for call in calls]
             if len(set(identifiers)) != len(identifiers) or seen.intersection(identifiers):
                 raise HarnessError("duplicate_tool_call", "Provider reused a tool call id.", "model")
             # A missing decision can affect its sibling actions regardless of ordering in the batch.
             deferred = [call["function"]["name"] for call in calls if call["function"]["name"] != "ask_user"]
-            diagnostic = failures.take_diagnostic(getattr(tools, "entries", {}))
+            diagnostic = None if outcome.goal else failures.take_diagnostic(getattr(tools, "entries", {}))
             browser_diagnostic = browser_repair and browser_repair.next_attempt([])
-            read_alternative = recovery and failures.problem and recovery.read_fallback()
+            read_alternative = not outcome.goal and recovery and failures.problem and recovery.read_fallback()
             if not (diagnostic or browser_diagnostic or read_alternative) or step + 1 >= limit:
                 content = (text or "").strip().removeprefix(question).lstrip()
                 if question not in content:
                     content = (content + "\n\n" + question).strip()
+                if not consented_url and (url := browser_proposal(question, details.get("browser_url", ""))):
+                    await pause_browser_read("open", url=url, deferred=deferred)
                 await pause_for_input(question, content, deferred=deferred)
             # A specific local diagnostic can answer this question. Use the normal recovery path first.
             failures.question = question
@@ -434,7 +538,30 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 "name": BROWSER_TOOL_NAMES["computer_open"], "arguments": json.dumps(repair_args)}}]
             reply.update(content=None, tool_calls=calls)
             text = None
-        if recovery and not recovery.confirmed and not calls:
+        if allow_ask and not calls and outcome.goal and not outcome.completed:
+            question = direct_question(text) or missing_input_question(text)
+            if question and not (recovery and recovery.blocked):
+                await pause_for_input(question, question)
+            gap = (outcome.blocker or (recovery.failure(config.tool_mode) if recovery and not recovery.confirmed else "")
+                   or failures.problem or "The requested result has not been verified.")
+            if step + 1 < limit and not (recovery and recovery.blocked) and outcome.reconsider(gap):
+                await emit("task_outcome_review", {"message": gap, "goal": outcome.goal})
+                continue
+            terminal = "task_blocked"
+            text = reply["content"] = gap
+        elif (allow_ask and not calls and not outcome.goal and not recovery and not failures.problem
+              and not outcome.receipts and unverified_inability(text) and not (direct_question(text) or missing_input_question(text))):
+            gap = "No operation has established that the requested result is unavailable."
+            if step + 1 < limit and outcome.reconsider(gap):
+                await emit("task_outcome_review", {"message": gap})
+                continue
+            terminal = "task_blocked"
+            text = reply["content"] = gap + " The task could not be completed in this run."
+        elif not calls and outcome.completed and (not text or unverified_inability(text)):
+            text = reply["content"] = outcome.observed_answer()
+        if not terminal and recovery and not recovery.confirmed and not calls:
+            if not consented_url and not recovery.observed and (url := browser_proposal(direct_question(text))):
+                await pause_browser_read("open", url=url)
             can_continue = step + 1 < limit
             # A known alternate route can supply the requested evidence even if the model asks too early.
             fallback = recovery.read_fallback() if can_continue else None
@@ -455,9 +582,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 continue
             else:
                 unresolved = recovery.failure(config.tool_mode)
-        elif recovery and recovery.confirmed and not calls:
+        elif not terminal and recovery and recovery.confirmed and not calls:
             text = reply["content"] = recovery.answer_with_source(text)
-        elif failures.problem and not calls and (ordinary or (goal_context and requested_input(text))):
+        elif not terminal and failures.problem and not calls and not outcome.completed and (
+                ordinary or (goal_context and requested_input(text))):
             unresolved = failures.problem
         if unresolved:
             question = (requested_input(text) or failures.question) if ordinary or goal_context else ""
@@ -605,7 +733,13 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                     args = json.loads(raw)
                 except (ValueError, TypeError) as exc:
                     raise HarnessError("invalid_tool_arguments", "Tool arguments are not valid JSON.", "tool") from exc
+                jira_observation = (name == "computer_observe" and isinstance(args, dict) and recovery
+                                    and recovery.kind == "browser Jira issue")
+                if jira_observation and (not outcome.goal or "jira_fields" not in args):
+                    args["jira_fields"] = list(recovery.jira_fields)
                 entry = tools.validate(name, args)
+                if jira_observation and outcome.goal:
+                    recovery.jira_fields = tuple(args["jira_fields"])
                 kind = entry["kind"]
                 if ordinary:
                     failures.check_retry(name, args, kind)
@@ -618,6 +752,10 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 )
                 if execution.approval_mode == "execution" and kind in {"execute", "preauthorized_deployment"}:
                     needs = not (execution_allowed and execution_allowed())
+                if name == "computer_open" and consented_url and args == {"url": consented_url}:
+                    consented_url = ""
+                    needs = False
+                    await emit("browser_open_consent", {"url": args["url"], "question_run_id": answering["run_id"]})
                 if needs and not await approve(call["id"], name, args):
                     raise HarnessError("approval_denied", "The user declined this operation. Do not retry it without new authorization.", "tool")
                 check_current()
@@ -640,14 +778,25 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             except (OSError, ValueError, TypeError):
                 output = {"ok":False,"error":{"code":"tool_failed","stage":"tool",
                     "message":"Local operation failed. Check paths, permissions and arguments.","retryable":False}}
+            if allow_ask and dispatched and name != OUTCOME_TOOL:
+                diagnostic = failures.diagnostic and failures.signature(*failures.diagnostic) == failures.signature(name, args)
+                receipt = outcome.observe(BROWSER_TOOL_NAMES.get(name, name), args, output,
+                                          progress_only=name == "computer_open" or bool(diagnostic),
+                                          changes_state=kind != "read")
+                if outcome.goal:
+                    output["receipt"] = receipt
+            if checkpoint := outcome.checkpoint():
+                task_user["_task_outcome"] = checkpoint
             messages.append({"role":"tool","tool_call_id":call["id"],
                              "content":json.dumps(output, ensure_ascii=False)})
             store.save_messages(session_id, messages)
             await emit("tool_result", {"call_id":call["id"],"name":name,**output})
+            if name == OUTCOME_TOOL and output["ok"]:
+                await emit("task_outcome", output["result"])
             read_was_unresolved = recovery and not recovery.confirmed and (failures.problem or recovery.problem)
             if recovery:
                 recovery.record(name, output, args, browser_url=browser_location(recovery.expected_url))
-            if ordinary or goal_context:
+            if (ordinary or goal_context) and name != OUTCOME_TOOL:
                 receipt = failures.record(name, args, kind, output, step=step)
                 if read_was_unresolved and output["ok"] and name in recovery.observed:
                     observed = recovery.observed[name]
@@ -703,10 +852,19 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
                 content = f"{question['role_id']} asks (your reply goes to this member):\n\n{question['question']}"
                 await pause_for_input(question["question"], content, team_question=question,
                                       deferred=[sibling["function"]["name"] for sibling in deferred])
-            if name.startswith("computer_") and refresh_browser:
+            if dispatched and name.startswith("computer_") and refresh_browser:
                 browser = tools.current_operational_browser()
                 if browser is not None and browser.status()["state"] == "manual":
                     await emit("computer_state", {"call_id": call["id"], **browser.status()})
+                    if ordinary:
+                        deferred = calls[calls.index(call) + 1:]
+                        for sibling in deferred:
+                            messages.append({"role": "tool", "tool_call_id": sibling["id"],
+                                             "content": json.dumps({"ok": False, "error": {
+                                                 "code": "task_input_required", "message": "Waiting for the manual step in Edge."
+                                             }})})
+                        await pause_browser_read("sign_in", browser=browser,
+                                                 deferred=[item["function"]["name"] for item in deferred])
                     state = await browser.wait_for_agent()
                     check_current()
                     await emit("computer_state", {"call_id": call["id"], **state})
@@ -718,6 +876,16 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
             return
     if writer and (writer.saved or writer.failed):
         await deliver_writer_outcome(writer, messages, store, run_id, session_id, emit)
+    if ordinary and outcome.completed:
+        check_current(final=True)
+        text = outcome.observed_answer()
+        if recovery and recovery.confirmed:
+            text = recovery.answer_with_source(text)
+        if not unverified_saves(text):
+            messages.append({"role": "assistant", "content": text})
+            store.save_messages(session_id, messages)
+            await emit("assistant", {"content": text})
+            return
     if ordinary and failures.problem and not (recovery and recovery.confirmed):
         check_current(final=True)
         problem = (recovery.problem if recovery else "") or failures.problem
@@ -734,4 +902,12 @@ async def run_turn(run_id, session_id, messages, config, tools, skills, executio
         if recovery:
             await emit("read_evidence", {"request_kind": recovery.kind, "confirmed": False, "observed": recovery.observed})
         raise HarnessError(status, problem, "task_recovery")
+    if ordinary and outcome.goal and not outcome.completed:
+        check_current(final=True)
+        problem = outcome.blocker or "The run reached its step limit before verifying the requested result."
+        messages.append({"role": "assistant", "content": problem})
+        store.save_messages(session_id, messages)
+        await emit("assistant", {"content": problem})
+        await emit("task_outcome_review", {"message": problem, "goal": outcome.goal})
+        raise HarnessError("task_blocked", problem, "task_recovery")
     raise HarnessError("step_limit", "Maximum model steps reached. Review results before continuing.", "runtime")

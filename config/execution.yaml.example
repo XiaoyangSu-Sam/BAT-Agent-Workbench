@@ -1,5 +1,6 @@
 workspace_root: ./workspace
 python_executable: "" # empty = Python running this server
+work_edge_profile: "" # empty = Edge's normal external-link profile on Windows
 timeout: 120
 max_steps: 24
 goal_retry_delay: 2 # seconds between active goal rounds

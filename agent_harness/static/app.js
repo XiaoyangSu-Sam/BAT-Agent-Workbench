@@ -25,7 +25,15 @@ async function send(event){
  if(goalAction){await goalUI.command(goalAction,true);return;}
  const question=questionCards.current();
  if(question && !prompt.startsWith("/")){await sendQuestionAnswer(question,prompt,true);return;}
- if(busy&&runId){await sendRunMessage(prompt);return;}
+ if(busy&&runId){
+  if(!submitting && window.operationalBrowser?.acceptsTypedApproval(prompt)){
+   if(await decide(true) && $("prompt").value.trim()===prompt){
+    $("prompt").value="";
+    $("prompt").dispatchEvent(new Event("input",{bubbles:true}));
+   }
+  }else await sendRunMessage(prompt);
+  return;
+ }
  if(busy||submitting||savingApprovalMode)return;
  const modelId=agentWorkbench.current()?.model_id||$("model").value;
  if(!modelId){showConnection(false);return;}
@@ -107,7 +115,7 @@ async function decide(approved,allowAll=false){
  const mine=generation, selectedRun=runId, selectedApproval=approvalId;
  for(const id of ["approve","deny","allowAll"])$(id).disabled=true;
  try{await api("/runs/"+selectedRun+"/approval",{approval_id:selectedApproval,approved,allow_all_execution:allowAll});
- if(mine===generation&&selectedApproval===approvalId)$("approval").classList.add("hidden");await listSessions();}
+ if(mine===generation&&selectedApproval===approvalId)$("approval").classList.add("hidden");await listSessions();return true;}
  catch(e){if(mine===generation)error(e.message);}finally{for(const id of ["approve","deny","allowAll"])$(id).disabled=false;}
 }
 function toggleSkills(value) {

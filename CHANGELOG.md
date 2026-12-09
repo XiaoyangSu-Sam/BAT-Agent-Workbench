@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.13.5
+
+- Let the model record the operator's expected outcome and completion conditions. Feed it the original request and receipts as work progresses so it can choose another authorized route. Check the evidence the model cites before marking the result complete.
+- Keep authorized browser tasks pending through sign-in. Resume the original task from a reply or **Return to Agent**. A Jira read can verify the description or the specific fields the operator requested.
+- Open Jira and Confluence on Windows in a normal Edge window that follows the existing work profile. Read the approved item through Windows accessibility and release the task window when finished.
+- The cumulative migration adds M18 for v0.13.4 checkouts and retains the earlier upgrade stages. [Upgrade guide](docs/updates/v0.13.5.md)
+
 ## v0.13.4
 
 - Resume a task after a failed tool call or a clarification. Reopen the earlier Activity from the answered question, including after reloading the chat, to inspect the attempts and their results. A correction can change the file, browser target or requested section.

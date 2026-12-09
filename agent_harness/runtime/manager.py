@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import NamedTuple
 from .context import repair_incomplete
 from .model import ModelClient
+from .read_recovery import browser_read_reply
 from .task_recovery import TaskRecovery, replaces_task, task_context
 from .turn import RunSteered, deliver_writer_outcome, run_turn
 from .change_receipts import TurnChanges
@@ -55,7 +56,8 @@ class RunManager:
         self.store.bind_legacy_workspaces(settings.workspace)
         self.model_factory = model_factory
         self.browser_page_factory = EdgeTestPage
-        self.operational_browsers = OperationalBrowsers(settings.execution.python_executable)
+        self.operational_browsers = OperationalBrowsers(settings.execution.python_executable,
+                                                       settings.execution.work_edge_profile)
         self.local_browser_apps = LocalBrowserApps(settings)
         self.git_workflow = GitWorkflow(settings, store)
         self.hubs = HubSessions(settings, store)
@@ -161,12 +163,29 @@ class RunManager:
                 raise HarnessError("invalid_run_message", "This message ID already has different input.", "runtime")
             return {"message_id": message_id, "delivery": prior["delivery"], "state": prior["state"],
                     "run_id": prior["next_run_id"] or run_id}
+        if browser_read_reply(content):
+            continued = self.store.delivered_input(run_id, "browser-return")
+            if continued:
+                return {"message_id": message_id, "delivery": "answer", "state": "applied",
+                        "run_id": continued["next_run_id"]}
         if run["status"] in {"running", "awaiting_approval"}:
             return {**self.queue_run_message(run_id, message_id, content, "supplement"), "run_id": run_id}
         if run["status"] != "needs_input":
             raise HarnessError("run_input_closed", "This run is no longer waiting for this input.", "runtime")
         resumed = self.start(session_id, content, run["model_id"], answer_to=run_id, input_id=message_id)
         return {"message_id": message_id, "delivery": "answer", "state": "applied", "run_id": resumed}
+
+    def return_to_browser_read(self, session_id, run_id):
+        session = self.session(session_id)
+        previous = self.store.run(run_id, 2**63 - 1)
+        if previous["session_id"] != session_id or previous["chat_cleared"]:
+            raise KeyError(run_id)
+        if continuation := self.store.followup_run(run_id):
+            return continuation
+        pending = self.pending_input(session)
+        if not pending or pending["run_id"] != run_id or (pending.get("browser_read") or {}).get("action") != "sign_in":
+            raise HarnessError("run_input_closed", "This browser question is no longer open.", "browser")
+        return self.supplement(session_id, run_id, "browser-return", "proceed")["run_id"]
 
     def run(self, run_id, after=0):
         run = self.store.run(run_id, after)
@@ -179,6 +198,11 @@ class RunManager:
                                    and not (budget and budget.goal_run == run_id))
         run["queued_messages"] = self.store.queued_run_messages(run_id, "steer") + self.store.queued_run_messages(run_id, "after_success")
         run["followup_run_id"] = self.store.followup_run(run_id)
+        if run["status"] == "needs_input" and not run["followup_run_id"]:
+            pending_read = self.pending_input(self.session(run["session_id"]))
+            if pending_read and pending_read["run_id"] == run_id and pending_read.get("browser_read"):
+                browser = self.operational_browsers.current(run["session_id"], self.settings.workspace)
+                run["browser_state"] = browser.status() if browser else {"state": "closed"}
         return run
 
     def queue_run_message(self, key, message_id, content, delivery):
@@ -226,6 +250,8 @@ class RunManager:
         if answer_to and (not pending or pending["run_id"] != answer_to):
             raise HarnessError("run_input_closed", "This question has already been answered or superseded.", "runtime")
         input_parent = pending["run_id"] if pending else None
+        if pending and pending.get("browser_read") and input_id is None:
+            input_id = uuid.uuid4().hex
         if pending and replaces_task(prompt):
             # Keep the delivery ID for retries. The new task has no answer to relay to the previous worker.
             pending = None
@@ -662,9 +688,12 @@ class RunManager:
             if run["status"] == "needs_input":
                 session = self.session(run["session_id"])
                 pending = self.pending_input(session)
-                if pending and pending["run_id"] == key and pending.get("team_question"):
+                if pending and pending["run_id"] == key and (pending.get("team_question") or pending.get("browser_read")):
                     self.store.status(key, "cancelled")
-                    self.store.event(key, "cancelled", {"message": "Stopped while waiting for a team answer."})
+                    message = "Stopped while waiting for Edge." if pending.get("browser_read") else "Stopped while waiting for a team answer."
+                    self.store.event(key, "cancelled", {"message": message})
+                    if pending.get("browser_read"):
+                        await self.operational_browsers.stop(run["session_id"])
         if task is None:
             return
         budget = self.budgets.get(key)

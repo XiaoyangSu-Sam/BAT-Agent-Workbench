@@ -6,9 +6,10 @@ import pytest
 
 from agent_harness.browser_controls import BROWSER_TOOL_NAMES
 from agent_harness.errors import HarnessError
-from agent_harness.operational_browser import OperationalBrowsers
+from agent_harness.operational_browser import OperationalBrowser, OperationalBrowsers
 from agent_harness.runtime.compaction import WorkingContext
 from agent_harness.runtime.manager import RunManager
+from agent_harness.runtime.task_outcome import TaskOutcome
 from agent_harness.runtime.task_recovery import TaskRecovery
 from agent_harness.store import Store
 from agent_harness.tests.test_goals import make_manager, tool
@@ -121,6 +122,119 @@ def test_nonzero_process_result_can_recover(settings, skills):
     assert reply == "July"
     assert "previous reply left" not in calls[1]
     assert "previous reply left the tool failure unresolved" in calls[2]
+
+
+@pytest.mark.parametrize("mode", ["native", "json"])
+def test_model_reports_the_goal_and_proves_an_alternate_route(settings, skills, mode):
+    objective = "Which pairing code is in the notes for the violet gate?"
+    goal = "Return the observed pairing code for the violet gate."
+    (settings.workspace / "shift-notes.txt").write_text("Violet gate pairing code: ORBIT-42", encoding="utf-8")
+
+    def complete_after_read(messages):
+        receipt = json.loads(messages[-1]["content"].removeprefix("TOOL_RESULT "))["receipt"]
+        return "report_task_outcome", {"status": "completed", "evidence": [{
+            "criterion": 1, "receipt": receipt, "observation": "The violet gate entry gives ORBIT-42."
+        }]}
+
+    run, reply, calls = run_chat(settings, skills, objective, [
+        "I can't determine that code.",
+        ("report_task_outcome", {"status": "working", "goal": goal,
+                                 "criteria": ["Observe the pairing code in the violet gate entry."]}),
+        ("run_command", {"argv": [sys.executable, "-c", "raise SystemExit(3)"]}),
+        "The command failed. I can't find the pairing code.",
+        ("read_file", {"path": "shift-notes.txt"}),
+        complete_after_read,
+        "The violet gate pairing code is ORBIT-42.",
+    ], mode=mode)
+    assert run["status"] == "completed", run["error"]
+    assert reply == "The violet gate pairing code is ORBIT-42."
+    assert objective in calls[1] and goal in calls[4] and "exit code 3" in calls[4]
+    summaries = [event["data"] for event in run["events"] if event["type"] == "task_outcome"]
+    assert [item["status"] for item in summaries] == ["working", "completed"]
+
+
+def test_a_failed_operation_or_opened_page_does_not_verify_the_result():
+    outcome = TaskOutcome()
+    outcome.report("working", goal="Read the displayed readiness", criteria=["Observe the page's readiness state."])
+    attempts = [
+        outcome.observe("browser_use_open", {}, {"ok": True, "result": {"state": "agent"}}, progress_only=True),
+        outcome.observe("browser_use_observe", {}, {"ok": False, "error": {"message": "Page is unavailable."}}),
+    ]
+    for receipt in attempts:
+        with pytest.raises(HarnessError, match="successful results"):
+            outcome.report("completed", evidence=[{
+                "criterion": 1, "receipt": receipt, "observation": "The dashboard shows Ready."
+            }])
+    assert not outcome.completed
+
+
+def test_model_selected_page_resumes_the_original_outcome_after_sign_in(settings, skills, monkeypatch):
+    url = "https://workspace.example.invalid/releases/status"
+    objective = "Which readiness state is displayed for the release dashboard?"
+    goal = "Observe and report the dashboard's readiness state."
+
+    class Browser(OperationalBrowser):
+        def status(self):
+            return {"state": "closed" if self.closed else "manual" if self.manual else "agent",
+                    "url": self.entry_url, "reason": self.manual_reason, "read_only": True}
+
+        async def open(self, *, for_agent=False):
+            self.manual_reason = "Sign in in the open Edge tab."
+
+        async def watch_sign_in(self):
+            return self.status()
+
+        async def resume(self):
+            self.manual, self.manual_reason = False, ""
+            return self.status()
+
+        async def observe(self, heading=None, jira_fields=()):
+            assert not self.manual
+            return {"url": self.entry_url, "title": "Release dashboard", "text": "Readiness: Ready"}
+
+    monkeypatch.setattr(OperationalBrowsers, "make_session", lambda _, *args: Browser(*args))
+
+    async def scenario():
+        calls = []
+
+        async def reply(messages, names, config):
+            calls.append(messages[0]["content"])
+            if len(calls) == 1:
+                return tool("report_task_outcome", status="working", goal=goal, criteria=["Read the live readiness state."])
+            if len(calls) == 2:
+                return tool("ask_user", question="May I open the release dashboard?", browser_url=url)
+            if len(calls) == 3:
+                return tool("browser_use_observe")
+            if len(calls) == 4:
+                receipt = json.loads(messages[-1]["content"])["receipt"]
+                return tool("report_task_outcome", status="completed", evidence=[
+                    {"criterion": 1, "receipt": receipt, "observation": "The dashboard displays Ready."}
+                ])
+            return {"role": "assistant", "content": "The release dashboard displays Ready."}
+
+        manager = make_manager(settings, skills, reply)
+        sid = manager.create_session()["id"]
+        try:
+            start = manager.start(sid, objective)
+            await manager.tasks[start]
+            open_question = manager.pending_input(manager.session(sid))
+            assert open_question["browser_read"] == {"action": "open", "url": url}
+            first = manager.supplement(sid, start, "approve-page", "OK")["run_id"]
+            await manager.tasks[first]
+            assert manager.run(first)["status"] == "needs_input"
+            pending = manager.pending_input(manager.session(sid))
+            assert pending["browser_read"] == {"action": "sign_in", "url": url}
+            assert pending["objective"] == objective and pending["task_outcome"]["goal"] == goal
+            assert len(calls) == 2
+            resumed = manager.return_to_browser_read(sid, first)
+            await manager.tasks[resumed]
+            assert manager.run(resumed)["status"] == "completed"
+            assert manager.session(sid)["messages"][-1]["content"] == "The release dashboard displays Ready."
+            assert objective in calls[2] and goal in calls[2]
+        finally:
+            await manager.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), 12))
 
 
 @pytest.mark.parametrize("premature", ["I cannot find the budget.", "Can you tell me where the file is?"])

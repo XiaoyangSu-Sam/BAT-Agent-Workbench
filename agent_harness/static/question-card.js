@@ -195,6 +195,7 @@ const questionCards = (() => {
       node.querySelector("button").focus();
     }), submit);
     form.append(actions);
+    if (request.browser_read) node.append(window.operationalBrowser.questionActions(request));
     node.append(form);
     goalNote(card);
     update();
@@ -213,6 +214,13 @@ const questionCards = (() => {
       for (const control of form.elements) control.disabled = true;
     } else paint(card);
   }
-  return {reset, activate, details, context, show, record, suggestions, requestId, sending, focus, goalChanged,
+  function browserStatus(state) {
+    const status = cards.get(pending?.run_id)?.node.querySelector("[data-browser-question-status]");
+    if (!status || pending.browser_read.action !== "sign_in") return;
+    const text = state.sign_in_ready ? "Edge is back on the approved site. Return to Agent to verify the requested page." :
+      state.state === "closed" ? "The previous Edge window is closed. Return to Agent to open the requested page again." : "";
+    if (status.textContent !== text) status.textContent = text;
+  }
+  return {reset, activate, details, context, show, record, suggestions, requestId, sending, focus, goalChanged, browserStatus,
     current: () => pending, modelId: () => pendingModel, forRun: id => cards.get(id)?.request};
 })();

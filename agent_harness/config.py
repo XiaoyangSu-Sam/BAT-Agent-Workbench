@@ -126,6 +126,7 @@ class ExecutionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     workspace_root: str = "./workspace"
     python_executable: str = ""
+    work_edge_profile: str = Field(default="", pattern=r"^(?:[A-Za-z0-9][A-Za-z0-9_. -]{0,79})?$")
     timeout: float = Field(default=120, gt=0, le=1800)
     max_steps: int = Field(default=24, ge=1, le=200)
     goal_retry_delay: float = Field(default=2.0, gt=0, le=3600)

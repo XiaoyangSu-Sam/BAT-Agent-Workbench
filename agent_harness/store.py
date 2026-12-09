@@ -574,7 +574,7 @@ class Store:
 
     def followup_run(self, key):
         with self.connect() as db:
-            row = db.execute("SELECT next_run_id FROM run_messages WHERE run_id=? AND delivery IN ('after_success','team_answer') AND next_run_id IS NOT NULL LIMIT 1",
+            row = db.execute("SELECT next_run_id FROM run_messages WHERE run_id=? AND delivery IN ('after_success','team_answer','answer') AND next_run_id IS NOT NULL LIMIT 1",
                              (key,)).fetchone()
         return row[0] if row else None
 

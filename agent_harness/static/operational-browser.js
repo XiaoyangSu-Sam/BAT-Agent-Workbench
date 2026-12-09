@@ -49,7 +49,15 @@ window.operationalBrowser = (() => {
    host.append(form);
    forms.push(form);
   }
-  approvals.set(data.approval_id, forms);
+  const args = data.arguments || {};
+  const ticketOpen = publicToolName(data.name) === "browser_use_open" && Object.keys(args).length === 1 &&
+    /\/(?:browse|issues)\/[A-Z][A-Z0-9_]*-[1-9][0-9]*(?:[/?#]|$)/i.test(args.url || "");
+  approvals.set(data.approval_id, {forms, ticketOpen});
+ }
+
+ function acceptsTypedApproval(content) {
+  return approvals.get(approvalId)?.ticketOpen && !($("approval").classList.contains("hidden")) &&
+    /^(?:yes|ok(?:ay)?|sure|go ahead|可以|好的?|(?:yes|ok(?:ay)?|sure)[,\s]+(?:please\s+)?use browser use|(?:please\s+)?use browser use)[.!。！]*$/i.test(content);
  }
 
  function path(id) {
@@ -62,7 +70,7 @@ window.operationalBrowser = (() => {
  }
 
  function clearApprovals() {
-  for (const forms of approvals.values()) for (const panel of forms) panel.remove();
+  for (const {forms} of approvals.values()) for (const panel of forms) panel.remove();
   approvals.clear();
  }
 
@@ -74,7 +82,8 @@ window.operationalBrowser = (() => {
    resume.hidden = state.state !== "manual";
    takeover.hidden = state.state !== "agent";
    stop.hidden = state.state === "closed";
-   message.textContent = state.reason || {
+   stop.textContent = state.work_edge ? "Release Edge window" : "Stop browser";
+   message.textContent = (state.sign_in_ready ? "Edge is back on the approved site. Return to Agent to verify the requested page." : state.reason) || {
     opening: "Opening the approved page in Edge…",
     manual: "Complete the manual step in Edge, then return control here.",
     agent: state.read_only ? "Agent can read this page." : "Agent has control of the approved page.",
@@ -84,18 +93,25 @@ window.operationalBrowser = (() => {
   }
  }
 
- async function change(action) {
+ async function change(action, request, feedback) {
   if (changing || !sessionId) return;
   const id = sessionId, current = ++revision;
+  const pending = request || questionCards.current();
   changing = true;
   for (const {resume, takeover, stop} of controls) resume.disabled = takeover.disabled = stop.disabled = true;
   try {
-   const state = await api(path(id) + "/" + action, {});
+   const answer = action === "resume" && pending?.browser_read?.action === "sign_in";
+   const state = await api(path(id) + "/" + action, answer ? {run_id: pending.run_id} : {});
    if (id !== sessionId || current !== revision) return;
+   if (state.run_id || (action === "stop" && pending?.browser_read)) {
+    await loadSession(id, undefined, false, false, true);
+    return;
+   }
    for (const {resume, takeover, stop} of controls) resume.disabled = takeover.disabled = stop.disabled = false;
    display(state, true);
   } catch (error) {
    if (id !== sessionId || current !== revision) return;
+   if (feedback) feedback.textContent = error.message;
    for (const {message, resume, takeover, stop} of controls) {
     message.textContent = error.message;
     resume.disabled = takeover.disabled = stop.disabled = false;
@@ -103,6 +119,40 @@ window.operationalBrowser = (() => {
   } finally {
    if (current === revision) changing = false;
   }
+ }
+
+ function questionActions(request) {
+  const id = sessionId, track = request.browser_read;
+  const current = () => sessionId === id && questionCards.current()?.run_id === request.run_id;
+  const group = el("div", undefined, "computer-use-card");
+  const actions = el("div", undefined, "computer-use-actions");
+  const feedback = el("p");
+  feedback.setAttribute("role", "status");
+  const status = el("p");
+  status.dataset.browserQuestionStatus = "";
+  status.setAttribute("role", "status");
+  const open = track.action === "open"
+   ? button("Open in Edge", () => sendQuestionAnswer(request, "Use Browser Use"), "primary")
+   : button("Return to Agent", () => change("resume", request, feedback), "primary");
+  const stop = button("Stop task", async () => {
+   if (!current()) return;
+   stop.disabled = true;
+   try {
+    await api("/runs/" + encodeURIComponent(request.run_id) + "/cancel", {});
+    if (current()) await loadSession(id, undefined, false, false, true);
+   } catch (error) {
+    if (current()) feedback.textContent = error.message;
+   } finally {
+    stop.disabled = false;
+   }
+  });
+  const target = el("a", track.url, "computer-use-address");
+  target.href = track.url;
+  target.target = "_blank";
+  target.rel = "noreferrer";
+  actions.append(open, stop);
+  group.append(target, actions, status, feedback);
+  return group;
  }
 
  async function refresh({hideClosed = false, tool} = {}) {
@@ -154,7 +204,7 @@ window.operationalBrowser = (() => {
   if (browserTools.has(name) && tool) lastTool = tool;
   if (event.type === "approval_required" && browserTools.has(name)) approval(data, detail, tool);
   if (event.type === "approval_resolved") {
-   for (const panel of approvals.get(data.approval_id) || []) panel.remove();
+   for (const panel of approvals.get(data.approval_id)?.forms || []) panel.remove();
    approvals.delete(data.approval_id);
   }
   if (event.type === "tool_result" && name === "browser_use_open") {
@@ -177,5 +227,5 @@ window.operationalBrowser = (() => {
  }
 
  window.addEventListener("focus", () => refresh());
- return {render, reset, runtimeApprovalText, publicToolName};
+ return {render, reset, runtimeApprovalText, publicToolName, questionActions, acceptsTypedApproval};
 })();

@@ -625,6 +625,8 @@ function activityEntry(event, history){
  if(event.type==="search_recovery")title="Web search follow-up";
  if(event.type==="read_recovery")title="Next lookup · " + d.request_kind;
  if(["task_recovery","task_recovery_result","task_recovery_blocked"].includes(event.type))title=d.message || "Task recovery";
+ if(event.type==="task_outcome")title={working:"Task outcome recorded",completed:"Task evidence verified",blocked:"Task blocker reported"}[d.status] || "Task outcome";
+ if(event.type==="task_outcome_review")title=d.message || "Task outcome still needs evidence";
  if(event.type==="read_evidence")title=(d.confirmed ? "Verified " : "Unverified ") + d.request_kind;
  if(event.type==="input_requested")title="Waiting for your reply · " + d.question;
  if(event.type==="approval_required")title="Awaiting approval · " + (toolLabels[d.name] || d.name);
@@ -778,11 +780,12 @@ function renderEvent(event,initial,modelId){
  }
  window.operationalBrowser?.render(event,detail,toolCards.get(d.call_id),initial);
 }
-async function poll(mine,initial=false,waitingForMember=false){
+async function poll(mine,initial=false,waitingForInput=false){
  if(mine!==generation||!runId)return;
- if(waitingForMember && questionCards.current()?.run_id!==runId)return;
+ if(waitingForInput && questionCards.current()?.run_id!==runId)return;
  try{const data=await api("/runs/"+runId+"?after="+after);if(mine!==generation)return;
- if(waitingForMember && data.status==="needs_input" && !data.followup_run_id && !data.events.length){
+ if(data.browser_state)questionCards.browserStatus(data.browser_state);
+ if(waitingForInput && data.status==="needs_input" && !data.followup_run_id && !data.events.length){
   setTimeout(()=>poll(mine,false,true),1500);return;
  }
  let newQuestion;
@@ -805,6 +808,7 @@ async function poll(mine,initial=false,waitingForMember=false){
  const active=["running","awaiting_approval","cancelling"].includes(data.status);
  if(data.status==="needs_input" && !questionCards.current() && (newQuestion || !initial && questionCards.forRun(runId)))
   questionCards.activate(questionCards.forRun(runId),null,data.model_id);
+ if(data.status==="cancelled" && questionCards.current()?.run_id===runId)questionCards.activate(null);
  const timing=$("runMessageTiming"), steering=Boolean(data.accepts_steering);
  timing.classList.toggle("hidden",!active);
  if(timing.options[0].disabled&&steering)timing.value="steer";
@@ -828,8 +832,9 @@ async function poll(mine,initial=false,waitingForMember=false){
  if(!active){$("approval").classList.add("hidden");if(data.events.length<200){showTurnChanges(data,true);scrollChat();}await refreshFiles();await syncOpenFiles();}
  if(data.error&&!["needs_input","blocked"].includes(data.status))error(data.error.message+(data.error.suggestions?" "+data.error.suggestions.join(" "):""));
  if(active||data.events.length===200)setTimeout(()=>poll(mine,initial&&data.events.length===200),data.events.length===200?20:700);
- else if(data.status==="needs_input" && questionCards.current()?.team_question)setTimeout(()=>poll(mine,false,true),1500);
- }catch(e){if(mine===generation){error("Unable to read task status: "+e.message);setTimeout(()=>poll(mine,initial,waitingForMember),2200);}}
+ else if(data.status==="needs_input" && (questionCards.current()?.team_question || questionCards.current()?.browser_read))
+  setTimeout(()=>poll(mine,false,true),1500);
+ }catch(e){if(mine===generation){error("Unable to read task status: "+e.message);setTimeout(()=>poll(mine,initial,waitingForInput),2200);}}
 }
 
 let contextUsage={},lastCompaction=null;

@@ -1,6 +1,7 @@
 """Read evidence from the visible issue or section in the approved browser tab."""
 import asyncio
 import re
+from pathlib import Path
 from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 from .errors import HarnessError
@@ -51,71 +52,7 @@ def confluence_landing(expected, observed):
     return bool(actual_id or re.search(r"/display/[^/]+/[^/]+/?$", actual))
 
 
-_VIEW = r"""({key, heading}) => {
-    const root = document.querySelector('main,[role=main]') || document.body;
-    const visible = el => el && el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
-        && el.checkVisibility?.({opacityProperty: true, visibilityProperty: true}) !== false
-        && !el.closest('[hidden],[aria-hidden=true],input,textarea,[contenteditable=true],script,style,template');
-    const text = el => visible(el) ? (el.innerText || '').trim().replace(/\s+/g, ' ') : '';
-    const first = (selector, within=root) => [...within.querySelectorAll(selector)].find(el => text(el));
-    const title = text(first('#summary-val,[data-testid$="summary.heading"]') ||
-        first('h1,[role=heading][aria-level="1"]')).slice(0, 300);
-    const alert = text(first('[role=alert]', document)).slice(0, 400);
-    const result = {title, alert, detail: ''};
-    if (title || alert) {
-        result.detail = text(first('p')).slice(0, 400);
-    }
-    if (key) {
-        const keyNode = [...root.querySelectorAll('#key-val,a,span,[data-testid*="breadcrumbs"]')]
-            .find(el => text(el).toUpperCase() === key);
-        let status = first('#status-val,[data-testid$="status-field-wrapper"],[data-testid$="status-field"]');
-        if (!status) {
-            const label = [...root.querySelectorAll('dt,label,th,span')].find(el => /^status:?$/i.test(text(el)));
-            status = label?.control || label?.nextElementSibling;
-        }
-        const value = text(status).replace(/^Status\s*:\s*/i, '').trim().slice(0, 160);
-        if (keyNode && title && value) result.jira_issue = {key: text(keyNode), title, status: value};
-    }
-    if (heading) {
-        const content = first('article,#main-content,[data-testid="page-content"]') || root;
-        const headings = [...content.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')].filter(visible);
-        const level = el => Number(el.getAttribute('aria-level') || el.tagName.slice(1)) || 6;
-        const parents = [], paths = new Map();
-        for (const el of headings) {
-            while (parents.length && level(parents.at(-1)) >= level(el)) parents.pop();
-            parents.push(el);
-            paths.set(el, parents.map(text).join(' > '));
-        }
-        const query = heading.toLowerCase().trim();
-        const matches = headings.filter(el => text(el).toLowerCase() === query ||
-            (' > ' + paths.get(el).toLowerCase()).endsWith(' > ' + query));
-        result.section_matches = matches.length;
-        if (matches.length !== 1) result.heading_choices = (matches.length ? matches : headings)
-            .slice(0, 8).map(el => paths.get(el).slice(0, 240));
-        if (matches.length === 1) {
-            const start = matches[0];
-            const end = headings.slice(headings.indexOf(start) + 1).find(el => level(el) <= level(start));
-            const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
-            walker.currentNode = start;
-            let node, lastBlock, passage = '';
-            while (passage.length < 1200 && (node = walker.nextNode())) {
-                if (end && !(node.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
-                if (start.contains(node) || !visible(node.parentElement) ||
-                    node.parentElement.closest('nav,aside,footer,[role=navigation]')) continue;
-                const block = node.parentElement.closest('p,li,td,th,blockquote,pre,h1,h2,h3,h4,h5,h6,div');
-                if (lastBlock !== block) passage += ' ';
-                passage += node.textContent.replace(/\s+/g, ' ');
-                lastBlock = block;
-            }
-            passage = passage.replace(/\s+/g, ' ').trim();
-            if (title && passage) {
-                result.section = {title, heading: text(start), passage: passage.slice(0, 1200)};
-                if (query.includes(' > ')) result.section.path = paths.get(start);
-            }
-        }
-    }
-    return result;
-}"""
+_VIEW = "(" + Path(__file__).with_name("atlassian_view.js").read_text(encoding="utf-8") + ")"
 
 
 def check_barrier(view):
@@ -140,12 +77,23 @@ def check_barrier(view):
     view.pop("detail")
 
 
-async def read_atlassian(page, key, heading, *, wait):
+def has_jira_fields(item, fields):
+    return bool(item and all(
+        (item.get("description_state") == "empty" or
+         (item.get("description_state") == "present" and item.get("description")))
+        if field == "description" else item.get(field) for field in fields
+    ))
+
+
+async def read_atlassian(page, key, heading, *, wait, jira_fields=(), guard=None):
     deadline = asyncio.get_running_loop().time() + 2.5
     while True:
+        if guard:
+            await guard()
         view = await page.evaluate(_VIEW, {"key": key, "heading": heading})
         check_barrier(view)
-        if (not wait or not (key or heading) or view.get("jira_issue") or view.get("section")
+        if (not wait or not (key or heading) or (not view["busy"] and
+                (has_jira_fields(view.get("jira_issue"), jira_fields) if key else view.get("section")))
                 or asyncio.get_running_loop().time() >= deadline):
             return view
         await asyncio.sleep(0.15)

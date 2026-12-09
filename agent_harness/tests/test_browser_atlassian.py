@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from agent_harness.errors import HarnessError
-from agent_harness.operational_browser import OperationalBrowser
+from agent_harness.operational_browser import OperationalBrowser, OperationalBrowsers
 from agent_harness.runtime.read_recovery import ReadRecovery
 
 
@@ -143,6 +143,7 @@ def test_chat_recovers_from_premature_finish_to_read_and_cite_item(settings, ski
                                                                    mode, url, wording, receipt, required):
     from agent_harness.tests.test_task_recovery import run_chat
     pytest.importorskip("playwright.async_api")
+    monkeypatch.setattr(OperationalBrowsers, "uses_work_edge", lambda self, url: False)
     async def serve_fixture(self, route):
         if route.request.url != url:
             await route.abort()
@@ -197,6 +198,7 @@ def test_section_verification_uses_item_id_heading_and_the_operator_correction()
 
 def test_chat_reports_the_observed_access_barrier_and_stops(settings, skills, monkeypatch):
     from agent_harness.tests.test_task_recovery import run_chat
+    monkeypatch.setattr(OperationalBrowsers, "uses_work_edge", lambda self, url: False)
 
     async def denied(self, *, for_agent):
         raise HarnessError("browser_access_denied", "The approved page denied access (HTTP 403).", "browser")
@@ -209,7 +211,8 @@ def test_chat_reports_the_observed_access_barrier_and_stops(settings, skills, mo
 
 
 @pytest.mark.parametrize("url,wording,item", [
-    (ISSUE, "Read the Jira issue", {"jira_issue": {"key": "OPS-17", "title": "Backlog", "status": "Open"}}),
+    (ISSUE, "Read the Jira issue", {"jira_issue": {"key": "OPS-17", "title": "Backlog", "status": "Open",
+                                                 "description_state": "empty"}}),
     (SITE + "/wiki/x/short", 'Read the Confluence section "Approval"', {
         "section": {"title": "Home", "heading": "Approval", "passage": PASSAGE}}),
 ])
@@ -246,6 +249,122 @@ def test_current_jira_page_preserves_an_explicit_github_selection():
     active_issue = ReadRecovery.for_request("What is this issue?", tools, ISSUE,
                                             issue_reference="https://github.com/example/project/issues/7")
     assert active_issue.kind == "GitHub issue" and active_issue.issue_number == 7
+
+
+def test_content_question_needs_the_observed_description():
+    tools = {"computer_open", "computer_observe"}
+    request = ReadRecovery.for_request("请帮我看一下这个 ticket 里面写了什么？", tools, ISSUE)
+    assert request.kind == "browser Jira issue" and request.expected_url == ISSUE
+    item = {"key": "OPS-17", "title": "Restore alerts", "status": "Open"}
+    receipt = {"ok": True, "result": {"url": ISSUE, "jira_issue": item}}
+    request.record("computer_observe", receipt, browser_url=ISSUE)
+    assert not request.confirmed
+    item.update(description_state="present", description="Alert routing moved to the standby queue.")
+    request.record("computer_observe", receipt, browser_url=ISSUE)
+    assert request.confirmed
+    assert "standby queue" in request.answer_with_source("OPS-17 is open.")
+
+
+def test_jira_sign_in_continues_once_in_the_original_chat(settings, skills):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    from agent_harness.tests.test_goals import make_manager
+
+    pytest.importorskip("playwright.async_api")
+    description = "Alert routing moved to the standby queue."
+    signed_in = False
+
+    class JiraPage(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/browse/OPS-17" and not signed_in:
+                self.send_response(302)
+                self.send_header("Location", "/login")
+                self.end_headers()
+                return
+            pages = {
+                "/login": "<h1>Sign in</h1><input type=password>",
+                "/dashboard": "<h1>Welcome</h1>",
+                "/browse/OPS-17": f"""<main><a>OPS-17</a><h1>Restore alerts</h1><h2>Description</h2>
+                    <div id="description-val" aria-busy="true"></div>
+                    <script>setTimeout(() => {{
+                        const field = document.querySelector('#description-val');
+                        field.textContent = '{description}';
+                        field.removeAttribute('aria-busy');
+                    }}, 450);</script></main>""",
+            }
+            if self.path not in pages:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(pages[self.path].encode())
+
+        def log_message(self, *_):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), JiraPage)
+    site = f"http://127.0.0.1:{server.server_port}"
+    issue = site + "/browse/OPS-17"
+    objective = f"请帮我看一下这个 ticket 里面写了什么？ {issue}"
+
+    async def scenario():
+        nonlocal signed_in
+        model_calls = 0
+
+        async def reply(messages, names, config):
+            nonlocal model_calls
+            model_calls += 1
+            return {"role": "assistant", "content": "Should I use Browser Use for the Jira ticket?" if model_calls == 1 else "Done."}
+
+        manager = make_manager(settings, skills, reply)
+        sid = manager.create_session()["id"]
+
+        async def wait(run):
+            await asyncio.wait_for(manager.tasks[run], 20)
+            return manager.run(run)
+
+        try:
+            first = manager.start(sid, objective)
+            assert (await wait(first))["status"] == "needs_input"
+            consent = manager.supplement(sid, first, "jira-ok", "OK, use Browser Use")["run_id"]
+            ready = await wait(consent)
+            if "installed Microsoft Edge channel could not be found" in str(ready.get("error")):
+                pytest.skip("The browser fixture requires the installed Edge channel.")
+            assert ready["status"] == "needs_input", ready.get("error")
+            pending = manager.pending_input(manager.store.session(sid))
+            assert pending["objective"] == objective and pending["browser_read"]["action"] == "sign_in"
+            assert model_calls == 1
+
+            early = manager.return_to_browser_read(sid, consent)
+            assert (await wait(early))["status"] == "needs_input"
+            assert manager.return_to_browser_read(sid, consent) == early
+            assert model_calls == 1
+
+            browser = manager.operational_browsers.current(sid, settings.workspace)
+            signed_in = True
+            await browser.page.goto(site + "/dashboard")
+            async with asyncio.timeout(5):
+                while not browser.status().get("sign_in_ready"):
+                    await asyncio.sleep(.1)
+            resumed = manager.supplement(sid, early, "jira-proceed", "proceed")["run_id"]
+            assert manager.return_to_browser_read(sid, early) == resumed
+            assert (await wait(resumed))["status"] == "completed"
+            final = manager.store.session(sid)["messages"][-1]["content"]
+            assert description in final and issue in final
+            assert model_calls == 2
+        finally:
+            await manager.close()
+
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        asyncio.run(scenario())
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 def test_chinese_source_and_heading_corrections_are_applied_independently():

@@ -34,6 +34,8 @@ ASK_USER = {
                 "options": {**_SHORT_REPLIES, "description": "Possible answers. Free text is always allowed."},
                 "follow_up_suggestions": {**_SHORT_REPLIES, "description": "Optional next prompts for the user "
                                                                           "after they answer this question."},
+                "browser_url": {"type": "string", "maxLength": 1500,
+                                "description": "The exact page to open if this question asks the operator to approve Browser Use."},
             },
             "required": ["question"], "additionalProperties": False,
         },
@@ -63,7 +65,7 @@ def question_from_calls(calls):
             continue
         try:
             args = json.loads(call["function"]["arguments"])
-            if not isinstance(args, dict) or args.keys() - {"question", "options", "follow_up_suggestions"}:
+            if not isinstance(args, dict) or args.keys() - {"question", "options", "follow_up_suggestions", "browser_url"}:
                 raise ValueError()
             question = args.get("question")
             if not isinstance(question, str) or not 1 <= len(question.strip()) <= 2000:
@@ -73,6 +75,11 @@ def question_from_calls(calls):
                                "ask_user requires one nonempty question of at most 2,000 characters.", "tool") from exc
         question = question.strip()
         details = questions.setdefault(question, {})
+        url = args.get("browser_url")
+        if isinstance(url, str) and 0 < len(url.strip()) <= 1500:
+            url = url.strip()
+            if details.setdefault("browser_url", url) != url:
+                details["browser_url"] = ""
         for key in ("options", "follow_up_suggestions"):
             if key not in details and (replies := short_replies(args.get(key))):
                 details[key] = replies
@@ -218,6 +225,12 @@ class TaskRecovery:
             if isinstance(self.failed_args.get(field), str):
                 return {"tool": self.failed_tool, "target": self.failed_args[field],
                         "candidates": self.candidates[:32], "problem": self.problem}
+
+    def requires_named_source(self):
+        if not self.problem or self.failed_tool not in self.sources:
+            return False
+        field, _ = self.sources[self.failed_tool]
+        return bool(self.alternative or self.names_target(self.failed_args.get(field)))
 
     def resume_source(self, source, reply):
         if not source or source.get("tool") not in self.sources:
